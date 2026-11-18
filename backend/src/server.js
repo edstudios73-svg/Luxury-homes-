@@ -115,11 +115,12 @@ function checkCsrf(req, pathname) {
   }
 }
 
-async function handleApi(req, res, url) {
+export async function handleApi(req, res, url) {
   const ctx = { req, res, url, query: url.searchParams, params: {}, ip: clientIp(req), status: 200, user: null };
   try {
     rateLimit(`api:${ctx.ip}`, 600, 60_000);
     checkCsrf(req, url.pathname);
+    if (!config.databaseUrl) throw new HttpError(503, 'The booking service is being set up. Please try again shortly.', 'DATABASE_NOT_CONFIGURED');
     const match = api.match(req.method, url.pathname);
     if (!match) throw new HttpError(404, 'Endpoint not found.', 'NOT_FOUND');
     if (match.methodNotAllowed) throw new HttpError(405, 'Method not allowed.', 'METHOD_NOT_ALLOWED');

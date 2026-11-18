@@ -1,4 +1,6 @@
-node_modules/
-backend/data/
-backend/.env
 .DS_Store
+.vercel/
+backend/.env
+backend/data/
+node_modules/
+public/

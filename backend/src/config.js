@@ -37,7 +37,7 @@ export const config = {
   frontendRoot: path.resolve(backendRoot, '..', 'frontend'),
   // PostgreSQL connection string. For Supabase use the pooler URI from
   // Project Settings → Database → Connection string (server-side only, never in frontend code).
-  databaseUrl: env.DATABASE_URL || 'postgres://postgres:postgres@localhost:5432/aurelia',
+  databaseUrl: env.DATABASE_URL || (env.NODE_ENV === 'production' ? '' : 'postgres://postgres:postgres@localhost:5432/aurelia'),
   databaseSsl: env.DATABASE_SSL ? env.DATABASE_SSL === '1' : /supabase\.(co|com)/.test(env.DATABASE_URL || ''),
   migrationsDir: path.resolve(backendRoot, '..', 'supabase', 'migrations'),
   supabase: {

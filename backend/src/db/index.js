@@ -74,25 +74,26 @@ export async function closeDb() {
 
 /** Applies any migration in supabase/migrations that has not run yet, then seeds reference data. */
 export async function initDb() {
+  // Everything runs in one transaction holding a transaction-level advisory lock, so concurrent
+  // cold starts (e.g. several serverless instances) cannot apply a migration twice. This also
+  // works through Supabase's transaction pooler.
   const client = await getPool().connect();
   try {
-    await client.query('select pg_advisory_lock(727274)');
+    await client.query('begin');
+    await client.query('select pg_advisory_xact_lock(727274)');
     await client.query('create table if not exists schema_migrations (version text primary key, applied_at timestamptz not null default now())');
     const done = new Set((await client.query('select version from schema_migrations')).rows.map((r) => r.version));
     const files = fs.existsSync(config.migrationsDir) ? fs.readdirSync(config.migrationsDir).filter((f) => f.endsWith('.sql')).sort() : [];
     for (const file of files) {
       const version = file.replace(/\.sql$/, '');
       if (done.has(version)) continue;
-      await client.query('begin');
       try {
         await client.query(fs.readFileSync(path.join(config.migrationsDir, file), 'utf8'));
-        await client.query('insert into schema_migrations (version) values ($1) on conflict do nothing', [version]);
-        await client.query('commit');
-        if (config.env !== 'test') console.log(`[db] applied migration ${file}`);
       } catch (err) {
-        await client.query('rollback');
         throw new Error(`Migration ${file} failed: ${err.message}`);
       }
+      await client.query('insert into schema_migrations (version) values ($1) on conflict do nothing', [version]);
+      if (config.env !== 'test') console.log(`[db] applied migration ${file}`);
     }
     for (const [code, name, icon] of DEFAULT_AMENITIES) {
       await client.query('insert into amenities (code, name, icon) values ($1, $2, $3) on conflict (code) do nothing', [code, name, icon]);
@@ -100,8 +101,11 @@ export async function initDb() {
     for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) {
       await client.query('insert into settings (key, value) values ($1, $2) on conflict (key) do nothing', [k, JSON.stringify(v)]);
     }
+    await client.query('commit');
+  } catch (err) {
+    await client.query('rollback').catch(() => {});
+    throw err;
   } finally {
-    await client.query('select pg_advisory_unlock(727274)').catch(() => {});
     client.release();
   }
 }

@@ -13,11 +13,11 @@
     },
     {
       "source": "/properties",
-      "destination": "/index.html"
+      "destination": "/"
     },
     {
       "source": "/properties/:slug",
-      "destination": "/property-details.html"
+      "destination": "/property-details"
     }
   ],
   "redirects": [

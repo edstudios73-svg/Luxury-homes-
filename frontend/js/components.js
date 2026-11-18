@@ -30,7 +30,6 @@ export function propertyCard(p, { eager = false } = {}) {
       <h3 class="property-card__title"><a href="${url}">${esc(p.name)}</a></h3>
       <p class="property-card__loc">${icon('pin')} ${esc(p.area)}, ${esc(p.city)}</p>
       <div class="property-card__specs" aria-label="Property facts">
-        <span class="mini-pill">${esc(p.property_type)}</span>
         <span>${icon('bed')} ${plural(p.bedrooms, 'Bed')}</span>
         <span>${icon('bath')} ${plural(p.bathrooms, 'Bath')}</span>
         <span>${icon('users')} ${p.max_guests} guests</span>

@@ -34,6 +34,7 @@
   <link rel="icon" href="/assets/icons/icon-192.png" type="image/png" sizes="192x192">
   <link rel="apple-touch-icon" href="/assets/icons/apple-touch-icon.png">
   <link rel="manifest" href="/site.webmanifest">
+  <link rel="preload" href="/assets/brand/logo-160.webp" as="image" type="image/webp">
   <link rel="preload" href="/assets/fonts/bodoni-moda.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/assets/fonts/manrope.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/css/reset.css">
@@ -45,19 +46,20 @@
   <link rel="stylesheet" href="/css/dashboard.css">
   <link rel="stylesheet" href="/css/responsive.css">
   <link rel="stylesheet" href="/css/glass.css">
+  <link rel="stylesheet" href="/css/compact.css">
 </head>
 <body>
   <a class="skip-link" href="#view">Skip to content</a>
   <div class="app-shell">
     <aside class="sidebar" id="sidebar" aria-label="Dashboard navigation">
-      <a class="brand" href="/" aria-label="Aurelia Residence website"><span class="brand__mark" aria-hidden="true">A</span><span class="brand__name">Aurelia<em>Residence</em></span></a>
+      <a class="brand" href="/" aria-label="Aurelia Residence website"><img class="brand__logo" src="/assets/brand/logo-160.webp" alt="Aurelia Residence" width="378" height="160" decoding="async" fetchpriority="high"></a>
       <nav class="sidebar__nav" id="sidebar-nav"></nav>
       <div class="sidebar__user" id="sidebar-user"></div>
     </aside>
     <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
     <div>
       <div class="app-mobilebar">
-        <a class="brand" href="/" aria-label="Aurelia Residence website"><span class="brand__mark" aria-hidden="true">A</span><span class="brand__name">Aurelia<em>Residence</em></span></a>
+        <a class="brand" href="/" aria-label="Aurelia Residence website"><img class="brand__logo" src="/assets/brand/logo-160.webp" alt="Aurelia Residence" width="378" height="160" decoding="async" fetchpriority="high"></a>
         <button class="btn btn--ghost btn--icon" type="button" id="sidebar-toggle" aria-controls="sidebar" aria-expanded="false" aria-label="Open navigation"><svg class="icon " aria-hidden="true"><use href="/assets/icons/sprite.svg#menu"></use></svg></button>
       </div>
       <main class="app-main" id="view" tabindex="-1" aria-live="polite">

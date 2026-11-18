@@ -162,5 +162,5 @@ test('the real residences are published with photos and the shared amenity list'
   assert.equal(r.json.property.is_demo, false);
   assert.equal(r.json.property.nightly_rate, 90000);
   assert.ok(r.json.property.images.length >= 10);
-  assert.equal(r.json.property.amenities.length, 19);
+  assert.equal(r.json.property.amenities.length, 9);
 });

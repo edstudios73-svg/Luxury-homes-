@@ -2,9 +2,7 @@
 // The site intentionally has no footer, menu, saved or profile pages.
 import { icon } from './utils.js';
 
-export const brand = `<a class="brand" href="/" aria-label="Aurelia Residence, home">
-  <span class="brand__mark" aria-hidden="true">A</span>
-  <span class="brand__name">Aurelia<em>Residence</em></span></a>`;
+export const brand = `<a class="brand" href="/" aria-label="Aurelia Residence, home"><img class="brand__logo" src="/assets/brand/logo-160.webp" alt="Aurelia Residence" width="378" height="160" decoding="async" fetchpriority="high"></a>`;
 
 const BOOKING_PATHS = ['/bookings', '/booking', '/confirmation', '/payment-callback', '/payment-sandbox'];
 

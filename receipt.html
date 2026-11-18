@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Luxury Homes – Payment Receipt</title>
+<style>
+  :root {
+    --brown: #7a6548;
+    --brown-dark: #5e4d36;
+    --taupe: #a08f74;
+    --ink: #2b2b2b;
+    --muted: #6b6b6b;
+    --line: #cfc8bc;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #efebe6;
+    font-family: "Montserrat", "Helvetica Neue", Arial, sans-serif;
+    color: var(--ink);
+    display: flex;
+    justify-content: center;
+    padding: 40px 0;
+  }
+  .page {
+    width: 794px;              /* A4 @ 96dpi */
+    min-height: 1123px;
+    background: #fff;
+    padding: 64px 70px 56px;
+    box-shadow: 0 18px 40px rgba(0,0,0,.18);
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Header */
+  .header { display: flex; align-items: flex-end; gap: 22px; padding-bottom: 22px; border-bottom: 1px solid var(--ink); }
+  .logo { width: 150px; flex-shrink: 0; }
+  .company h1 {
+    font-size: 22px; letter-spacing: 1.5px; font-weight: 800; color: var(--brown);
+    text-transform: uppercase; margin-bottom: 6px;
+  }
+  .company .tag { font-size: 9.5px; letter-spacing: 2px; color: var(--taupe); margin-bottom: 8px; font-weight: 600; }
+  .company p { font-size: 11.5px; letter-spacing: .6px; color: var(--muted); line-height: 1.55; text-transform: uppercase; }
+  .company p.lower { text-transform: none; }
+
+  /* Bill / receipt meta */
+  .meta { display: flex; justify-content: space-between; margin-top: 34px; }
+  .label { font-size: 11.5px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: var(--ink); }
+  .billto .label { margin-bottom: 8px; }
+  .billto p { font-size: 12.5px; color: var(--muted); line-height: 1.7; text-transform: uppercase; letter-spacing: .5px; }
+  .billto p strong { color: var(--ink); font-weight: 600; }
+  .receipt-title { text-align: right; }
+  .receipt-title h2 {
+    font-size: 46px; font-weight: 800; color: var(--brown); letter-spacing: 2px; margin-bottom: 12px;
+  }
+  .receipt-title p { font-size: 11.5px; color: var(--muted); line-height: 1.75; letter-spacing: .5px; }
+  .receipt-title p b { color: var(--ink); font-weight: 700; text-transform: uppercase; }
+  .status { display: inline-block; padding: 2px 10px; border: 1px solid var(--brown); color: var(--brown); border-radius: 20px; font-weight: 700; font-size: 10.5px; letter-spacing: 1px; }
+
+  /* Table */
+  table { width: 100%; border-collapse: collapse; margin-top: 34px; }
+  thead th {
+    background: var(--brown); color: #fff; font-size: 11.5px; font-weight: 700;
+    letter-spacing: .8px; text-align: left; padding: 12px 14px;
+  }
+  thead th.num, td.num { text-align: right; }
+  thead th.qty, td.qty { text-align: center; }
+  tbody td { font-size: 12.5px; color: var(--muted); padding: 14px; border-bottom: 1px solid var(--line); }
+  tbody td:first-child { color: var(--ink); font-weight: 600; }
+
+  /* Totals */
+  .lower-section { display: flex; justify-content: space-between; margin-top: 26px; gap: 30px; }
+  .payment-info { flex: 1; padding-top: 6px; }
+  .payment-info .block { margin-bottom: 16px; }
+  .payment-info .block p { font-size: 12.5px; color: var(--muted); margin-top: 4px; letter-spacing: .4px; }
+  .totals { width: 300px; }
+  .totals .row { display: flex; justify-content: space-between; font-size: 12.5px; padding: 8px 0; color: var(--muted); }
+  .totals .row span:first-child { font-weight: 600; color: var(--ink); }
+  .totals .row.sep { border-bottom: 1px solid var(--line); }
+  .totals .row.due span { color: #8a3b2e; font-weight: 700; }
+  .totals .grand {
+    display: flex; justify-content: space-between; align-items: baseline;
+    border-top: 2px solid var(--brown); margin-top: 8px; padding-top: 14px;
+    color: var(--brown);
+  }
+  .totals .grand span:first-child { font-size: 17px; font-weight: 700; }
+  .totals .grand span:last-child { font-size: 24px; font-weight: 800; }
+
+  /* Footer */
+  .closing { display: flex; justify-content: space-between; align-items: flex-end; margin-top: 90px; }
+  .thanks { font-size: 12px; color: var(--muted); line-height: 1.65; max-width: 300px; }
+  .sign { text-align: center; width: 230px; }
+  .sign svg { width: 170px; height: 66px; display: block; margin: 0 auto -4px; }
+  .sign .rule { border-top: 1px solid var(--ink); padding-top: 8px; }
+  .sign .rule b { display: block; font-size: 11.5px; letter-spacing: 1px; text-transform: uppercase; }
+  .sign .rule small { font-size: 10.5px; color: var(--muted); letter-spacing: .5px; }
+
+  .bottom { margin-top: auto; padding-top: 50px; display: flex; align-items: center; gap: 18px; }
+  .bottom::before, .bottom::after { content: ""; flex: 1; border-top: 1px solid var(--muted); }
+  .bottom span { font-size: 11.5px; letter-spacing: 3px; color: var(--muted); }
+
+  @page { size: A4; margin: 0; }
+  @media print {
+    body { background: #fff; padding: 0; }
+    .page { box-shadow: none; }
+  }
+</style>
+</head>
+<body>
+  <div class="page">
+
+    <!-- Header -->
+    <div class="header">
+      <svg class="logo" viewBox="0 0 200 80" aria-label="Luxury Homes logo">
+        <!-- roof -->
+        <polygon points="8,72 84,8 112,30 112,14 126,14 126,42 192,72 168,72 84,22 32,72" fill="#9a8668"/>
+        <!-- inner swoosh -->
+        <path d="M70,72 C78,52 92,46 110,50 C96,54 88,62 86,72 Z" fill="#9a8668"/>
+      </svg>
+      <div class="company">
+        <h1>Luxury Homes Limited</h1>
+        <div class="tag">REAL ESTATE &nbsp;·&nbsp; PROPERTY BOOKINGS &nbsp;·&nbsp; SALES</div>
+        <p>123, Prestige Avenue, Accra, Ghana</p>
+        <p>+233 54 987 6543</p>
+        <p class="lower">info@luxuryhomes.com &nbsp;·&nbsp; www.luxuryhomes.com</p>
+      </div>
+    </div>
+
+    <!-- Meta -->
+    <div class="meta">
+      <div class="billto">
+        <div class="label">Recipient:</div>
+        <p><strong>Mr Charles</strong></p>
+        <p>Account / Phone No.</p>
+        <p><strong>233549876543</strong></p>
+      </div>
+      <div class="receipt-title">
+        <h2>RECEIPT</h2>
+        <p><b>Receipt No.:</b> #17949966165283</p>
+        <p><b>Payment Date:</b> 18/11/2026</p>
+        <p><b>Time Received:</b> 10:10:56</p>
+        <p><b>Status:</b> <span class="status">SUCCESSFUL</span></p>
+      </div>
+    </div>
+
+    <!-- Items -->
+    <table>
+      <thead>
+        <tr>
+          <th>Item</th>
+          <th>Property / Service</th>
+          <th class="qty">Quantity</th>
+          <th class="num">Rate (GHS)</th>
+          <th class="num">Total (GHS)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Two Bedroom Apartment</td>
+          <td>2 Bedroom Apartment</td>
+          <td class="qty">1</td>
+          <td class="num">1,100.00</td>
+          <td class="num">1,100.00</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <!-- Payment info + totals -->
+    <div class="lower-section">
+      <div class="payment-info">
+        <div class="block">
+          <div class="label">Payment Method:</div>
+          <p>MOBILE MONEY</p>
+        </div>
+        <div class="block">
+          <div class="label">Transaction ID</div>
+          <p>17949966165283</p>
+        </div>
+        <div class="block">
+          <div class="label">Payment Remarks</div>
+          <p>Down payment for 2 Bedroom Apartment.</p>
+        </div>
+      </div>
+      <div class="totals">
+        <div class="row"><span>Total Amount</span><span>GHS 1,100.00</span></div>
+        <div class="row sep"><span>Down Payment</span><span>GHS 550.00</span></div>
+        <div class="row due"><span>Balance Due</span><span>GHS 550.00</span></div>
+        <div class="grand"><span>Amount Paid</span><span>GHS 550.00</span></div>
+      </div>
+    </div>
+
+    <!-- Closing -->
+    <div class="closing">
+      <p class="thanks">
+        Thank you for choosing Luxury Homes. We're honored to be part of
+        your real estate journey. For any enquiries, please contact us.
+      </p>
+      <div class="sign">
+        <svg viewBox="0 0 170 66" aria-hidden="true">
+          <path d="M18,50 C30,18 46,8 50,14 C54,22 34,52 26,58 C20,62 22,50 34,42
+                   C44,36 52,38 54,44 C56,36 60,34 64,40 C66,46 70,44 74,36
+                   C76,44 80,46 86,38 C90,30 96,30 96,38 C96,46 104,44 112,36
+                   C118,30 126,32 132,34 C142,36 152,34 160,30"
+                fill="none" stroke="#2b2b2b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <div class="rule">
+          <b>Authorized Signature</b>
+          <small>Luxury Homes Limited</small>
+        </div>
+      </div>
+    </div>
+
+    <div class="bottom"><span>THANK YOU</span></div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,17 @@
+{
+  "name": "luxury-homes-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "API and web server for the Luxury Homes short-stay booking platform.",
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/server.js",
+    "dev": "node --disable-warning=ExperimentalWarning --watch src/server.js",
+    "create-admin": "node --disable-warning=ExperimentalWarning scripts/create-admin.js",
+    "seed:demo": "node --disable-warning=ExperimentalWarning scripts/seed-demo.js",
+    "seed:demo:remove": "node --disable-warning=ExperimentalWarning scripts/seed-demo.js --remove",
+    "backup": "node --disable-warning=ExperimentalWarning scripts/backup.js",
+    "test": "node --disable-warning=ExperimentalWarning --test \"test/*.test.js\""
+  }
+}

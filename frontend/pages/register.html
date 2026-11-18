@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Create an account — Luxury Homes</title>
+  <meta name="description" content="Create an account to Luxury Homes.">
+  <meta name="theme-color" content="#050505">
+  <meta property="og:site_name" content="Luxury Homes">
+  <meta property="og:title" content="Create an account — Luxury Homes">
+  <meta property="og:description" content="Create an account to Luxury Homes.">
+  <link rel="icon" href="/assets/icons/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/assets/fonts/bodoni-moda.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/fonts/manrope.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/reset.css">
+  <link rel="stylesheet" href="/css/variables.css">
+  <link rel="stylesheet" href="/css/global.css">
+  <link rel="stylesheet" href="/css/components.css">
+  <link rel="stylesheet" href="/css/animations.css">
+  <link rel="stylesheet" href="/css/pages.css">
+  <link rel="stylesheet" href="/css/responsive.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header data-site-header></header>
+  <main id="main" class="auth">
+    <div class="auth__media" aria-hidden="true"><img src="/assets/images/library/1631049307264-da0ec9d70304.jpg" alt=""><div class="auth__quote"><p>Every stay starts with a single reservation.</p></div></div>
+    <div class="auth__main">
+      <div class="auth__card glass" data-auth-page="register">
+        <div><h1>Create an account</h1><p class="lede">Book stays, pay securely and manage everything in one place.</p></div>
+        <form class="form-grid" id="auth-form" novalidate>
+          <div class="field"><label for="full_name">Full name</label><input class="input" id="full_name" name="full_name" autocomplete="name" required maxlength="120"></div>
+          <div class="field"><label for="email">Email</label><input class="input" id="email" name="email" type="email" autocomplete="email" required></div>
+          <div class="field"><label for="phone">Phone number</label><input class="input" id="phone" name="phone" type="tel" autocomplete="tel" required placeholder="+233 20 000 0000"></div>
+          <div class="field"><label for="password">Password</label><div class="password-field"><input class="input" id="password" name="password" type="password" autocomplete="new-password" required minlength="10" maxlength="200"><button class="password-toggle" type="button" data-toggle-password aria-label="Show password"><svg class="icon " aria-hidden="true"><use href="/assets/icons/sprite.svg#eye"></use></svg></button></div><p class="field-hint">At least 10 characters, with letters and numbers.</p></div>
+          <div id="form-message" aria-live="assertive"></div>
+          <button class="btn btn--lg btn--block" type="submit">Create account</button>
+          <p class="small muted">By creating an account you agree to our <a class="link" href="/terms">terms</a> and <a class="link" href="/privacy">privacy policy</a>.</p>
+        </form>
+        <p class="auth__switch">Already have an account? <a class="link" href="/login" data-keep-next>Log in</a></p>
+      </div>
+    </div>
+  </main>
+  <script type="module" src="/js/authentication.js"></script>
+</body>
+</html>

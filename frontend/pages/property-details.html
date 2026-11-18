@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Property — Luxury Homes</title>
+  <meta name="description" content="Property details, photos, amenities, pricing and availability.">
+  <meta name="theme-color" content="#050505">
+  <meta property="og:site_name" content="Luxury Homes">
+  <meta property="og:title" content="Property — Luxury Homes">
+  <meta property="og:description" content="Property details, photos, amenities, pricing and availability.">
+  <link rel="icon" href="/assets/icons/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/assets/fonts/bodoni-moda.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/fonts/manrope.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/reset.css">
+  <link rel="stylesheet" href="/css/variables.css">
+  <link rel="stylesheet" href="/css/global.css">
+  <link rel="stylesheet" href="/css/components.css">
+  <link rel="stylesheet" href="/css/animations.css">
+  <link rel="stylesheet" href="/css/pages.css">
+  <link rel="stylesheet" href="/css/responsive.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header data-site-header></header>
+  <main id="main">
+    <div class="container" id="details-root">
+      <div class="details-head">
+        <div class="skeleton" style="height:16px;width:220px"></div>
+        <div class="skeleton" style="height:64px;width:min(560px,90%)"></div>
+      </div>
+      <div class="gallery"><div class="skeleton" style="aspect-ratio:16/7"></div></div>
+    </div>
+  </main>
+  <div class="lightbox" id="lightbox" hidden role="dialog" aria-modal="true" aria-label="Photo gallery">
+    <div class="lightbox__bar"><span id="lightbox-count" aria-live="polite"></span><button class="btn btn--ghost btn--icon" type="button" data-lb-close aria-label="Close gallery"><svg class="icon " aria-hidden="true"><use href="/assets/icons/sprite.svg#close"></use></svg></button></div>
+    <div class="lightbox__stage" id="lightbox-stage">
+      <button class="btn btn--ghost btn--icon lightbox__prev" type="button" data-lb-prev aria-label="Previous photo"><svg class="icon " aria-hidden="true"><use href="/assets/icons/sprite.svg#chevron-left"></use></svg></button>
+      <img id="lightbox-img" alt="">
+      <button class="btn btn--ghost btn--icon lightbox__next" type="button" data-lb-next aria-label="Next photo"><svg class="icon " aria-hidden="true"><use href="/assets/icons/sprite.svg#chevron-right"></use></svg></button>
+    </div>
+    <div class="lightbox__thumbs" id="lightbox-thumbs"></div>
+  </div>
+  <div class="mobile-book-bar" id="mobile-book-bar" aria-hidden="true">
+    <div><strong data-mobile-price></strong> <span class="muted small">/ night</span><small data-mobile-dates>Add dates for the total</small></div>
+    <button class="btn" type="button" data-mobile-reserve>Check availability</button>
+  </div>
+  <footer data-site-footer></footer>
+  <script type="module" src="/js/property-details.js"></script>
+</body>
+</html>

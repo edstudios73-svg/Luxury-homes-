@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Explore Properties — Luxury Homes</title>
+  <meta name="description" content="Browse apartments and houses for short stays in Ghana. Filter by dates, guests, price, bedrooms and amenities.">
+  <meta name="theme-color" content="#050505">
+  <meta property="og:site_name" content="Luxury Homes">
+  <meta property="og:title" content="Explore Properties — Luxury Homes">
+  <meta property="og:description" content="Browse apartments and houses for short stays in Ghana. Filter by dates, guests, price, bedrooms and amenities.">
+  <link rel="icon" href="/assets/icons/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/assets/fonts/bodoni-moda.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/fonts/manrope.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/reset.css">
+  <link rel="stylesheet" href="/css/variables.css">
+  <link rel="stylesheet" href="/css/global.css">
+  <link rel="stylesheet" href="/css/components.css">
+  <link rel="stylesheet" href="/css/animations.css">
+  <link rel="stylesheet" href="/css/pages.css">
+  <link rel="stylesheet" href="/css/responsive.css">
+</head>
+<body>
+  <a class="skip-link" href="#results">Skip to results</a>
+  <header data-site-header></header>
+  <main id="main">
+    <section class="page-hero container" style="padding-bottom:var(--space-6)">
+      <h1>Explore properties.</h1>
+      <p class="lede">Every home here is owned or managed by Luxury Homes. Choose dates to see what is available.</p>
+    </section>
+
+    <div class="listing-bar">
+      <div class="container">
+        <form class="listing-search" id="search-form" role="search" aria-label="Search properties">
+          <div class="pill-field" data-suggest-anchor>
+            <label class="visually-hidden" for="f-destination">Destination</label>
+            <div class="pill-input-wrap"><svg class="icon " aria-hidden="true"><use href="/assets/icons/sprite.svg#search"></use></svg><input class="pill-input" id="f-destination" name="destination" placeholder="City or neighbourhood" maxlength="80"></div>
+          </div>
+          <div class="pill-field" id="dates-anchor">
+            <button class="pill-btn" type="button" id="dates-btn" aria-haspopup="dialog" aria-expanded="false"><svg class="icon " aria-hidden="true"><use href="/assets/icons/sprite.svg#calendar"></use></svg><span data-dates-label class="is-placeholder">Any dates</span></button>
+          </div>
+          <div class="pill-field" id="guests-anchor" style="flex-basis:120px">
+            <button class="pill-btn" type="button" id="guests-btn"><svg class="icon " aria-hidden="true"><use href="/assets/icons/sprite.svg#users"></use></svg><span data-guests-label>Any guests</span></button>
+          </div>
+          <button class="btn btn--sm" type="submit" style="min-height:44px">Search</button>
+        </form>
+        <div class="listing-tools">
+          <button class="btn btn--ghost btn--sm filters-open-btn" type="button" id="open-filters" style="min-height:44px" aria-controls="filters-drawer"><svg class="icon " aria-hidden="true"><use href="/assets/icons/sprite.svg#filter"></use></svg> Filters <span class="filter-count" id="filter-count" hidden></span></button>
+          <label class="visually-hidden" for="sort">Sort by</label>
+          <select class="select" id="sort" name="sort">
+            <option value="recommended">Recommended</option>
+            <option value="price_asc">Price: low to high</option>
+            <option value="price_desc">Price: high to low</option>
+            <option value="guests_desc">Most guests</option>
+            <option value="newest">Newest</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <div class="container listing-layout">
+      <aside class="filters" id="filters-slot" aria-label="Filters">
+        <form id="filters-form" novalidate>
+          <div class="filters__group">
+            <h3>Price per night (GHS)</h3>
+            <div class="filters__range">
+              <div class="field"><label for="f-price-min">Minimum</label><input class="input" id="f-price-min" name="price_min" type="number" min="0" step="50" inputmode="numeric" placeholder="0"></div>
+              <div class="field"><label for="f-price-max">Maximum</label><input class="input" id="f-price-max" name="price_max" type="number" min="0" step="50" inputmode="numeric" placeholder="Any"></div>
+            </div>
+          </div>
+          <fieldset class="filters__group" style="border:0;margin:0;padding-inline:0">
+            <legend class="visually-hidden">Property type</legend>
+            <h3>Property type</h3>
+            <div class="chips">
+              <label class="chip"><input type="checkbox" name="category" value="luxury_apartment"><span>Luxury apartments</span></label>
+              <label class="chip"><input type="checkbox" name="category" value="serviced_apartment"><span>Serviced apartments</span></label>
+              <label class="chip"><input type="checkbox" name="category" value="modern_house"><span>Modern houses</span></label>
+              <label class="chip"><input type="checkbox" name="category" value="luxury_home"><span>Luxury homes</span></label>
+            </div>
+          </fieldset>
+          <fieldset class="filters__group" style="border:0;margin:0;padding-inline:0">
+            <legend class="visually-hidden">Bedrooms</legend>
+            <h3>Bedrooms</h3>
+            <div class="chips">
+              <label class="chip"><input type="radio" name="bedrooms" value="" checked><span>Any</span></label>
+              <label class="chip"><input type="radio" name="bedrooms" value="1"><span>1+</span></label>
+              <label class="chip"><input type="radio" name="bedrooms" value="2"><span>2+</span></label>
+              <label class="chip"><input type="radio" name="bedrooms" value="3"><span>3+</span></label>
+              <label class="chip"><input type="radio" name="bedrooms" value="4"><span>4+</span></label>
+              <label class="chip"><input type="radio" name="bedrooms" value="5"><span>5+</span></label>
+            </div>
+          </fieldset>
+          <fieldset class="filters__group" style="border:0;margin:0;padding-inline:0">
+            <legend class="visually-hidden">Bathrooms</legend>
+            <h3>Bathrooms</h3>
+            <div class="chips">
+              <label class="chip"><input type="radio" name="bathrooms" value="" checked><span>Any</span></label>
+              <label class="chip"><input type="radio" name="bathrooms" value="1"><span>1+</span></label>
+              <label class="chip"><input type="radio" name="bathrooms" value="2"><span>2+</span></label>
+              <label class="chip"><input type="radio" name="bathrooms" value="3"><span>3+</span></label>
+              <label class="chip"><input type="radio" name="bathrooms" value="4"><span>4+</span></label>
+            </div>
+          </fieldset>
+          <fieldset class="filters__group" style="border:0;margin:0;padding-inline:0">
+            <legend class="visually-hidden">Amenities</legend>
+            <h3>Amenities</h3>
+            <div class="chips" id="amenity-chips"></div>
+          </fieldset>
+          <div class="filters__actions">
+            <button class="btn btn--outline btn--sm" type="button" id="clear-filters">Clear all</button>
+            <button class="btn btn--sm" type="button" id="apply-filters" hidden>Show results</button>
+          </div>
+        </form>
+      </aside>
+
+      <section class="listing-results" id="results" aria-labelledby="results-title" tabindex="-1">
+        <div class="results-meta">
+          <h2 id="results-title" class="visually-hidden">Results</h2>
+          <p aria-live="polite"><strong id="result-count">&nbsp;</strong> <span id="result-label"></span></p>
+        </div>
+        <div class="active-filters" id="active-filters"></div>
+        <div class="property-grid" id="property-grid" aria-busy="true"></div>
+        <div class="pagination" id="pagination"></div>
+      </section>
+    </div>
+
+    <div class="drawer" id="filters-drawer" hidden>
+      <div class="drawer__backdrop" data-close-drawer></div>
+      <div class="drawer__panel glass" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+        <div class="drawer__handle" aria-hidden="true"></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:var(--space-5)">
+          <h2 id="drawer-title" style="font-size:var(--step-3)">Filters</h2>
+          <button class="btn btn--ghost btn--icon" type="button" data-close-drawer aria-label="Close filters"><svg class="icon " aria-hidden="true"><use href="/assets/icons/sprite.svg#close"></use></svg></button>
+        </div>
+        <div id="drawer-slot"></div>
+      </div>
+    </div>
+  </main>
+  <footer data-site-footer></footer>
+  <script type="module" src="/js/properties.js"></script>
+</body>
+</html>

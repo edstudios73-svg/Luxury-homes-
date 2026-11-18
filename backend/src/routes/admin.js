@@ -1,0 +1,646 @@
+// Private administration API. Every route requires a staff/admin session and a specific permission.
+import { all, audit, one, run, transaction } from '../db/index.js';
+import { badRequest, conflict, forbidden, notFound, readBody, readJson, sendText } from '../lib/http.js';
+import { Router } from '../lib/router.js';
+import { hashPassword } from '../lib/security.js';
+import { isIsoDate, pageParams, slugify, Validator } from '../lib/validate.js';
+import { PERMISSIONS, requirePermission, requireStaff } from '../services/auth.js';
+import { cancelBooking, serializeBooking, STATUS_LABELS } from '../services/bookings.js';
+import { sendEmailLater } from '../services/notifications.js';
+import { processRefund } from '../services/payments.js';
+import { amenitiesFor, CATEGORIES, feesFor, imagesFor } from '../services/properties.js';
+import { getAllSettings, setSetting } from '../services/settings.js';
+import { deleteImageFile, MAX_UPLOAD_BYTES, saveImage } from '../services/uploads.js';
+import { config } from '../config.js';
+
+export const adminRoutes = new Router();
+const can = requirePermission;
+
+// ------------------------------------------------------------------ Overview
+adminRoutes.get('/overview', requireStaff, () => {
+  const counts = one(
+    `SELECT
+       (SELECT COUNT(*) FROM properties WHERE status <> 'archived') AS total_properties,
+       (SELECT COUNT(*) FROM properties WHERE status = 'published') AS active_properties,
+       (SELECT COUNT(*) FROM bookings) AS total_bookings,
+       (SELECT COUNT(*) FROM bookings WHERE status = 'confirmed' AND check_in >= date('now')) AS upcoming_stays,
+       (SELECT COUNT(*) FROM bookings WHERE status = 'completed') AS completed_bookings,
+       (SELECT COUNT(*) FROM bookings WHERE status IN ('pending_payment', 'payment_processing')) AS pending_payments,
+       (SELECT COALESCE(SUM(amount - amount_refunded), 0) FROM payments WHERE status IN ('success', 'partially_refunded', 'refunded')) AS total_revenue,
+       (SELECT COUNT(*) FROM refunds WHERE status = 'requested') AS refunds_requested,
+       (SELECT COUNT(*) FROM reviews WHERE status = 'pending') AS reviews_pending,
+       (SELECT COUNT(*) FROM contact_messages WHERE status = 'new') AS messages_new`,
+  );
+  const arrivals = all(
+    `SELECT b.reference, b.check_in, b.check_out, b.guests, b.guest_name, b.guest_phone, p.name AS property_name
+     FROM bookings b JOIN properties p ON p.id = b.property_id
+     WHERE b.status = 'confirmed' AND b.check_in BETWEEN date('now') AND date('now', '+7 days') ORDER BY b.check_in LIMIT 10`,
+  );
+  const departures = all(
+    `SELECT b.reference, b.check_in, b.check_out, b.guests, b.guest_name, b.guest_phone, p.name AS property_name
+     FROM bookings b JOIN properties p ON p.id = b.property_id
+     WHERE b.status = 'confirmed' AND b.check_out BETWEEN date('now') AND date('now', '+7 days') ORDER BY b.check_out LIMIT 10`,
+  );
+  const revenueByMonth = all(
+    `SELECT strftime('%Y-%m', verified_at) AS month, SUM(amount - amount_refunded) AS revenue, COUNT(*) AS payments
+     FROM payments WHERE status IN ('success', 'partially_refunded', 'refunded') AND verified_at >= date('now', 'start of month', '-5 months')
+     GROUP BY month ORDER BY month`,
+  );
+  const recent = all('SELECT * FROM bookings ORDER BY created_at DESC LIMIT 6').map((b) => adminBookingRow(b));
+  return { counts, arrivals, departures, revenue_by_month: revenueByMonth, recent_bookings: recent };
+});
+
+// ---------------------------------------------------------------- Properties
+function propertyInput(body) {
+  const v = new Validator(body)
+    .string('name', { min: 3, max: 120, label: 'Property name' })
+    .oneOf('category', Object.keys(CATEGORIES), { label: 'Category' })
+    .string('summary', { required: false, max: 280, label: 'Short summary' })
+    .string('description', { required: false, max: 8000, label: 'Description' })
+    .string('city', { min: 2, max: 80, label: 'City' })
+    .string('area', { min: 2, max: 80, label: 'Neighbourhood' })
+    .string('region', { required: false, max: 80, label: 'Region' })
+    .string('address_line', { required: false, max: 200, label: 'Address' })
+    .number('latitude', { min: -90, max: 90, label: 'Latitude' })
+    .number('longitude', { min: -180, max: 180, label: 'Longitude' })
+    .int('bedrooms', { min: 0, max: 30, label: 'Bedrooms' })
+    .int('bathrooms', { min: 0, max: 30, label: 'Bathrooms' })
+    .int('living_areas', { min: 0, max: 20, label: 'Living areas' })
+    .int('max_guests', { min: 1, max: 50, label: 'Guest capacity' })
+    .money('nightly_rate_ghs', { label: 'Nightly rate', min: 1 })
+    .money('weekly_rate_ghs', { required: false, label: 'Weekly rate', min: 1 })
+    .money('monthly_rate_ghs', { required: false, label: 'Monthly rate', min: 1 })
+    .string('house_rules', { required: false, max: 4000, label: 'House rules' })
+    .time('check_in_time', { label: 'Check-in time' })
+    .time('check_out_time', { label: 'Check-out time' })
+    .bool('featured');
+  const out = v.out;
+  const amenities = Array.isArray(body.amenities) ? body.amenities.filter((c) => typeof c === 'string').slice(0, 50) : [];
+  const fees = [];
+  if (Array.isArray(body.fees)) {
+    body.fees.slice(0, 10).forEach((f, i) => {
+      const fv = new Validator(f || {})
+        .string('label', { min: 2, max: 80, label: 'Fee name' })
+        .money('amount_ghs', { label: 'Fee amount' })
+        .oneOf('charge_type', ['per_stay', 'per_night', 'per_guest'], { label: 'Fee type' });
+      if (Object.keys(fv.errors).length) v.fail(`fees.${i}`, Object.values(fv.errors)[0]);
+      else fees.push({ label: fv.out.label, amount: fv.out.amount_ghs, charge_type: fv.out.charge_type });
+    });
+  }
+  v.done();
+  return { ...out, amenities, fees };
+}
+
+function writePropertyRelations(propertyId, input) {
+  run('DELETE FROM property_amenities WHERE property_id = :id', { id: propertyId });
+  for (const code of input.amenities) {
+    run('INSERT OR IGNORE INTO property_amenities (property_id, amenity_id) SELECT :id, id FROM amenities WHERE code = :code', { id: propertyId, code });
+  }
+  run('DELETE FROM property_fees WHERE property_id = :id', { id: propertyId });
+  for (const f of input.fees) {
+    run('INSERT INTO property_fees (property_id, label, amount, charge_type) VALUES (:id, :label, :amount, :charge_type)', { id: propertyId, ...f });
+  }
+}
+
+function adminProperty(p) {
+  return {
+    ...p,
+    featured: Boolean(p.featured),
+    is_demo: Boolean(p.is_demo),
+    images: imagesFor(p.id),
+    amenities: amenitiesFor(p.id).map((a) => a.code),
+    fees: feesFor(p.id),
+    blocks: all('SELECT id, start_date, end_date, reason FROM availability_blocks WHERE property_id = :id AND end_date >= date(\'now\') ORDER BY start_date', { id: p.id }),
+    bookings_count: one('SELECT COUNT(*) AS n FROM bookings WHERE property_id = :id', { id: p.id }).n,
+  };
+}
+
+function uniqueSlug(name, excludeId = null) {
+  const base = slugify(name) || 'property';
+  let slug = base;
+  for (let i = 2; one('SELECT 1 AS x FROM properties WHERE slug = :slug AND id IS NOT :ex', { slug, ex: excludeId }); i++) slug = `${base}-${i}`;
+  return slug;
+}
+
+const propertyParams = (input) => ({
+  name: input.name, category: input.category, summary: input.summary, description: input.description, city: input.city,
+  area: input.area, region: input.region, address_line: input.address_line, latitude: input.latitude, longitude: input.longitude,
+  bedrooms: input.bedrooms, bathrooms: input.bathrooms, living_areas: input.living_areas ?? 1, max_guests: input.max_guests,
+  nightly: input.nightly_rate_ghs, weekly: input.weekly_rate_ghs, monthly: input.monthly_rate_ghs, house_rules: input.house_rules,
+  cin: input.check_in_time, cout: input.check_out_time, featured: input.featured ? 1 : 0,
+});
+
+adminRoutes.get('/properties', can('properties.manage'), (ctx) => {
+  const status = ctx.query.get('status');
+  const q = (ctx.query.get('q') || '').trim();
+  const where = ['1 = 1'];
+  const params = {};
+  if (status && ['draft', 'published', 'unpublished', 'archived'].includes(status)) { where.push('p.status = :status'); params.status = status; }
+  else where.push("p.status <> 'archived'");
+  if (q) { where.push('(p.name LIKE :q OR p.area LIKE :q OR p.city LIKE :q)'); params.q = `%${q}%`; }
+  return all(
+    `SELECT p.id, p.slug, p.name, p.category, p.city, p.area, p.status, p.nightly_rate, p.max_guests, p.bedrooms, p.featured, p.is_demo, p.updated_at,
+       (SELECT url FROM property_images i WHERE i.property_id = p.id ORDER BY is_cover DESC, sort_order LIMIT 1) AS cover,
+       (SELECT COUNT(*) FROM bookings b WHERE b.property_id = p.id AND b.status = 'confirmed' AND b.check_out >= date('now')) AS upcoming
+     FROM properties p WHERE ${where.join(' AND ')} ORDER BY p.updated_at DESC`,
+    params,
+  );
+});
+
+adminRoutes.get('/properties/:id', can('properties.manage'), (ctx) => {
+  const p = one('SELECT * FROM properties WHERE id = :id', { id: Number(ctx.params.id) });
+  if (!p) throw notFound('Property not found.');
+  return adminProperty(p);
+});
+
+adminRoutes.post('/properties', can('properties.manage'), async (ctx) => {
+  const input = propertyInput(await readJson(ctx.req));
+  const id = transaction(() => {
+    const { lastInsertRowid } = run(
+      `INSERT INTO properties (slug, name, category, summary, description, city, area, region, address_line, latitude, longitude,
+         bedrooms, bathrooms, living_areas, max_guests, nightly_rate, weekly_rate, monthly_rate, house_rules, check_in_time, check_out_time,
+         featured, status, created_by)
+       VALUES (:slug, :name, :category, :summary, :description, :city, :area, :region, :address_line, :latitude, :longitude,
+         :bedrooms, :bathrooms, :living_areas, :max_guests, :nightly, :weekly, :monthly, :house_rules, :cin, :cout, :featured, 'draft', :by)`,
+      { ...propertyParams(input), slug: uniqueSlug(input.name), by: ctx.user.id },
+    );
+    writePropertyRelations(Number(lastInsertRowid), input);
+    return Number(lastInsertRowid);
+  });
+  audit(ctx.user.id, 'property.create', 'property', id);
+  ctx.status = 201;
+  return adminProperty(one('SELECT * FROM properties WHERE id = :id', { id }));
+});
+
+adminRoutes.put('/properties/:id', can('properties.manage'), async (ctx) => {
+  const id = Number(ctx.params.id);
+  const existing = one('SELECT * FROM properties WHERE id = :id', { id });
+  if (!existing) throw notFound('Property not found.');
+  const input = propertyInput(await readJson(ctx.req));
+  transaction(() => {
+    run(
+      `UPDATE properties SET name = :name, category = :category, summary = :summary, description = :description, city = :city, area = :area,
+         region = :region, address_line = :address_line, latitude = :latitude, longitude = :longitude, bedrooms = :bedrooms, bathrooms = :bathrooms,
+         living_areas = :living_areas, max_guests = :max_guests, nightly_rate = :nightly, weekly_rate = :weekly, monthly_rate = :monthly,
+         house_rules = :house_rules, check_in_time = :cin, check_out_time = :cout, featured = :featured, updated_at = datetime('now')
+       WHERE id = :id`,
+      { ...propertyParams(input), id },
+    );
+    writePropertyRelations(id, input);
+  });
+  audit(ctx.user.id, 'property.update', 'property', id);
+  return adminProperty(one('SELECT * FROM properties WHERE id = :id', { id }));
+});
+
+adminRoutes.post('/properties/:id/status', can('properties.manage'), async (ctx) => {
+  const id = Number(ctx.params.id);
+  const p = one('SELECT * FROM properties WHERE id = :id', { id });
+  if (!p) throw notFound('Property not found.');
+  const { status } = await readJson(ctx.req);
+  if (!['draft', 'published', 'unpublished', 'archived'].includes(status)) throw badRequest('Unknown status.');
+  if (status === 'published') {
+    if (!one('SELECT 1 AS x FROM property_images WHERE property_id = :id', { id })) throw badRequest('Add at least one photograph before publishing.');
+    if (!p.description || p.description.length < 40) throw badRequest('Add a description of at least 40 characters before publishing.');
+  }
+  if (status === 'archived' && one("SELECT 1 AS x FROM bookings WHERE property_id = :id AND status IN ('confirmed', 'pending_payment', 'payment_processing') AND check_out >= date('now')", { id })) {
+    throw conflict('This property has upcoming bookings. Unpublish it instead, or cancel those bookings first.');
+  }
+  run("UPDATE properties SET status = :status, updated_at = datetime('now') WHERE id = :id", { id, status });
+  audit(ctx.user.id, `property.${status}`, 'property', id);
+  return adminProperty(one('SELECT * FROM properties WHERE id = :id', { id }));
+});
+
+adminRoutes.delete('/properties/:id', can('properties.manage'), (ctx) => {
+  const id = Number(ctx.params.id);
+  const p = one('SELECT * FROM properties WHERE id = :id', { id });
+  if (!p) throw notFound('Property not found.');
+  if (one('SELECT 1 AS x FROM bookings WHERE property_id = :id', { id })) {
+    throw conflict('Properties with booking history cannot be deleted. Archive it instead to keep records intact.');
+  }
+  const images = imagesFor(id);
+  run('DELETE FROM properties WHERE id = :id', { id });
+  images.forEach((i) => deleteImageFile(i.url));
+  audit(ctx.user.id, 'property.delete', 'property', id, { name: p.name });
+  return { deleted: true };
+});
+
+// Upload one image per request: raw bytes, alt text via ?alt=
+adminRoutes.post('/properties/:id/images', can('properties.manage'), async (ctx) => {
+  const id = Number(ctx.params.id);
+  if (!one('SELECT 1 AS x FROM properties WHERE id = :id', { id })) throw notFound('Property not found.');
+  const count = one('SELECT COUNT(*) AS n FROM property_images WHERE property_id = :id', { id }).n;
+  if (count >= 40) throw badRequest('A property can have at most 40 photographs.');
+  const buffer = await readBody(ctx.req, MAX_UPLOAD_BYTES);
+  const url = saveImage(id, buffer);
+  const alt = (ctx.query.get('alt') || '').slice(0, 200);
+  run('INSERT INTO property_images (property_id, url, alt, sort_order, is_cover) VALUES (:id, :url, :alt, :sort, :cover)', {
+    id, url, alt, sort: count, cover: count === 0 ? 1 : 0,
+  });
+  audit(ctx.user.id, 'property.image_upload', 'property', id);
+  ctx.status = 201;
+  return imagesFor(id);
+});
+
+adminRoutes.put('/properties/:id/images', can('properties.manage'), async (ctx) => {
+  const id = Number(ctx.params.id);
+  const { order, cover_id: coverId, alts } = await readJson(ctx.req);
+  transaction(() => {
+    if (Array.isArray(order)) order.forEach((imageId, i) => run('UPDATE property_images SET sort_order = :i WHERE id = :img AND property_id = :id', { i, img: Number(imageId), id }));
+    if (coverId) {
+      run('UPDATE property_images SET is_cover = 0 WHERE property_id = :id', { id });
+      run('UPDATE property_images SET is_cover = 1 WHERE id = :img AND property_id = :id', { img: Number(coverId), id });
+    }
+    if (alts && typeof alts === 'object') {
+      for (const [imgId, alt] of Object.entries(alts)) run('UPDATE property_images SET alt = :alt WHERE id = :img AND property_id = :id', { alt: String(alt).slice(0, 200), img: Number(imgId), id });
+    }
+  });
+  return imagesFor(id);
+});
+
+adminRoutes.delete('/properties/:id/images/:imageId', can('properties.manage'), (ctx) => {
+  const id = Number(ctx.params.id);
+  const img = one('SELECT * FROM property_images WHERE id = :img AND property_id = :id', { img: Number(ctx.params.imageId), id });
+  if (!img) throw notFound('Image not found.');
+  run('DELETE FROM property_images WHERE id = :img', { img: img.id });
+  if (img.is_cover) run('UPDATE property_images SET is_cover = 1 WHERE id = (SELECT id FROM property_images WHERE property_id = :id ORDER BY sort_order LIMIT 1)', { id });
+  deleteImageFile(img.url);
+  return imagesFor(id);
+});
+
+adminRoutes.post('/properties/:id/blocks', can('properties.manage'), async (ctx) => {
+  const id = Number(ctx.params.id);
+  if (!one('SELECT 1 AS x FROM properties WHERE id = :id', { id })) throw notFound('Property not found.');
+  const data = new Validator(await readJson(ctx.req))
+    .date('start_date', { label: 'Start date' })
+    .date('end_date', { label: 'End date' })
+    .string('reason', { required: false, max: 200, label: 'Reason' })
+    .done();
+  if (data.end_date <= data.start_date) throw badRequest('The end date must be after the start date.', { end_date: 'Must be after the start date.' });
+  const clash = one(
+    `SELECT reference FROM bookings b WHERE b.property_id = :id AND b.check_in < :end AND b.check_out > :start AND b.status IN ('confirmed', 'pending_payment', 'payment_processing') LIMIT 1`,
+    { id, start: data.start_date, end: data.end_date },
+  );
+  if (clash) throw conflict(`These dates overlap booking ${clash.reference}. Cancel or move it first.`);
+  run('INSERT INTO availability_blocks (property_id, start_date, end_date, reason, created_by) VALUES (:id, :s, :e, :r, :u)', {
+    id, s: data.start_date, e: data.end_date, r: data.reason, u: ctx.user.id,
+  });
+  audit(ctx.user.id, 'property.block_dates', 'property', id, data);
+  return adminProperty(one('SELECT * FROM properties WHERE id = :id', { id }));
+});
+
+adminRoutes.delete('/properties/:id/blocks/:blockId', can('properties.manage'), (ctx) => {
+  const id = Number(ctx.params.id);
+  run('DELETE FROM availability_blocks WHERE id = :b AND property_id = :id', { b: Number(ctx.params.blockId), id });
+  return adminProperty(one('SELECT * FROM properties WHERE id = :id', { id }));
+});
+
+adminRoutes.get('/properties/:id/calendar', can('properties.manage'), (ctx) => {
+  const id = Number(ctx.params.id);
+  const from = isIsoDate(ctx.query.get('from')) ? ctx.query.get('from') : new Date().toISOString().slice(0, 10);
+  return all(
+    `SELECT reference, check_in, check_out, status, guest_name FROM bookings
+     WHERE property_id = :id AND check_out >= :from AND status IN ('confirmed', 'pending_payment', 'payment_processing', 'completed') ORDER BY check_in LIMIT 200`,
+    { id, from },
+  );
+});
+
+adminRoutes.get('/amenities', requireStaff, () => all('SELECT id, code, name, icon FROM amenities ORDER BY name'));
+
+adminRoutes.post('/amenities', can('properties.manage'), async (ctx) => {
+  const data = new Validator(await readJson(ctx.req)).string('name', { min: 2, max: 60, label: 'Amenity name' }).done();
+  const code = slugify(data.name).replace(/-/g, '_');
+  if (!code) throw badRequest('Enter an amenity name.');
+  run("INSERT OR IGNORE INTO amenities (code, name, icon) VALUES (:code, :name, 'check')", { code, name: data.name });
+  return all('SELECT id, code, name, icon FROM amenities ORDER BY name');
+});
+
+// ------------------------------------------------------------------ Bookings
+function adminBookingRow(b) {
+  const p = one('SELECT name, area FROM properties WHERE id = :id', { id: b.property_id });
+  return {
+    reference: b.reference, status: b.status, status_label: STATUS_LABELS[b.status], check_in: b.check_in, check_out: b.check_out,
+    nights: b.nights, guests: b.guests, guest_name: b.guest_name, guest_email: b.guest_email, guest_phone: b.guest_phone,
+    total_amount: b.total_amount, property_name: p?.name, property_area: p?.area, created_at: b.created_at,
+  };
+}
+
+adminRoutes.get('/bookings', can('bookings.manage'), (ctx) => {
+  const q = ctx.query;
+  const where = ['1 = 1'];
+  const params = {};
+  const status = q.get('status');
+  if (status && STATUS_LABELS[status]) { where.push('b.status = :status'); params.status = status; }
+  const search = (q.get('q') || '').trim();
+  if (search) { where.push('(b.reference LIKE :s OR b.guest_name LIKE :s OR b.guest_email LIKE :s OR b.guest_phone LIKE :s)'); params.s = `%${search}%`; }
+  if (q.get('property')) { where.push('b.property_id = :pid'); params.pid = Number(q.get('property')); }
+  if (isIsoDate(q.get('from'))) { where.push('b.check_out >= :from'); params.from = q.get('from'); }
+  if (isIsoDate(q.get('to'))) { where.push('b.check_in <= :to'); params.to = q.get('to'); }
+  const view = q.get('view');
+  if (view === 'arrivals') where.push("b.status = 'confirmed' AND b.check_in >= date('now')");
+  if (view === 'departures') where.push("b.status = 'confirmed' AND b.check_out >= date('now')");
+  const order = view === 'arrivals' ? 'b.check_in ASC' : view === 'departures' ? 'b.check_out ASC' : 'b.created_at DESC';
+  const { page, size, offset } = pageParams(q, { defaultSize: 20, maxSize: 100 });
+  const total = one(`SELECT COUNT(*) AS n FROM bookings b WHERE ${where.join(' AND ')}`, params).n;
+  const rows = all(`SELECT b.* FROM bookings b WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT :size OFFSET :offset`, { ...params, size, offset });
+  return { total, page, page_size: size, items: rows.map(adminBookingRow) };
+});
+
+adminRoutes.get('/bookings/:reference', can('bookings.manage'), (ctx) => {
+  const b = one('SELECT * FROM bookings WHERE reference = :r', { r: ctx.params.reference });
+  if (!b) throw notFound('Booking not found.');
+  const customer = one('SELECT id, email, full_name, phone, created_at, email_verified_at FROM users WHERE id = :id', { id: b.user_id });
+  const history = one("SELECT COUNT(*) AS bookings, SUM(CASE WHEN status IN ('confirmed','completed') THEN 1 ELSE 0 END) AS stays FROM bookings WHERE user_id = :id", { id: b.user_id });
+  const refunds = all('SELECT * FROM refunds WHERE booking_id = :id ORDER BY id DESC', { id: b.id });
+  return { booking: serializeBooking(b, { includePrivate: true }), customer: { ...customer, ...history }, refunds };
+});
+
+adminRoutes.post('/bookings/:reference/cancel', can('bookings.manage'), async (ctx) => {
+  const b = one('SELECT * FROM bookings WHERE reference = :r', { r: ctx.params.reference });
+  if (!b) throw notFound('Booking not found.');
+  const body = await readJson(ctx.req);
+  const data = new Validator(body)
+    .string('reason', { min: 3, max: 500, label: 'Reason' })
+    .money('refund_amount_ghs', { required: false, label: 'Refund amount' })
+    .done();
+  if (data.refund_amount_ghs != null && !ctx.user.permissions.includes('refunds.process')) throw forbidden('You need refund permission to set a refund amount.');
+  const result = cancelBooking(b, ctx.user, { reason: data.reason, refundAmount: data.refund_amount_ghs, byStaff: true });
+  return { ...result, booking: serializeBooking(one('SELECT * FROM bookings WHERE id = :id', { id: b.id }), { includePrivate: true }) };
+});
+
+// ------------------------------------------------------------------- Refunds
+adminRoutes.get('/refunds', can('refunds.process'), (ctx) => {
+  const status = ctx.query.get('status');
+  return all(
+    `SELECT r.*, b.reference AS booking_reference, b.guest_name, p.reference AS payment_reference, p.provider, p.channel
+     FROM refunds r JOIN bookings b ON b.id = r.booking_id JOIN payments p ON p.id = r.payment_id
+     ${status ? 'WHERE r.status = :status' : ''} ORDER BY CASE r.status WHEN 'requested' THEN 0 ELSE 1 END, r.created_at DESC LIMIT 200`,
+    status ? { status } : {},
+  );
+});
+
+adminRoutes.post('/refunds/:id/process', can('refunds.process'), async (ctx) => {
+  const { action, notes } = await readJson(ctx.req);
+  await processRefund(Number(ctx.params.id), ctx.user, action, typeof notes === 'string' ? notes.slice(0, 500) : '');
+  return one('SELECT * FROM refunds WHERE id = :id', { id: Number(ctx.params.id) });
+});
+
+// ------------------------------------------------------------------ Payments
+function paymentFilters(q) {
+  const where = ['1 = 1'];
+  const params = {};
+  if (q.get('status')) { where.push('p.status = :status'); params.status = q.get('status'); }
+  if (isIsoDate(q.get('from'))) { where.push('date(p.created_at) >= :from'); params.from = q.get('from'); }
+  if (isIsoDate(q.get('to'))) { where.push('date(p.created_at) <= :to'); params.to = q.get('to'); }
+  if (q.get('q')) { where.push('(p.reference LIKE :s OR b.reference LIKE :s OR b.guest_name LIKE :s)'); params.s = `%${q.get('q').trim()}%`; }
+  return { where: where.join(' AND '), params };
+}
+
+adminRoutes.get('/payments', can('reports.view'), (ctx) => {
+  const { where, params } = paymentFilters(ctx.query);
+  const { page, size, offset } = pageParams(ctx.query, { defaultSize: 25, maxSize: 100 });
+  const total = one(`SELECT COUNT(*) AS n FROM payments p JOIN bookings b ON b.id = p.booking_id WHERE ${where}`, params).n;
+  const items = all(
+    `SELECT p.reference, p.provider, p.provider_transaction_id, p.amount, p.amount_refunded, p.currency, p.channel, p.status, p.verified_at, p.created_at,
+       b.reference AS booking_reference, b.guest_name
+     FROM payments p JOIN bookings b ON b.id = p.booking_id WHERE ${where} ORDER BY p.created_at DESC LIMIT :size OFFSET :offset`,
+    { ...params, size, offset },
+  );
+  return { total, page, page_size: size, items };
+});
+
+const csvCell = (v) => {
+  let s = v == null ? '' : String(v);
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; // neutralise spreadsheet formula injection
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+
+adminRoutes.get('/payments/export.csv', can('reports.view'), (ctx) => {
+  const { where, params } = paymentFilters(ctx.query);
+  const rows = all(
+    `SELECT p.created_at, p.verified_at, p.reference, b.reference AS booking_reference, b.guest_name, p.provider, p.channel, p.status,
+       p.amount, p.amount_refunded FROM payments p JOIN bookings b ON b.id = p.booking_id WHERE ${where} ORDER BY p.created_at DESC`,
+    params,
+  );
+  const header = ['Created', 'Verified', 'Payment reference', 'Booking reference', 'Guest', 'Provider', 'Channel', 'Status', 'Amount (GHS)', 'Refunded (GHS)'];
+  const lines = [header.join(',')].concat(rows.map((r) => [r.created_at, r.verified_at, r.reference, r.booking_reference, r.guest_name, r.provider, r.channel, r.status, (r.amount / 100).toFixed(2), (r.amount_refunded / 100).toFixed(2)].map(csvCell).join(',')));
+  sendText(ctx.res, 200, lines.join('\n'), 'text/csv; charset=utf-8', { 'Content-Disposition': 'attachment; filename="luxury-homes-payments.csv"', 'Cache-Control': 'no-store' });
+});
+
+// ------------------------------------------------------------------- Reports
+adminRoutes.get('/reports', can('reports.view'), (ctx) => {
+  const today = new Date().toISOString().slice(0, 10);
+  // Default: the current calendar year, so confirmed upcoming stays are included.
+  const from = isIsoDate(ctx.query.get('from')) ? ctx.query.get('from') : `${today.slice(0, 4)}-01-01`;
+  const to = isIsoDate(ctx.query.get('to')) ? ctx.query.get('to') : `${today.slice(0, 4)}-12-31`;
+  if (to < from) throw badRequest('The end date must be after the start date.');
+  const days = Math.round((new Date(to) - new Date(from)) / 86_400_000) + 1;
+  const params = { from, to };
+
+  const monthly = all(
+    `SELECT strftime('%Y-%m', b.check_in) AS month, COUNT(*) AS bookings,
+       SUM(CASE WHEN b.status IN ('confirmed', 'completed') THEN b.nights ELSE 0 END) AS nights,
+       SUM(CASE WHEN b.status IN ('confirmed', 'completed') THEN b.total_amount ELSE 0 END) AS booked_value,
+       SUM(CASE WHEN b.status = 'cancelled' THEN 1 ELSE 0 END) AS cancelled,
+       SUM(CASE WHEN b.status = 'expired' THEN 1 ELSE 0 END) AS expired
+     FROM bookings b WHERE b.check_in BETWEEN :from AND :to GROUP BY month ORDER BY month`,
+    params,
+  );
+  const revenue = all(
+    `SELECT strftime('%Y-%m', verified_at) AS month, SUM(amount) AS gross, SUM(amount_refunded) AS refunded, COUNT(*) AS payments
+     FROM payments WHERE status IN ('success', 'partially_refunded', 'refunded') AND date(verified_at) BETWEEN :from AND :to
+     GROUP BY month ORDER BY month`,
+    params,
+  );
+  // Occupancy: booked nights inside the window / available nights inside the window.
+  const properties = all(
+    `SELECT p.id, p.name, p.area,
+       (SELECT COUNT(*) FROM bookings b WHERE b.property_id = p.id AND b.status IN ('confirmed', 'completed') AND b.check_in BETWEEN :from AND :to) AS bookings,
+       (SELECT COALESCE(SUM(b.total_amount), 0) FROM bookings b WHERE b.property_id = p.id AND b.status IN ('confirmed', 'completed') AND b.check_in BETWEEN :from AND :to) AS booked_value,
+       (SELECT COALESCE(SUM(MAX(0, julianday(MIN(b.check_out, date(:to, '+1 day'))) - julianday(MAX(b.check_in, :from)))), 0)
+          FROM bookings b WHERE b.property_id = p.id AND b.status IN ('confirmed', 'completed') AND b.check_in <= :to AND b.check_out > :from) AS booked_nights
+     FROM properties p WHERE p.status IN ('published', 'unpublished') ORDER BY bookings DESC, booked_value DESC`,
+    params,
+  ).map((p) => ({ ...p, booked_nights: Math.round(p.booked_nights), occupancy: Math.round((p.booked_nights / days) * 1000) / 10 }));
+  const totalNights = properties.reduce((s, p) => s + p.booked_nights, 0);
+  const statusBreakdown = all('SELECT status, COUNT(*) AS n FROM bookings WHERE check_in BETWEEN :from AND :to GROUP BY status', params);
+  const channels = all(
+    `SELECT COALESCE(channel, 'unknown') AS channel, COUNT(*) AS n, SUM(amount) AS amount FROM payments
+     WHERE status IN ('success', 'partially_refunded', 'refunded') AND date(verified_at) BETWEEN :from AND :to GROUP BY channel`,
+    params,
+  );
+  return {
+    from, to, days, monthly, revenue, properties, status_breakdown: statusBreakdown, channels,
+    totals: {
+      gross: revenue.reduce((s, r) => s + r.gross, 0),
+      refunded: revenue.reduce((s, r) => s + r.refunded, 0),
+      bookings: monthly.reduce((s, m) => s + m.bookings, 0),
+      nights: totalNights,
+      occupancy: properties.length ? Math.round((totalNights / (days * properties.length)) * 1000) / 10 : 0,
+    },
+  };
+});
+
+// ----------------------------------------------------------------- Customers
+adminRoutes.get('/customers', can('customers.manage'), (ctx) => {
+  const q = (ctx.query.get('q') || '').trim();
+  const { page, size, offset } = pageParams(ctx.query, { defaultSize: 25, maxSize: 100 });
+  const where = "u.role = 'customer'" + (q ? ' AND (u.full_name LIKE :q OR u.email LIKE :q OR u.phone LIKE :q)' : '');
+  const params = q ? { q: `%${q}%` } : {};
+  const total = one(`SELECT COUNT(*) AS n FROM users u WHERE ${where}`, params).n;
+  const items = all(
+    `SELECT u.id, u.full_name, u.email, u.phone, u.status, u.email_verified_at, u.created_at, u.last_login_at,
+       (SELECT COUNT(*) FROM bookings b WHERE b.user_id = u.id) AS bookings,
+       (SELECT COALESCE(SUM(p.amount - p.amount_refunded), 0) FROM payments p JOIN bookings b ON b.id = p.booking_id WHERE b.user_id = u.id AND p.status IN ('success','partially_refunded','refunded')) AS lifetime_value
+     FROM users u WHERE ${where} ORDER BY u.created_at DESC LIMIT :size OFFSET :offset`,
+    { ...params, size, offset },
+  );
+  return { total, page, page_size: size, items };
+});
+
+adminRoutes.get('/customers/:id', can('customers.manage'), (ctx) => {
+  const u = one("SELECT id, full_name, email, phone, status, email_verified_at, created_at, last_login_at FROM users WHERE id = :id AND role = 'customer'", { id: Number(ctx.params.id) });
+  if (!u) throw notFound('Customer not found.');
+  const bookings = all('SELECT * FROM bookings WHERE user_id = :id ORDER BY created_at DESC', { id: u.id }).map(adminBookingRow);
+  return { customer: u, bookings };
+});
+
+adminRoutes.post('/customers/:id/status', can('customers.manage'), async (ctx) => {
+  const { status } = await readJson(ctx.req);
+  if (!['active', 'suspended'].includes(status)) throw badRequest('Unknown status.');
+  const id = Number(ctx.params.id);
+  const r = run("UPDATE users SET status = :status, updated_at = datetime('now') WHERE id = :id AND role = 'customer'", { id, status });
+  if (!r.changes) throw notFound('Customer not found.');
+  if (status === 'suspended') run('DELETE FROM sessions WHERE user_id = :id', { id });
+  audit(ctx.user.id, `customer.${status}`, 'user', id);
+  return { ok: true };
+});
+
+// --------------------------------------------------------- Reviews & messages
+adminRoutes.get('/reviews', can('content.manage'), () =>
+  all(
+    `SELECT r.*, u.full_name, p.name AS property_name, b.reference AS booking_reference FROM reviews r
+     JOIN users u ON u.id = r.user_id JOIN properties p ON p.id = r.property_id JOIN bookings b ON b.id = r.booking_id
+     ORDER BY CASE r.status WHEN 'pending' THEN 0 ELSE 1 END, r.created_at DESC LIMIT 200`,
+  ),
+);
+
+adminRoutes.post('/reviews/:id', can('content.manage'), async (ctx) => {
+  const body = await readJson(ctx.req);
+  const id = Number(ctx.params.id);
+  const review = one('SELECT * FROM reviews WHERE id = :id', { id });
+  if (!review) throw notFound('Review not found.');
+  const status = ['approved', 'rejected', 'pending'].includes(body.status) ? body.status : review.status;
+  const featured = status === 'approved' && body.featured === true ? 1 : 0;
+  run("UPDATE reviews SET status = :status, featured = :featured, moderated_by = :u, moderated_at = datetime('now') WHERE id = :id", { id, status, featured, u: ctx.user.id });
+  audit(ctx.user.id, 'review.moderate', 'review', id, { status, featured });
+  return one('SELECT * FROM reviews WHERE id = :id', { id });
+});
+
+adminRoutes.get('/messages', can('content.manage'), () => all('SELECT * FROM contact_messages ORDER BY CASE status WHEN \'new\' THEN 0 ELSE 1 END, created_at DESC LIMIT 200'));
+
+adminRoutes.post('/messages/:id', can('content.manage'), async (ctx) => {
+  const { status } = await readJson(ctx.req);
+  if (!['new', 'handled'].includes(status)) throw badRequest('Unknown status.');
+  run('UPDATE contact_messages SET status = :status WHERE id = :id', { status, id: Number(ctx.params.id) });
+  return { ok: true };
+});
+
+// --------------------------------------------------------------------- Staff
+adminRoutes.get('/staff', can('staff.manage'), () => ({
+  permissions: PERMISSIONS,
+  items: all("SELECT id, full_name, email, phone, role, status, last_login_at, created_at FROM users WHERE role IN ('staff', 'admin') ORDER BY role, full_name").map((u) => ({
+    ...u,
+    permissions: u.role === 'admin' ? Object.keys(PERMISSIONS) : all('SELECT permission FROM staff_permissions WHERE user_id = :id', { id: u.id }).map((r) => r.permission),
+  })),
+}));
+
+function cleanPermissions(list) {
+  return Array.isArray(list) ? [...new Set(list.filter((p) => PERMISSIONS[p]))] : [];
+}
+
+adminRoutes.post('/staff', can('staff.manage'), async (ctx) => {
+  const body = await readJson(ctx.req);
+  const data = new Validator(body)
+    .string('full_name', { min: 2, max: 120, label: 'Full name' })
+    .email('email')
+    .phone('phone', { required: false })
+    .password('password', { label: 'Temporary password' })
+    .oneOf('role', ['staff', 'admin'], { label: 'Role' })
+    .done();
+  if (data.role === 'admin' && ctx.user.role !== 'admin') throw forbidden('Only administrators can create administrator accounts.');
+  if (one('SELECT 1 AS x FROM users WHERE email = :email', { email: data.email })) throw conflict('An account with this email already exists.');
+  const passwordHash = await hashPassword(data.password);
+  const id = transaction(() => {
+    const { lastInsertRowid } = run(
+      "INSERT INTO users (email, password_hash, full_name, phone, role, email_verified_at) VALUES (:email, :hash, :name, :phone, :role, datetime('now'))",
+      { email: data.email, hash: passwordHash, name: data.full_name, phone: data.phone || null, role: data.role },
+    );
+    const uid = Number(lastInsertRowid);
+    if (data.role === 'staff') for (const p of cleanPermissions(body.permissions)) run('INSERT INTO staff_permissions (user_id, permission) VALUES (:uid, :p)', { uid, p });
+    return uid;
+  });
+  sendEmailLater({ to: data.email, subject: 'Your Luxury Homes staff account', text: `Hello ${data.full_name},\n\nA staff account has been created for you. Log in at ${config.appUrl}/login with this email address and the temporary password shared by your administrator, then change it from your profile.\n\nLuxury Homes` });
+  audit(ctx.user.id, 'staff.create', 'user', id, { role: data.role });
+  ctx.status = 201;
+  return { id };
+});
+
+adminRoutes.put('/staff/:id', can('staff.manage'), async (ctx) => {
+  const id = Number(ctx.params.id);
+  const target = one("SELECT * FROM users WHERE id = :id AND role IN ('staff', 'admin')", { id });
+  if (!target) throw notFound('Staff member not found.');
+  if (target.role === 'admin' && ctx.user.role !== 'admin') throw forbidden('Only administrators can change administrator accounts.');
+  const body = await readJson(ctx.req);
+  if (id === ctx.user.id && body.status === 'suspended') throw badRequest('You cannot suspend your own account.');
+  const status = ['active', 'suspended'].includes(body.status) ? body.status : target.status;
+  transaction(() => {
+    run("UPDATE users SET status = :status, updated_at = datetime('now') WHERE id = :id", { id, status });
+    if (target.role === 'staff' && Array.isArray(body.permissions)) {
+      run('DELETE FROM staff_permissions WHERE user_id = :id', { id });
+      for (const p of cleanPermissions(body.permissions)) run('INSERT INTO staff_permissions (user_id, permission) VALUES (:id, :p)', { id, p });
+    }
+  });
+  if (status === 'suspended') run('DELETE FROM sessions WHERE user_id = :id', { id });
+  audit(ctx.user.id, 'staff.update', 'user', id, { status, permissions: body.permissions });
+  return { ok: true };
+});
+
+// ------------------------------------------------------------------ Settings
+const SETTING_FIELDS = ['company_name', 'contact_email', 'contact_phone', 'whatsapp_number', 'office_address', 'office_hours', 'social_links', 'payment_hold_minutes', 'free_cancellation_hours', 'late_cancellation_refund_percent', 'faqs'];
+
+adminRoutes.get('/settings', can('settings.manage'), () => {
+  const s = getAllSettings();
+  return Object.fromEntries(SETTING_FIELDS.map((k) => [k, s[k]]));
+});
+
+adminRoutes.put('/settings', can('settings.manage'), async (ctx) => {
+  const body = await readJson(ctx.req, 100_000);
+  const v = new Validator(body)
+    .string('company_name', { min: 2, max: 80, label: 'Company name' })
+    .email('contact_email', { required: false, label: 'Contact email' })
+    .phone('contact_phone', { required: false, label: 'Contact phone' })
+    .phone('whatsapp_number', { required: false, label: 'WhatsApp number' })
+    .string('office_address', { required: false, max: 300, label: 'Office address' })
+    .string('office_hours', { required: false, max: 200, label: 'Office hours' })
+    .int('payment_hold_minutes', { min: 10, max: 1440, label: 'Payment deadline (minutes)' })
+    .int('free_cancellation_hours', { min: 0, max: 720, label: 'Free cancellation window (hours)' })
+    .int('late_cancellation_refund_percent', { min: 0, max: 100, label: 'Late cancellation refund (%)' });
+  const social = {};
+  for (const key of ['instagram', 'facebook', 'x', 'tiktok', 'linkedin']) {
+    const url = String(body.social_links?.[key] || '').trim();
+    if (url && !/^https:\/\/[^\s]+$/.test(url)) v.fail(`social_links.${key}`, 'Social links must start with https://');
+    social[key] = url.slice(0, 300);
+  }
+  const faqs = Array.isArray(body.faqs)
+    ? body.faqs.slice(0, 30).map((f) => ({ q: String(f?.q || '').trim().slice(0, 200), a: String(f?.a || '').trim().slice(0, 2000) })).filter((f) => f.q && f.a)
+    : [];
+  const data = v.done();
+  for (const [k, val] of Object.entries({ ...data, social_links: social, faqs })) setSetting(k, val, ctx.user.id);
+  audit(ctx.user.id, 'settings.update', 'settings', null);
+  return Object.fromEntries(SETTING_FIELDS.map((k) => [k, getAllSettings()[k]]));
+});
+
+adminRoutes.get('/audit', can('staff.manage'), () =>
+  all('SELECT a.*, u.full_name FROM audit_log a LEFT JOIN users u ON u.id = a.user_id ORDER BY a.id DESC LIMIT 200'),
+);
+

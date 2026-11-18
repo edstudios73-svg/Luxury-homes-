@@ -1,0 +1,65 @@
+// Loads configuration from environment variables (and an optional backend/.env file).
+// Secrets live only here, on the server — never in frontend code.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const backendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+function loadDotEnv(file) {
+  if (!fs.existsSync(file)) return;
+  for (const raw of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eq = line.indexOf('=');
+    if (eq === -1) continue;
+    const key = line.slice(0, eq).trim();
+    let value = line.slice(eq + 1).trim();
+    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+      value = value.slice(1, -1);
+    }
+    if (process.env[key] === undefined) process.env[key] = value;
+  }
+}
+
+loadDotEnv(path.join(backendRoot, '.env'));
+
+const env = process.env;
+const resolveFromBackend = (p) => (path.isAbsolute(p) ? p : path.resolve(backendRoot, p));
+
+export const config = {
+  env: env.NODE_ENV || 'development',
+  isProduction: env.NODE_ENV === 'production',
+  port: Number(env.PORT || 8080),
+  appUrl: (env.APP_URL || `http://localhost:${env.PORT || 8080}`).replace(/\/$/, ''),
+  trustProxy: env.TRUST_PROXY === '1',
+  backendRoot,
+  frontendRoot: path.resolve(backendRoot, '..', 'frontend'),
+  databasePath: env.DATABASE_PATH === ':memory:' ? ':memory:' : resolveFromBackend(env.DATABASE_PATH || './data/luxury-homes.db'),
+  uploadDir: resolveFromBackend(env.UPLOAD_DIR || './data/uploads'),
+  backupDir: resolveFromBackend(env.BACKUP_DIR || './data/backups'),
+  sessionTtlHours: Number(env.SESSION_TTL_HOURS || 168),
+  payments: {
+    provider: env.PAYMENT_PROVIDER || 'paystack',
+    paystackSecretKey: env.PAYSTACK_SECRET_KEY || '',
+    flutterwaveSecretKey: env.FLUTTERWAVE_SECRET_KEY || '',
+    flutterwaveWebhookHash: env.FLUTTERWAVE_WEBHOOK_HASH || '',
+  },
+  email: {
+    provider: env.EMAIL_PROVIDER || 'log',
+    resendApiKey: env.RESEND_API_KEY || '',
+    from: env.EMAIL_FROM || 'Luxury Homes <no-reply@example.com>',
+  },
+  // Business rules that are fixed by company policy (not editable in the dashboard).
+  rules: {
+    minNights: 1,
+    maxNights: 30,
+    minAdvanceHours: 24,
+    // Extra time a booking stays held while a gateway is still processing a payment.
+    processingGraceMinutes: 15,
+  },
+};
+
+if (config.isProduction && config.payments.provider === 'dev-sandbox') {
+  throw new Error('PAYMENT_PROVIDER=dev-sandbox cannot be used in production.');
+}

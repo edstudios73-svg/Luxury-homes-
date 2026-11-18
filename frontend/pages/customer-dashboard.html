@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>My account — Luxury Homes</title>
+  <meta name="robots" content="noindex">
+  <meta name="description" content="My account — Luxury Homes">
+  <meta name="theme-color" content="#050505">
+  <meta property="og:site_name" content="Luxury Homes">
+  <meta property="og:title" content="My account — Luxury Homes">
+  <meta property="og:description" content="My account — Luxury Homes">
+  <link rel="icon" href="/assets/icons/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/assets/fonts/bodoni-moda.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/fonts/manrope.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/reset.css">
+  <link rel="stylesheet" href="/css/variables.css">
+  <link rel="stylesheet" href="/css/global.css">
+  <link rel="stylesheet" href="/css/components.css">
+  <link rel="stylesheet" href="/css/animations.css">
+  <link rel="stylesheet" href="/css/pages.css">
+  <link rel="stylesheet" href="/css/dashboard.css">
+  <link rel="stylesheet" href="/css/responsive.css">
+</head>
+<body>
+  <a class="skip-link" href="#view">Skip to content</a>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar" aria-label="Dashboard navigation">
+      <a class="brand" href="/" aria-label="Luxury Homes website"><svg class="brand__mark" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M5 27V12l11-7 11 7v15"/><path d="M11 27V16h10v11"/><path d="M2 27h28"/></svg><span class="brand__name">Luxury Homes</span></a>
+      <nav class="sidebar__nav" id="sidebar-nav"></nav>
+      <div class="sidebar__user" id="sidebar-user"></div>
+    </aside>
+    <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
+    <div>
+      <div class="app-mobilebar">
+        <a class="brand" href="/" aria-label="Luxury Homes website"><svg class="brand__mark" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M5 27V12l11-7 11 7v15"/><path d="M11 27V16h10v11"/><path d="M2 27h28"/></svg><span class="brand__name">Luxury Homes</span></a>
+        <button class="btn btn--ghost btn--icon" type="button" id="sidebar-toggle" aria-controls="sidebar" aria-expanded="false" aria-label="Open navigation"><svg class="icon " aria-hidden="true"><use href="/assets/icons/sprite.svg#menu"></use></svg></button>
+      </div>
+      <main class="app-main" id="view" tabindex="-1" aria-live="polite">
+        <div class="loader" role="status"><span class="spinner" aria-hidden="true"></span><span>Loading…</span></div>
+      </main>
+    </div>
+  </div>
+  <nav class="tabbar" aria-label="Account sections">
+    <a href="#overview" data-tab="overview"><svg class="icon " aria-hidden="true"><use href="/assets/icons/sprite.svg#home"></use></svg><span>Overview</span></a>
+    <a href="#bookings" data-tab="bookings"><svg class="icon " aria-hidden="true"><use href="/assets/icons/sprite.svg#calendar"></use></svg><span>Bookings</span></a>
+    <a href="#saved" data-tab="saved"><svg class="icon " aria-hidden="true"><use href="/assets/icons/sprite.svg#heart"></use></svg><span>Saved</span></a>
+    <a href="#notifications" data-tab="notifications"><svg class="icon " aria-hidden="true"><use href="/assets/icons/sprite.svg#bell"></use></svg><span>Updates</span></a>
+    <a href="#profile" data-tab="profile"><svg class="icon " aria-hidden="true"><use href="/assets/icons/sprite.svg#user"></use></svg><span>Profile</span></a>
+  </nav>
+  <script type="module" src="/js/dashboard.js"></script>
+</body>
+</html>

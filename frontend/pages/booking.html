@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Reserve your stay — Luxury Homes</title>
+  <meta name="description" content="Complete your reservation.">
+  <meta name="theme-color" content="#050505">
+  <meta property="og:site_name" content="Luxury Homes">
+  <meta property="og:title" content="Reserve your stay — Luxury Homes">
+  <meta property="og:description" content="Complete your reservation.">
+  <link rel="icon" href="/assets/icons/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/assets/fonts/bodoni-moda.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/fonts/manrope.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/reset.css">
+  <link rel="stylesheet" href="/css/variables.css">
+  <link rel="stylesheet" href="/css/global.css">
+  <link rel="stylesheet" href="/css/components.css">
+  <link rel="stylesheet" href="/css/animations.css">
+  <link rel="stylesheet" href="/css/pages.css">
+  <link rel="stylesheet" href="/css/responsive.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header data-site-header></header>
+  <main id="main">
+
+    <div class="container page-top">
+      <ol class="progress-steps" aria-label="Booking progress">
+        <li data-step="details" aria-current="step">Your details</li>
+        <li data-step="reserved">Reservation</li>
+        <li data-step="payment">Payment</li>
+        <li data-step="confirmed">Confirmed</li>
+      </ol>
+      <div class="checkout" id="checkout">
+        <div id="checkout-main"><div class="loader" role="status"><span class="spinner" aria-hidden="true"></span><span>Loading your stay…</span></div></div>
+        <aside class="checkout__summary glass" id="checkout-summary" aria-label="Stay summary"></aside>
+      </div>
+    </div>
+  </main>
+  <footer data-site-footer></footer>
+  <script type="module" src="/js/booking.js"></script>
+</body>
+</html>

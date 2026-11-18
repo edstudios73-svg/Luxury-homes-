@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Luxury Homes — Find Your Perfect Place to Stay</title>
+  <meta name="description" content="Short stays in apartments and houses owned and managed by Luxury Homes in Ghana. Instant booking, transparent pricing in GHS.">
+  <meta name="theme-color" content="#050505">
+  <meta property="og:site_name" content="Luxury Homes">
+  <meta property="og:title" content="Luxury Homes — Find Your Perfect Place to Stay">
+  <meta property="og:description" content="Short stays in apartments and houses owned and managed by Luxury Homes in Ghana. Instant booking, transparent pricing in GHS.">
+  <link rel="icon" href="/assets/icons/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/assets/fonts/bodoni-moda.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/fonts/manrope.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/images/hero.jpg" as="image" fetchpriority="high">
+  <link rel="stylesheet" href="/css/reset.css">
+  <link rel="stylesheet" href="/css/variables.css">
+  <link rel="stylesheet" href="/css/global.css">
+  <link rel="stylesheet" href="/css/components.css">
+  <link rel="stylesheet" href="/css/animations.css">
+  <link rel="stylesheet" href="/css/pages.css">
+  <link rel="stylesheet" href="/css/responsive.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header data-site-header></header>
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero__media">
+        <img src="/assets/images/hero.jpg" alt="A contemporary two-storey house with full-height glass walls, lit from inside at dusk" fetchpriority="high" width="2400" height="1600">
+      </div>
+      <div class="container hero__inner">
+        <h1 class="hero__title" id="hero-title"><span class="line"><span>Find Your Perfect</span></span><span class="line"><span>Place to Stay.</span></span></h1>
+        <p class="hero__text">Discover exceptional homes and apartments designed to make every stay memorable.</p>
+        <form class="search-pane" role="search" aria-label="Search properties" novalidate>
+          <span class="search-pane__sheen" aria-hidden="true"></span>
+          <div class="search-pane__field" data-suggest-anchor>
+            <label class="search-pane__label" for="search-destination">Destination</label>
+            <input class="search-pane__value" id="search-destination" name="destination" type="text" placeholder="City or neighbourhood" maxlength="80">
+          </div>
+          <button class="search-pane__field" type="button" data-checkin aria-haspopup="dialog" aria-expanded="false">
+            <span class="search-pane__label">Check-in</span>
+            <span class="search-pane__value is-placeholder">Add date</span>
+          </button>
+          <button class="search-pane__field" type="button" data-checkout aria-haspopup="dialog" aria-expanded="false">
+            <span class="search-pane__label">Check-out</span>
+            <span class="search-pane__value is-placeholder">Add date</span>
+          </button>
+          <button class="search-pane__field" type="button" data-guests>
+            <span class="search-pane__label">Guests</span>
+            <span class="search-pane__value">2 guests</span>
+          </button>
+          <button class="btn btn--lg search-pane__submit" type="submit"><svg class="icon " aria-hidden="true"><use href="/assets/icons/sprite.svg#search"></use></svg><span>Search Properties</span></button>
+        </form>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="featured-title">
+      <div class="container">
+        <div class="section-head section-head--split reveal">
+          <h2 id="featured-title">Discover Our Finest Spaces.</h2>
+          <div>
+            <p>Explore our collection of carefully selected apartments and homes.</p>
+            <p style="margin-top:var(--space-4)"><a class="text-btn" href="/properties">See all properties <svg class="icon " aria-hidden="true"><use href="/assets/icons/sprite.svg#arrow-right"></use></svg></a></p>
+          </div>
+        </div>
+        <div class="property-grid" id="featured-grid" aria-live="polite" aria-busy="true"></div>
+      </div>
+    </section>
+
+    <section class="section section--tight" aria-labelledby="categories-title">
+      <div class="container">
+        <div class="section-head reveal">
+          <h2 id="categories-title">Explore by type of stay.</h2>
+        </div>
+        <div class="category-grid reveal-stagger" id="category-grid"></div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="why-title">
+      <div class="container">
+        <div class="section-head section-head--split reveal">
+          <h2 id="why-title">Why choose Luxury Homes?</h2>
+          <p>Every property on this site is owned or managed by us. No third-party listings, no surprises at the door.</p>
+        </div>
+        <div class="feature-grid reveal-stagger">
+          <div class="feature"><svg class="icon " aria-hidden="true"><use href="/assets/icons/sprite.svg#key"></use></svg><h3>Carefully managed</h3><p>Our own team prepares, inspects and maintains every home.</p></div>
+          <div class="feature"><svg class="icon " aria-hidden="true"><use href="/assets/icons/sprite.svg#sofa"></use></svg><h3>Comfortable living</h3><p>Furnished for real stays, with backup power and water where it matters.</p></div>
+          <div class="feature"><svg class="icon " aria-hidden="true"><use href="/assets/icons/sprite.svg#calendar"></use></svg><h3>Instant booking</h3><p>Reserve in minutes. Your dates are held while you pay.</p></div>
+          <div class="feature"><svg class="icon " aria-hidden="true"><use href="/assets/icons/sprite.svg#receipt"></use></svg><h3>Transparent pricing</h3><p>Every fee is shown in cedis before you reserve.</p></div>
+          <div class="feature"><svg class="icon " aria-hidden="true"><use href="/assets/icons/sprite.svg#support"></use></svg><h3>Reliable support</h3><p>Reach a real person before, during and after your stay.</p></div>
+          <div class="feature"><svg class="icon " aria-hidden="true"><use href="/assets/icons/sprite.svg#sparkle"></use></svg><h3>Quality experiences</h3><p>Clean, quiet and consistent, whichever home you choose.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section--tight" aria-labelledby="how-title">
+      <div class="container">
+        <div class="section-head reveal"><h2 id="how-title">How it works.</h2></div>
+        <ol class="steps reveal-stagger" role="list">
+          <li class="step glass"><span class="step__num" aria-hidden="true">1</span><h3>Explore properties</h3><p>Search by neighbourhood, dates and guests, then compare homes side by side.</p></li>
+          <li class="step glass"><span class="step__num" aria-hidden="true">2</span><h3>Reserve your stay</h3><p>Choose your dates and reserve instantly. We hold them while you complete payment.</p></li>
+          <li class="step glass"><span class="step__num" aria-hidden="true">3</span><h3>Pay and enjoy</h3><p>Pay securely with Mobile Money or card. Your booking is confirmed once payment is verified.</p></li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="destinations-title" id="destinations-section" hidden>
+      <div class="container">
+        <div class="section-head section-head--split reveal">
+          <h2 id="destinations-title">Where you can stay.</h2>
+          <p>The neighbourhoods where our homes and apartments are located today.</p>
+        </div>
+        <div class="destination-grid reveal-stagger" id="destination-grid"></div>
+      </div>
+    </section>
+
+    <section class="section section--tight" aria-labelledby="cta-title">
+      <div class="container">
+        <div class="cta-band reveal">
+          <img src="/assets/images/library/1613490493576-7fde63acd811.jpg" alt="" loading="lazy" decoding="async">
+          <h2 id="cta-title">Your Next Stay Starts Here.</h2>
+          <p>Find a space that feels right. Discover our properties and make your next stay memorable.</p>
+          <a class="btn btn--lg" href="/properties">Explore Properties</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="testimonials-title" id="testimonials-section" hidden>
+      <div class="container">
+        <div class="section-head reveal"><h2 id="testimonials-title">From our guests.</h2><p>Reviews written by guests after completed stays.</p></div>
+        <div class="testimonials reveal-stagger" id="testimonials"></div>
+      </div>
+    </section>
+  </main>
+  <footer data-site-footer></footer>
+  <script type="module" src="/js/home.js"></script>
+</body>
+</html>

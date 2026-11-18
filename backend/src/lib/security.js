@@ -1,0 +1,78 @@
+// Password hashing, token generation and rate limiting.
+import crypto from 'node:crypto';
+import { promisify } from 'node:util';
+import { HttpError } from './http.js';
+
+const scrypt = promisify(crypto.scrypt);
+const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 64 };
+
+export async function hashPassword(password) {
+  const salt = crypto.randomBytes(16);
+  const hash = await scrypt(password.normalize('NFKC'), salt, SCRYPT.keylen, { N: SCRYPT.N, r: SCRYPT.r, p: SCRYPT.p });
+  return ['scrypt', SCRYPT.N, SCRYPT.r, SCRYPT.p, salt.toString('base64'), hash.toString('base64')].join('$');
+}
+
+export async function verifyPassword(password, stored) {
+  const parts = String(stored || '').split('$');
+  if (parts.length !== 6 || parts[0] !== 'scrypt') return false;
+  const [, N, r, p, saltB64, hashB64] = parts;
+  const expected = Buffer.from(hashB64, 'base64');
+  const actual = await scrypt(password.normalize('NFKC'), Buffer.from(saltB64, 'base64'), expected.length, {
+    N: Number(N), r: Number(r), p: Number(p),
+  });
+  return crypto.timingSafeEqual(expected, actual);
+}
+
+// A real hash of a random password, used to keep login timing uniform for unknown emails.
+let dummyHash;
+export async function burnPasswordCheck(password) {
+  dummyHash ??= await hashPassword(crypto.randomBytes(16).toString('hex'));
+  await verifyPassword(password, dummyHash);
+}
+
+export const randomToken = (bytes = 32) => crypto.randomBytes(bytes).toString('base64url');
+export const sha256 = (value) => crypto.createHash('sha256').update(value).digest('hex');
+
+const REF_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+export function bookingReference() {
+  const bytes = crypto.randomBytes(8);
+  let out = '';
+  for (const b of bytes) out += REF_ALPHABET[b % REF_ALPHABET.length];
+  return `LH-${out.slice(0, 4)}-${out.slice(4)}`;
+}
+
+export function safeEqual(a, b) {
+  const ab = Buffer.from(String(a));
+  const bb = Buffer.from(String(b));
+  return ab.length === bb.length && crypto.timingSafeEqual(ab, bb);
+}
+
+/**
+ * Fixed-window in-memory rate limiter. Suitable for a single server process;
+ * swap for a shared store (e.g. Redis) when running several instances.
+ */
+const buckets = new Map();
+export function rateLimit(key, limit, windowMs) {
+  const now = Date.now();
+  let b = buckets.get(key);
+  if (!b || b.resetAt <= now) {
+    b = { count: 0, resetAt: now + windowMs };
+    buckets.set(key, b);
+  }
+  b.count++;
+  if (b.count > limit) {
+    const retry = Math.ceil((b.resetAt - now) / 1000);
+    const err = new HttpError(429, `Too many requests. Try again in ${retry} seconds.`, 'RATE_LIMITED');
+    err.retryAfter = retry;
+    throw err;
+  }
+}
+
+export function resetRateLimits() {
+  buckets.clear();
+}
+
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, b] of buckets) if (b.resetAt <= now) buckets.delete(k);
+}, 60_000).unref();

@@ -1,0 +1,212 @@
+// Payment orchestration. A booking is only ever confirmed after the server has verified the
+// transaction directly with the gateway (callback verification or signed webhook → re-verify).
+import { config } from '../config.js';
+import { all, audit, one, run, transaction } from '../db/index.js';
+import { badRequest, conflict, HttpError, notFound } from '../lib/http.js';
+import { randomToken } from '../lib/security.js';
+import { activeProvider, getProvider } from '../payments/index.js';
+import { confirmBooking, holdDeadline } from './bookings.js';
+import { notify, sendEmailLater } from './notifications.js';
+
+export async function initializePayment(booking, user) {
+  if (!['pending_payment', 'payment_processing'].includes(booking.status)) {
+    throw badRequest(booking.status === 'confirmed' ? 'This booking is already paid.' : 'This reservation can no longer be paid. Please make a new reservation.');
+  }
+  if (holdDeadline(booking) <= new Date()) throw conflict('The payment deadline for this reservation has passed.', 'HOLD_EXPIRED');
+  const provider = activeProvider();
+  if (!provider.isConfigured()) {
+    throw new HttpError(503, 'Online payment is temporarily unavailable. Please contact us to complete your booking.', 'PAYMENT_UNAVAILABLE');
+  }
+
+  const reference = `${booking.reference}-${randomToken(6).replace(/[^A-Za-z0-9]/g, 'x')}`;
+  const { lastInsertRowid } = run(
+    'INSERT INTO payments (booking_id, provider, reference, amount, currency) VALUES (:bookingId, :provider, :reference, :amount, :currency)',
+    { bookingId: booking.id, provider: provider.name, reference, amount: booking.total_amount, currency: booking.currency },
+  );
+  const paymentId = Number(lastInsertRowid);
+  try {
+    const result = await provider.initialize({
+      reference,
+      amount: booking.total_amount,
+      email: booking.guest_email,
+      name: booking.guest_name,
+      phone: booking.guest_phone,
+      callbackUrl: `${config.appUrl}/payment-callback?reference=${encodeURIComponent(reference)}`,
+      metadata: { booking_reference: booking.reference },
+    });
+    run("UPDATE payments SET status = 'pending', updated_at = datetime('now') WHERE id = :id", { id: paymentId });
+    run("UPDATE bookings SET status = 'payment_processing', updated_at = datetime('now') WHERE id = :id AND status IN ('pending_payment', 'payment_processing')", { id: booking.id });
+    audit(user.id, 'payment.initialize', 'payment', paymentId, { provider: provider.name });
+    return { reference, authorization_url: result.authorizationUrl, provider: provider.name };
+  } catch (err) {
+    run("UPDATE payments SET status = 'failed', gateway_response = :msg, updated_at = datetime('now') WHERE id = :id", { id: paymentId, msg: String(err.message).slice(0, 300) });
+    console.error('[payments] initialize failed:', err.message);
+    throw new HttpError(502, 'We could not reach the payment provider. Please try again in a moment.', 'GATEWAY_ERROR');
+  }
+}
+
+/**
+ * Verifies a transaction with its gateway and applies the result. Idempotent: safe to call
+ * from the browser callback, webhooks and the background job for the same reference.
+ */
+export async function verifyPayment(reference) {
+  const payment = one('SELECT * FROM payments WHERE reference = :reference', { reference });
+  if (!payment) throw notFound('Payment not found.');
+  if (['success', 'refunded', 'partially_refunded'].includes(payment.status)) return outcome(payment.id);
+
+  const provider = getProvider(payment.provider);
+  let result;
+  try {
+    result = await provider.verify(reference);
+  } catch (err) {
+    console.error('[payments] verify failed:', err.message);
+    throw new HttpError(502, 'We could not confirm the payment status yet. Please refresh in a moment.', 'GATEWAY_ERROR');
+  }
+
+  let notifyConfirmed = false;
+  let lostDates = false;
+  transaction(() => {
+    const current = one('SELECT * FROM payments WHERE id = :id', { id: payment.id });
+    if (current.status === 'success') return; // processed concurrently
+    if (result.status === 'success') {
+      const amountOk = result.amount >= current.amount && result.currency === current.currency;
+      if (!amountOk) {
+        run(
+          "UPDATE payments SET status = 'failed', gateway_response = :msg, provider_transaction_id = :tx, updated_at = datetime('now') WHERE id = :id",
+          { id: current.id, msg: `Amount/currency mismatch: got ${result.amount} ${result.currency}`, tx: result.transactionId },
+        );
+        audit(null, 'payment.mismatch', 'payment', current.id, { result });
+        return;
+      }
+      run(
+        `UPDATE payments SET status = 'success', provider_transaction_id = :tx, channel = :channel, gateway_response = :resp,
+           verified_at = datetime('now'), updated_at = datetime('now') WHERE id = :id`,
+        { id: current.id, tx: result.transactionId, channel: result.channel, resp: result.gatewayResponse ?? null },
+      );
+      const booking = one('SELECT * FROM bookings WHERE id = :id', { id: current.booking_id });
+      const confirmable = ['pending_payment', 'payment_processing', 'expired'].includes(booking.status);
+      if (confirmable && confirmBooking(booking.id)) {
+        notifyConfirmed = true;
+      } else if (booking.status !== 'confirmed' && booking.status !== 'completed') {
+        // Paid, but the dates are gone (hold expired and someone else booked, or the booking was cancelled).
+        lostDates = true;
+        if (booking.status !== 'cancelled') {
+          run(
+            "UPDATE bookings SET status = 'cancelled', cancelled_at = datetime('now'), cancellation_reason = :r, updated_at = datetime('now') WHERE id = :id",
+            { id: booking.id, r: 'Payment arrived after the reservation expired and the dates were no longer available.' },
+          );
+        }
+        run(
+          'INSERT INTO refunds (booking_id, payment_id, amount, reason) VALUES (:b, :p, :a, :r)',
+          { b: booking.id, p: current.id, a: current.amount, r: 'Automatic: payment received for unavailable dates' },
+        );
+        notify(booking.user_id, {
+          type: 'payment_refund_due',
+          title: `Payment received for ${booking.reference}`,
+          body: 'Your payment arrived after the reservation expired and the dates are no longer available. A full refund has been requested.',
+          link: `/dashboard?booking=${booking.reference}`,
+        });
+      }
+    } else if (result.status === 'failed' || result.status === 'abandoned') {
+      run(
+        "UPDATE payments SET status = :status, gateway_response = :resp, updated_at = datetime('now') WHERE id = :id",
+        { id: current.id, status: result.status, resp: result.gatewayResponse ?? null },
+      );
+      // Let the guest retry while the hold is still valid.
+      run("UPDATE bookings SET status = 'pending_payment', updated_at = datetime('now') WHERE id = :id AND status = 'payment_processing'", { id: current.booking_id });
+    }
+  });
+  if (notifyConfirmed) audit(null, 'booking.confirmed', 'booking', payment.booking_id, { payment: reference });
+  if (lostDates) sendEmailLater({ to: one('SELECT guest_email FROM bookings WHERE id = :id', { id: payment.booking_id }).guest_email, subject: 'Your payment will be refunded', text: 'Your payment arrived after your reservation expired and the dates were no longer available. A full refund has been requested and our team will process it shortly.\n\nLuxury Homes' });
+  return outcome(payment.id);
+}
+
+function outcome(paymentId) {
+  const p = one('SELECT p.reference, p.status, p.amount, p.channel, b.reference AS booking_reference, b.status AS booking_status FROM payments p JOIN bookings b ON b.id = p.booking_id WHERE p.id = :id', { id: paymentId });
+  return p;
+}
+
+export async function handleWebhook(providerName, headers, rawBody) {
+  const provider = getProvider(providerName);
+  const parsed = provider.parseWebhook(headers, rawBody);
+  const { lastInsertRowid } = run(
+    'INSERT INTO payment_events (provider, event_type, reference, payload, signature_valid) VALUES (:p, :e, :r, :payload, :v)',
+    { p: providerName, e: String(parsed.event).slice(0, 100), r: parsed.reference, payload: rawBody.toString('utf8').slice(0, 20_000), v: parsed.valid ? 1 : 0 },
+  );
+  const eventId = Number(lastInsertRowid);
+  if (!parsed.valid) throw new HttpError(401, 'Invalid signature.', 'INVALID_SIGNATURE');
+  try {
+    const isCharge = ['charge.success', 'charge.completed'].includes(parsed.event);
+    if (isCharge && parsed.reference && one('SELECT 1 AS x FROM payments WHERE reference = :r', { r: parsed.reference })) {
+      // Never trust the webhook body alone — re-verify with the gateway.
+      await verifyPayment(parsed.reference);
+    }
+    run("UPDATE payment_events SET processed_at = datetime('now') WHERE id = :id", { id: eventId });
+  } catch (err) {
+    run('UPDATE payment_events SET error = :e WHERE id = :id', { id: eventId, e: String(err.message).slice(0, 500) });
+    throw err;
+  }
+}
+
+/** Approve (pay out through the gateway), mark as paid manually, or reject a refund request. */
+export async function processRefund(refundId, actor, action, notes = '') {
+  const refund = one('SELECT * FROM refunds WHERE id = :id', { id: refundId });
+  if (!refund) throw notFound('Refund not found.');
+  if (!['requested', 'failed'].includes(refund.status)) throw badRequest('This refund has already been handled.');
+  const payment = one('SELECT * FROM payments WHERE id = :id', { id: refund.payment_id });
+  if (refund.amount > payment.amount - payment.amount_refunded) throw badRequest('Refund exceeds the remaining refundable amount.');
+
+  if (action === 'reject') {
+    run("UPDATE refunds SET status = 'rejected', notes = :notes, processed_by = :a, processed_at = datetime('now') WHERE id = :id", { id: refundId, notes, a: actor.id });
+    audit(actor.id, 'refund.reject', 'refund', refundId, { notes });
+    return;
+  }
+
+  let status = 'completed';
+  let providerRefundId = null;
+  if (action === 'approve') {
+    try {
+      const r = await getProvider(payment.provider).refund({ payment, amount: refund.amount });
+      status = r.status;
+      providerRefundId = r.providerRefundId;
+    } catch (err) {
+      run("UPDATE refunds SET status = 'failed', notes = :notes WHERE id = :id", { id: refundId, notes: `Gateway error: ${String(err.message).slice(0, 300)}` });
+      throw new HttpError(502, `The payment provider rejected the refund: ${err.message}`, 'GATEWAY_ERROR');
+    }
+  } else if (action !== 'mark_completed') {
+    throw badRequest('Unknown refund action.');
+  }
+
+  transaction(() => {
+    run(
+      "UPDATE refunds SET status = :status, provider_refund_id = :pr, notes = :notes, processed_by = :a, processed_at = datetime('now') WHERE id = :id",
+      { id: refundId, status, pr: providerRefundId, notes: notes || (action === 'mark_completed' ? 'Refunded manually' : ''), a: actor.id },
+    );
+    const refunded = payment.amount_refunded + refund.amount;
+    run(
+      "UPDATE payments SET amount_refunded = :r, status = :s, updated_at = datetime('now') WHERE id = :id",
+      { id: payment.id, r: refunded, s: refunded >= payment.amount ? 'refunded' : 'partially_refunded' },
+    );
+  });
+  const booking = one('SELECT user_id, reference, guest_email FROM bookings WHERE id = :id', { id: refund.booking_id });
+  notify(booking.user_id, {
+    type: 'refund_processed',
+    title: `Refund for ${booking.reference}`,
+    body: `A refund of GHS ${(refund.amount / 100).toFixed(2)} has been ${status === 'completed' ? 'issued' : 'submitted to the payment provider'}.`,
+    link: `/dashboard?booking=${booking.reference}`,
+  });
+  sendEmailLater({ to: booking.guest_email, subject: `Refund for booking ${booking.reference}`, text: `A refund of GHS ${(refund.amount / 100).toFixed(2)} for booking ${booking.reference} has been ${status === 'completed' ? 'issued' : 'submitted to the payment provider'}. Depending on your bank or wallet it may take a few business days to appear.\n\nLuxury Homes` });
+  audit(actor.id, `refund.${action}`, 'refund', refundId, { status });
+}
+
+/** Before releasing a processing hold, ask the gateway one last time whether payment succeeded. */
+export async function reconcileProcessingPayments() {
+  const due = all(
+    `SELECT p.reference FROM payments p JOIN bookings b ON b.id = p.booking_id
+     WHERE b.status = 'payment_processing' AND p.status IN ('initialized', 'pending')
+       AND datetime(b.hold_expires_at, '+${config.rules.processingGraceMinutes} minutes') <= datetime('now', '+2 minutes')`,
+  );
+  for (const { reference } of due) {
+    try { await verifyPayment(reference); } catch (err) { console.error('[payments] reconcile', reference, err.message); }
+  }
+}

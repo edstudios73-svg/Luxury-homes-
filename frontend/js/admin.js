@@ -61,7 +61,7 @@ async function overview({ view }) {
   ].filter(Boolean);
   const stayRow = (b, kind) => `<div class="list__row"><span>${esc(b.guest_name)}<small>${esc(b.property_name)}, ${plural(b.guests, 'guest')}, ${esc(b.reference)}</small></span><span class="small">${formatDate(kind === 'in' ? b.check_in : b.check_out)}</span></div>`;
   view.innerHTML = `<div>
-    ${head(`Good ${new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 18 ? 'afternoon' : 'evening'}, ${user.full_name.split(' ')[0]}.`, 'Here is how Luxury Homes is doing today.', can('properties.manage') ? '<a class="btn btn--sm" href="#properties/new">Add property</a>' : '')}
+    ${head(`Good ${new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 18 ? 'afternoon' : 'evening'}, ${user.full_name.split(' ')[0]}.`, 'Here is how Aurelia Residence is doing today.', can('properties.manage') ? '<a class="btn btn--sm" href="#properties/new">Add property</a>' : '')}
     ${alerts.length ? `<div class="alert-row">${alerts.join('')}</div>` : ''}
     <div class="stat-grid stat-grid--7">
       ${statCard('Total properties', c.total_properties, 'building')}
@@ -210,7 +210,7 @@ function adminCancel(parent, b) {
 async function properties(ctx) {
   if (ctx.arg === 'new' || /^\d+$/.test(ctx.arg || '')) return propertyEditor(ctx);
   const p = hashParams(ctx.arg);
-  ctx.view.innerHTML = `<div>${head('Properties', 'Only properties owned or managed by Luxury Homes. Published listings appear on the website.', '<a class="btn btn--sm" href="#properties/new">' + icon('plus') + ' Add property</a>')}
+  ctx.view.innerHTML = `<div>${head('Properties', 'Only properties owned or managed by Aurelia Residence. Published listings appear on the website.', '<a class="btn btn--sm" href="#properties/new">' + icon('plus') + ' Add property</a>')}
     <form class="toolbar" id="prop-filters"><input class="input" name="q" type="search" placeholder="Search by name or area" value="${esc(p.get('q') || '')}" aria-label="Search properties">
       <select class="select" name="status" aria-label="Status"><option value="">All (excluding archived)</option>${['published', 'draft', 'unpublished', 'archived'].map((s) => `<option value="${s}" ${p.get('status') === s ? 'selected' : ''}>${s[0].toUpperCase() + s.slice(1)}</option>`).join('')}</select></form>
     <div id="prop-list"><div class="loader"><span class="spinner"></span></div></div></div>`;

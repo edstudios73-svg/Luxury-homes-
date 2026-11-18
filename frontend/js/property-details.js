@@ -30,7 +30,7 @@ async function load() {
     property = p;
     availability = avail;
     state.guests = Math.min(state.guests, p.max_guests);
-    document.title = `${p.name} — Luxury Homes`;
+    document.title = `${p.name} — Aurelia Residence`;
     render(p, related, reviews);
   } catch (err) {
     root.innerHTML = `<div class="page-top"><h1 class="visually-hidden">Property unavailable</h1>${emptyState({

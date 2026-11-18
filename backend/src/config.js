@@ -48,7 +48,7 @@ export const config = {
   email: {
     provider: env.EMAIL_PROVIDER || 'log',
     resendApiKey: env.RESEND_API_KEY || '',
-    from: env.EMAIL_FROM || 'Luxury Homes <no-reply@example.com>',
+    from: env.EMAIL_FROM || 'Aurelia Residence <no-reply@example.com>',
   },
   // Business rules that are fixed by company policy (not editable in the dashboard).
   rules: {

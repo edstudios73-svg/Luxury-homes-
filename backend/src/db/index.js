@@ -30,7 +30,7 @@ export const DEFAULT_AMENITIES = [
 
 // Editable in the admin dashboard. Contact details are intentionally empty until the company enters them.
 export const DEFAULT_SETTINGS = {
-  company_name: 'Luxury Homes',
+  company_name: 'Aurelia Residence',
   contact_email: '',
   contact_phone: '',
   whatsapp_number: '',
@@ -76,6 +76,8 @@ function seedReferenceData(conn) {
   for (const a of DEFAULT_AMENITIES) insertAmenity.run(...a);
   const insertSetting = conn.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
   for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) insertSetting.run(k, JSON.stringify(v));
+  // Brand rename: update databases created under the previous name.
+  conn.prepare('UPDATE settings SET value = ? WHERE key = ? AND value = ?').run(JSON.stringify('Aurelia Residence'), 'company_name', JSON.stringify('Luxury Homes'));
 }
 
 let depth = 0;

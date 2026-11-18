@@ -1,6 +1,6 @@
 // DEMONSTRATION DATA for local development and design review only.
 // Every record created here has is_demo = 1 and is shown on the website with a "Demo listing" label.
-// These are NOT real Luxury Homes properties. Remove them before launch:
+// These are NOT real Aurelia Residence properties. Remove them before launch:
 //   npm run seed:demo:remove
 // No reviews or testimonials are generated — those only come from real guests.
 import { all, getDb, run, transaction } from '../src/db/index.js';
@@ -97,7 +97,7 @@ transaction(() => {
   for (const d of DEMO) {
     const slug = slugify(d.name);
     if (all('SELECT 1 AS x FROM properties WHERE slug = :slug', { slug }).length) continue;
-    const description = `${d.summary}\n\nThis is demonstration content used while the website is being built. It shows how a property page presents its space, amenities and pricing. It is not a real Luxury Homes listing and cannot be booked once the company's real inventory is published.\n\nThe ${d.bedrooms}-bedroom layout sleeps up to ${d.max_guests} guests across ${d.living_areas} living area${d.living_areas > 1 ? 's' : ''}.`;
+    const description = `${d.summary}\n\nThis is demonstration content used while the website is being built. It shows how a property page presents its space, amenities and pricing. It is not a real Aurelia Residence listing and cannot be booked once the company's real inventory is published.\n\nThe ${d.bedrooms}-bedroom layout sleeps up to ${d.max_guests} guests across ${d.living_areas} living area${d.living_areas > 1 ? 's' : ''}.`;
     const { lastInsertRowid } = run(
       `INSERT INTO properties (slug, name, category, summary, description, city, area, region, address_line, bedrooms, bathrooms, living_areas,
          max_guests, nightly_rate, weekly_rate, monthly_rate, house_rules, status, featured, is_demo)

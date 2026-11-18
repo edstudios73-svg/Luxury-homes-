@@ -423,7 +423,7 @@ adminRoutes.get('/payments/export.csv', can('reports.view'), (ctx) => {
   );
   const header = ['Created', 'Verified', 'Payment reference', 'Booking reference', 'Guest', 'Provider', 'Channel', 'Status', 'Amount (GHS)', 'Refunded (GHS)'];
   const lines = [header.join(',')].concat(rows.map((r) => [r.created_at, r.verified_at, r.reference, r.booking_reference, r.guest_name, r.provider, r.channel, r.status, (r.amount / 100).toFixed(2), (r.amount_refunded / 100).toFixed(2)].map(csvCell).join(',')));
-  sendText(ctx.res, 200, lines.join('\n'), 'text/csv; charset=utf-8', { 'Content-Disposition': 'attachment; filename="luxury-homes-payments.csv"', 'Cache-Control': 'no-store' });
+  sendText(ctx.res, 200, lines.join('\n'), 'text/csv; charset=utf-8', { 'Content-Disposition': 'attachment; filename="aurelia-residence-payments.csv"', 'Cache-Control': 'no-store' });
 });
 
 // ------------------------------------------------------------------- Reports
@@ -579,7 +579,7 @@ adminRoutes.post('/staff', can('staff.manage'), async (ctx) => {
     if (data.role === 'staff') for (const p of cleanPermissions(body.permissions)) run('INSERT INTO staff_permissions (user_id, permission) VALUES (:uid, :p)', { uid, p });
     return uid;
   });
-  sendEmailLater({ to: data.email, subject: 'Your Luxury Homes staff account', text: `Hello ${data.full_name},\n\nA staff account has been created for you. Log in at ${config.appUrl}/login with this email address and the temporary password shared by your administrator, then change it from your profile.\n\nLuxury Homes` });
+  sendEmailLater({ to: data.email, subject: 'Your Aurelia Residence staff account', text: `Hello ${data.full_name},\n\nA staff account has been created for you. Log in at ${config.appUrl}/login with this email address and the temporary password shared by your administrator, then change it from your profile.\n\nAurelia Residence` });
   audit(ctx.user.id, 'staff.create', 'user', id, { role: data.role });
   ctx.status = 201;
   return { id };

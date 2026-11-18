@@ -1,4 +1,4 @@
-// Luxury Homes web server: serves the frontend and the JSON API from one origin.
+// Aurelia Residence web server: serves the frontend and the JSON API from one origin.
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -26,7 +26,7 @@ api.get('/api/health', () => ({ ok: true, time: new Date().toISOString() }));
 const PAGES_DIR = path.join(config.frontendRoot, 'pages');
 const PAGES = {
   '/': 'index.html',
-  '/properties': 'properties.html',
+  '/properties': 'index.html',
   '/about': 'about.html',
   '/contact': 'contact.html',
   '/login': 'login.html',
@@ -193,7 +193,7 @@ if (isMain) {
   server.headersTimeout = 30_000;
   server.requestTimeout = 60_000;
   server.listen(config.port, () => {
-    console.log(`Luxury Homes running at ${config.appUrl} (env: ${config.env}, payments: ${config.payments.provider}, email: ${config.email.provider})`);
+    console.log(`Aurelia Residence running at ${config.appUrl} (env: ${config.env}, payments: ${config.payments.provider}, email: ${config.email.provider})`);
   });
   const shutdown = () => server.close(() => process.exit(0));
   process.on('SIGTERM', shutdown);

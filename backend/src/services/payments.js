@@ -117,7 +117,7 @@ export async function verifyPayment(reference) {
     }
   });
   if (notifyConfirmed) audit(null, 'booking.confirmed', 'booking', payment.booking_id, { payment: reference });
-  if (lostDates) sendEmailLater({ to: one('SELECT guest_email FROM bookings WHERE id = :id', { id: payment.booking_id }).guest_email, subject: 'Your payment will be refunded', text: 'Your payment arrived after your reservation expired and the dates were no longer available. A full refund has been requested and our team will process it shortly.\n\nLuxury Homes' });
+  if (lostDates) sendEmailLater({ to: one('SELECT guest_email FROM bookings WHERE id = :id', { id: payment.booking_id }).guest_email, subject: 'Your payment will be refunded', text: 'Your payment arrived after your reservation expired and the dates were no longer available. A full refund has been requested and our team will process it shortly.\n\nAurelia Residence' });
   return outcome(payment.id);
 }
 
@@ -195,7 +195,7 @@ export async function processRefund(refundId, actor, action, notes = '') {
     body: `A refund of GHS ${(refund.amount / 100).toFixed(2)} has been ${status === 'completed' ? 'issued' : 'submitted to the payment provider'}.`,
     link: `/dashboard?booking=${booking.reference}`,
   });
-  sendEmailLater({ to: booking.guest_email, subject: `Refund for booking ${booking.reference}`, text: `A refund of GHS ${(refund.amount / 100).toFixed(2)} for booking ${booking.reference} has been ${status === 'completed' ? 'issued' : 'submitted to the payment provider'}. Depending on your bank or wallet it may take a few business days to appear.\n\nLuxury Homes` });
+  sendEmailLater({ to: booking.guest_email, subject: `Refund for booking ${booking.reference}`, text: `A refund of GHS ${(refund.amount / 100).toFixed(2)} for booking ${booking.reference} has been ${status === 'completed' ? 'issued' : 'submitted to the payment provider'}. Depending on your bank or wallet it may take a few business days to appear.\n\nAurelia Residence` });
   audit(actor.id, `refund.${action}`, 'refund', refundId, { status });
 }
 

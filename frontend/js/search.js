@@ -1,7 +1,6 @@
 // Search controls shared by the homepage hero and the listing page.
 import { api } from './api.js';
-import { DateRangePopover } from './calendar.js';
-import { addDays, esc, formatWeekday, icon, plural } from './utils.js';
+import { addDays, esc, icon, plural } from './utils.js';
 
 /** Earliest check-in that satisfies the 24-hour advance rule (default check-in time 14:00 GMT). */
 export function earliestCheckIn() {
@@ -116,37 +115,3 @@ export function guestPicker({ anchor, trigger, valueEl, initial = 1, max = 16, o
   document.addEventListener('lh:popover', (e) => { if (e.detail !== pop && !pop.hidden) close(); });
   return { get value() { return guests; }, set(n) { guests = n; paint(); } };
 }
-
-/** Wires the homepage hero search pane. */
-export function initHeroSearch(form) {
-  const state = { check_in: null, check_out: null, guests: 2 };
-  destinationField(form.querySelector('#search-destination'));
-  const inBtn = form.querySelector('[data-checkin]');
-  const outBtn = form.querySelector('[data-checkout]');
-  const paintDates = () => {
-    inBtn.querySelector('.search-pane__value').textContent = state.check_in ? formatWeekday(state.check_in) : 'Add date';
-    outBtn.querySelector('.search-pane__value').textContent = state.check_out ? formatWeekday(state.check_out) : 'Add date';
-    inBtn.querySelector('.search-pane__value').classList.toggle('is-placeholder', !state.check_in);
-    outBtn.querySelector('.search-pane__value').classList.toggle('is-placeholder', !state.check_out);
-  };
-  const dates = new DateRangePopover({
-    anchor: form,
-    triggers: [inBtn, outBtn],
-    minDate: earliestCheckIn(),
-    onChange: (s, e) => { state.check_in = s; state.check_out = e; paintDates(); },
-  });
-  if (window.matchMedia('(min-width: 900px)').matches) dates.pop.classList.add('popover--up');
-  paintDates();
-  const guestsBtn = form.querySelector('[data-guests]');
-  guestPicker({ anchor: form, trigger: guestsBtn, valueEl: guestsBtn.querySelector('.search-pane__value'), initial: state.guests, onChange: (g) => { state.guests = g; }, className: window.matchMedia('(min-width: 900px)').matches ? 'popover--up popover--right' : '' });
-  form.addEventListener('submit', (e) => {
-    e.preventDefault();
-    const q = new URLSearchParams();
-    const dest = form.querySelector('#search-destination').value.trim();
-    if (dest) q.set('destination', dest);
-    if (state.check_in && state.check_out) { q.set('check_in', state.check_in); q.set('check_out', state.check_out); }
-    q.set('guests', state.guests);
-    location.href = `/properties?${q}`;
-  });
-}
-

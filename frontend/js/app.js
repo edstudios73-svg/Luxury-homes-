@@ -1,7 +1,7 @@
 // Shared page bootstrap: layout, session state, saved properties, motion and interactions.
 import { api } from './api.js';
 import { toast } from './components.js';
-import { renderFooter, renderHeader, updateAccountLinks } from './navigation.js';
+import { renderFooter, renderHeader, updateAccountLinks, updateHeaderCta } from './navigation.js';
 
 let sessionPromise;
 /** Current user (or null). Cached per page load. */
@@ -55,6 +55,19 @@ document.addEventListener('click', async (e) => {
     btn.setAttribute('aria-pressed', String(!saving));
     toast(err.message, 'error');
   }
+});
+
+// ------------------------------------------------------------ Share
+document.addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-share]');
+  if (!btn) return;
+  e.preventDefault();
+  const url = new URL(btn.dataset.share, location.origin).href;
+  const title = btn.dataset.title || document.title;
+  try {
+    if (navigator.share) await navigator.share({ title, url });
+    else { await navigator.clipboard.writeText(url); toast('Link copied', 'success', 2000); }
+  } catch { /* share sheet dismissed */ }
 });
 
 // ------------------------------------------------------------ Motion
@@ -112,7 +125,10 @@ export async function initPage({ footer = true } = {}) {
   if (header) renderHeader(header);
   const footerEl = document.querySelector('[data-site-footer]');
   getSession().then(updateAccountLinks);
-  if (footer && footerEl) getSettings().then((s) => renderFooter(footerEl, s));
+  getSettings().then((s) => {
+    updateHeaderCta(s);
+    if (footer && footerEl) renderFooter(footerEl, s);
+  });
   observeReveals();
 }
 

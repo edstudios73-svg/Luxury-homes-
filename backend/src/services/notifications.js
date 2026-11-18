@@ -54,19 +54,19 @@ export function bookingEmail(kind, bookingId) {
   const templates = {
     reserved: {
       subject: `Reservation ${b.reference} received — payment required`,
-      text: `Hello ${b.guest_name},\n\nWe are holding these dates for you:\n\n${stay}\nTotal: ${money(b.total_amount)}\n\nComplete payment before ${b.hold_expires_at} UTC to confirm your booking. Unpaid reservations are released automatically.\n\nPay or manage your booking: ${link}\n\nLuxury Homes`,
+      text: `Hello ${b.guest_name},\n\nWe are holding these dates for you:\n\n${stay}\nTotal: ${money(b.total_amount)}\n\nComplete payment before ${b.hold_expires_at} UTC to confirm your booking. Unpaid reservations are released automatically.\n\nPay or manage your booking: ${link}\n\nAurelia Residence`,
     },
     confirmed: {
       subject: `Booking ${b.reference} confirmed`,
-      text: `Hello ${b.guest_name},\n\nYour payment has been verified and your booking is confirmed.\n\n${stay}\n${b.address_line ? `Address: ${b.address_line}\n` : ''}Amount paid: ${money(b.total_amount)}\n\nView your booking: ${link}\n\nLuxury Homes`,
+      text: `Hello ${b.guest_name},\n\nYour payment has been verified and your booking is confirmed.\n\n${stay}\n${b.address_line ? `Address: ${b.address_line}\n` : ''}Amount paid: ${money(b.total_amount)}\n\nView your booking: ${link}\n\nAurelia Residence`,
     },
     expired: {
       subject: `Reservation ${b.reference} expired`,
-      text: `Hello ${b.guest_name},\n\nThe payment deadline for reservation ${b.reference} passed, so the dates have been released.\nYou are welcome to make a new reservation if the dates are still available.\n\nLuxury Homes`,
+      text: `Hello ${b.guest_name},\n\nThe payment deadline for reservation ${b.reference} passed, so the dates have been released.\nYou are welcome to make a new reservation if the dates are still available.\n\nAurelia Residence`,
     },
     cancelled: {
       subject: `Booking ${b.reference} cancelled`,
-      text: `Hello ${b.guest_name},\n\nBooking ${b.reference} has been cancelled.${b.cancellation_reason ? `\nReason: ${b.cancellation_reason}` : ''}\nIf a refund applies, you will receive a separate update once it is processed.\n\nLuxury Homes`,
+      text: `Hello ${b.guest_name},\n\nBooking ${b.reference} has been cancelled.${b.cancellation_reason ? `\nReason: ${b.cancellation_reason}` : ''}\nIf a refund applies, you will receive a separate update once it is processed.\n\nAurelia Residence`,
     },
   };
   const t = templates[kind];

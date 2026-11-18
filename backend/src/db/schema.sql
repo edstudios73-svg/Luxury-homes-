@@ -1,4 +1,4 @@
--- Luxury Homes database schema (SQLite).
+-- Aurelia Residence database schema (SQLite).
 -- Money is stored as integer pesewas (1 GHS = 100 pesewas).
 -- Dates are ISO 'YYYY-MM-DD'; timestamps are UTC 'YYYY-MM-DD HH:MM:SS' (Ghana is UTC+0, no DST).
 -- Stays use half-open ranges: [check_in, check_out).

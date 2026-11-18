@@ -9,9 +9,9 @@ import { getDb } from '../src/db/index.js';
 
 fs.mkdirSync(config.backupDir, { recursive: true });
 const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-const target = path.join(config.backupDir, `luxury-homes-${stamp}.db`);
+const target = path.join(config.backupDir, `aurelia-residence-${stamp}.db`);
 await backup(getDb(), target);
 console.log(`Backup written to ${target}`);
 
-const files = fs.readdirSync(config.backupDir).filter((f) => f.startsWith('luxury-homes-') && f.endsWith('.db')).sort();
+const files = fs.readdirSync(config.backupDir).filter((f) => f.startsWith('aurelia-residence-') && f.endsWith('.db')).sort();
 for (const old of files.slice(0, Math.max(0, files.length - 30))) fs.rmSync(path.join(config.backupDir, old));

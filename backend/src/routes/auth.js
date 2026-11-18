@@ -33,8 +33,8 @@ function sendVerification(user) {
   const token = issueToken(user.id, 'verify_email', 48);
   sendEmailLater({
     to: user.email,
-    subject: 'Verify your email for Luxury Homes',
-    text: `Hello ${user.full_name},\n\nConfirm your email address to start booking:\n${config.appUrl}/verify-email?token=${token}\n\nThis link expires in 48 hours. If you did not create an account, you can ignore this email.\n\nLuxury Homes`,
+    subject: 'Verify your email for Aurelia Residence',
+    text: `Hello ${user.full_name},\n\nConfirm your email address to start booking:\n${config.appUrl}/verify-email?token=${token}\n\nThis link expires in 48 hours. If you did not create an account, you can ignore this email.\n\nAurelia Residence`,
   });
 }
 
@@ -113,8 +113,8 @@ authRoutes.post('/forgot-password', async (ctx) => {
     const token = issueToken(user.id, 'reset_password', 1);
     sendEmailLater({
       to: user.email,
-      subject: 'Reset your Luxury Homes password',
-      text: `Hello ${user.full_name},\n\nReset your password using this link (valid for 1 hour):\n${config.appUrl}/reset-password?token=${token}\n\nIf you did not request this, you can ignore this email.\n\nLuxury Homes`,
+      subject: 'Reset your Aurelia Residence password',
+      text: `Hello ${user.full_name},\n\nReset your password using this link (valid for 1 hour):\n${config.appUrl}/reset-password?token=${token}\n\nIf you did not request this, you can ignore this email.\n\nAurelia Residence`,
     });
   }
   // Same response either way so emails cannot be enumerated.

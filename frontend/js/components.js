@@ -1,33 +1,47 @@
 // Reusable UI components: property cards, skeletons, toasts, modals, badges, empty states.
 import { esc, icon, money, plural, safeUrl } from './utils.js';
 
-export function propertyCard(p, { saved = false, eager = false } = {}) {
+/**
+ * Property card. `contacts` (company settings) enables Call / Email / WhatsApp actions;
+ * without configured contact details the card offers View details / Reserve instead.
+ */
+export function propertyCard(p, { saved = false, eager = false, contacts = null } = {}) {
   const img = p.cover_image;
+  const url = `/properties/${encodeURIComponent(p.slug)}`;
+  const c = contacts || {};
+  const message = `Hello, I'm interested in ${p.name} (${location.origin}${url}).`;
+  const actions = [
+    c.contact_phone && `<a class="btn btn--outline" href="tel:${esc(c.contact_phone)}">${icon('phone')} Call</a>`,
+    c.contact_email && `<a class="btn btn--outline" href="mailto:${esc(c.contact_email)}?subject=${encodeURIComponent(p.name)}&body=${encodeURIComponent(message)}">${icon('mail')} Email</a>`,
+    c.whatsapp_number && `<a class="btn" href="https://wa.me/${esc(String(c.whatsapp_number).replace(/\D/g, ''))}?text=${encodeURIComponent(message)}" target="_blank" rel="noopener">${icon('whatsapp')} WhatsApp</a>`,
+  ].filter(Boolean);
+  const fallback = [`<a class="btn btn--outline" href="${url}">View details</a>`, `<a class="btn" href="${url}#book">Reserve</a>`];
   return `
   <article class="property-card" data-property-id="${p.id}">
     <div class="property-card__media">
-      ${img ? `<img src="${esc(safeUrl(img.url))}" alt="${esc(img.alt)}" loading="${eager ? 'eager' : 'lazy'}" decoding="async" width="800" height="620">` : ''}
+      ${img ? `<img src="${esc(safeUrl(img.url))}" alt="${esc(img.alt)}" loading="${eager ? 'eager' : 'lazy'}" decoding="async" width="800" height="580">` : ''}
       <div class="property-card__tags">
-        <span class="tag">${esc(p.category_label)}</span>
-        ${p.is_demo ? '<span class="tag tag--demo" title="Demonstration data, not a real listing">Demo listing</span>' : ''}
+        ${p.is_demo ? '<span class="tag tag--demo" title="Demonstration data, not a real listing">Demo listing</span>' : `<span class="tag">${esc(p.category_label)}</span>`}
+        ${p.featured ? '<span class="tag tag--light">Signature</span>' : ''}
       </div>
       <button class="save-btn" type="button" data-save="${p.id}" aria-pressed="${saved}" aria-label="${saved ? 'Remove from saved' : 'Save'} ${esc(p.name)}">${icon('heart')}</button>
     </div>
-    <div class="property-card__pane glass glass--card">
-      <div>
-        <h3 class="property-card__title"><a href="/properties/${esc(p.slug)}">${esc(p.name)}</a></h3>
-        <p class="property-card__loc">${icon('pin')} ${esc(p.area)}, ${esc(p.city)}</p>
-      </div>
-      <div class="facts" aria-label="Property facts">
-        <span>${icon('home')} ${esc(p.property_type)}</span>
-        <span>${icon('bed')} ${plural(p.bedrooms, 'bed')}</span>
-        <span>${icon('bath')} ${plural(p.bathrooms, 'bath')}</span>
+    <div class="property-card__body">
+      <p class="property-card__price"><strong>${money(p.nightly_rate)}</strong><span class="per">/ night</span><span class="mini-pill">Instant book</span></p>
+      <h3 class="property-card__title"><a href="${url}">${esc(p.name)}</a></h3>
+      <p class="property-card__loc">${icon('pin')} ${esc(p.area)}, ${esc(p.city)}</p>
+      <div class="property-card__specs" aria-label="Property facts">
+        <span class="mini-pill">${esc(p.property_type)}</span>
+        <span>${icon('bed')} ${plural(p.bedrooms, 'Bed')}</span>
+        <span>${icon('bath')} ${plural(p.bathrooms, 'Bath')}</span>
         <span>${icon('users')} ${p.max_guests} guests</span>
       </div>
-      <div class="property-card__foot">
-        <p class="price"><strong>${money(p.nightly_rate)}</strong><span>/ night</span></p>
-        <a class="btn btn--outline btn--sm property-card__cta" href="/properties/${esc(p.slug)}">View property</a>
+      <div class="property-card__owner">
+        <span class="avatar" aria-hidden="true">A</span><span>Aurelia Residence</span>
+        <svg class="icon verified" aria-label="Managed by Aurelia Residence" role="img"><use href="/assets/icons/sprite.svg#verified"></use></svg>
+        <button class="share-btn" type="button" data-share="${url}" data-title="${esc(p.name)}" aria-label="Share ${esc(p.name)}">${icon('share')}</button>
       </div>
+      <div class="property-card__actions">${(actions.length ? actions : fallback).join('')}</div>
     </div>
   </article>`;
 }
@@ -36,6 +50,7 @@ export const skeletonCards = (n = 3) =>
   Array.from({ length: n }, () => `
     <div class="skeleton-card" aria-hidden="true">
       <div class="skeleton skeleton--media"></div>
+      <div class="skeleton skeleton--line w-40" style="height:20px;margin-top:var(--space-4)"></div>
       <div class="skeleton skeleton--line"></div>
       <div class="skeleton skeleton--line w-60"></div>
       <div class="skeleton skeleton--line w-40"></div>

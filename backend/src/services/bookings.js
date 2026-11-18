@@ -199,7 +199,7 @@ export function cancelBooking(b, actor, { reason = '', refundAmount = null, bySt
     run(
       `UPDATE bookings SET status = 'cancelled', cancelled_at = datetime('now'), cancelled_by = :actor,
          cancellation_reason = :reason, updated_at = datetime('now') WHERE id = :id`,
-      { id: b.id, actor: actor.id, reason: reason || (byStaff ? 'Cancelled by Luxury Homes' : 'Cancelled by guest') },
+      { id: b.id, actor: actor.id, reason: reason || (byStaff ? 'Cancelled by Aurelia Residence' : 'Cancelled by guest') },
     );
     if (refund > 0 && payment) {
       run(

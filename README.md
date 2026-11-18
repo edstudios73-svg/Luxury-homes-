@@ -1,6 +1,6 @@
-# Luxury Homes
+# Aurelia Residence
 
-Short-stay booking website for **Luxury Homes**, a company that owns and manages apartments and houses in Ghana.
+Short-stay booking website for **Aurelia Residence**, a company that owns and manages apartments and houses in Ghana.
 Guests search the company's own inventory, reserve instantly, pay with Mobile Money or card, and manage
 bookings from their account. Staff run everything from a private administration dashboard.
 
@@ -9,9 +9,9 @@ bookings from their account. Staff run everything from a private administration 
 
 ```
 frontend/
-  pages/            HTML pages (served at clean URLs: /, /properties, /properties/<slug>, /booking, /dashboard, /admin …)
+  pages/            HTML pages (served at clean URLs: / (residence catalogue, also /properties), /properties/<slug>, /booking, /dashboard, /admin …)
   css/              reset · variables (design tokens) · global · components · animations · pages · dashboard · responsive
-  js/               app, navigation, api, utils, components, calendar, search, home, properties, property-details,
+  js/               app, navigation, api, utils, components, calendar, search, home (catalogue), property-details,
                     booking, payment, confirmation, authentication, info, dashboard-shell, dashboard, admin
   assets/           fonts (self-hosted), icons (SVG sprite), images
 backend/

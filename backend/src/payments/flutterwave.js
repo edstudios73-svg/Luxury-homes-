@@ -33,7 +33,7 @@ export const flutterwave = {
       redirect_url: callbackUrl,
       payment_options: 'card,mobilemoneyghana',
       customer: { email, name, phonenumber: phone },
-      customizations: { title: 'Luxury Homes' },
+      customizations: { title: 'Aurelia Residence' },
       meta: metadata,
     });
     return { authorizationUrl: data.link, providerData: {} };

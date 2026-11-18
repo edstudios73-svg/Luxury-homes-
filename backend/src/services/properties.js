@@ -33,9 +33,19 @@ export async function feesFor(propertyId) {
   return await all('SELECT id, label, amount, charge_type FROM property_fees WHERE property_id = :propertyId ORDER BY id', { propertyId });
 }
 
+/**
+ * SELECT list + join that loads each property's cover photo in the same query, so listings need a
+ * single round trip instead of one extra query per card.
+ */
+export const CARD_FROM = `properties p
+  LEFT JOIN LATERAL (SELECT url AS cover_url, alt AS cover_alt FROM property_images i
+    WHERE i.property_id = p.id ORDER BY i.is_cover DESC, i.sort_order, i.id LIMIT 1) c ON true`;
+
 /** Card-sized representation used in listings. */
 export async function toCard(p) {
-  const cover = await one('SELECT url, alt FROM property_images WHERE property_id = :id ORDER BY is_cover DESC, sort_order, id LIMIT 1', { id: p.id });
+  const cover = p.cover_url !== undefined
+    ? (p.cover_url ? { url: p.cover_url, alt: p.cover_alt } : null)
+    : await one('SELECT url, alt FROM property_images WHERE property_id = :id ORDER BY is_cover DESC, sort_order, id LIMIT 1', { id: p.id });
   return {
     id: p.id,
     slug: p.slug,
@@ -58,8 +68,10 @@ export async function toCard(p) {
 
 /** Full public representation. The street address is withheld until a booking is confirmed. */
 export async function toDetail(p) {
+  // Independent lookups run in parallel.
+  const [card, images, amenities, fees] = await Promise.all([toCard(p), imagesFor(p.id), amenitiesFor(p.id), feesFor(p.id)]);
   return {
-    ...await toCard(p),
+    ...card,
     description: p.description,
     region: p.region,
     latitude: p.latitude,
@@ -70,9 +82,9 @@ export async function toDetail(p) {
     house_rules: p.house_rules.split('\n').map((r) => r.trim()).filter(Boolean),
     check_in_time: p.check_in_time,
     check_out_time: p.check_out_time,
-    images: (await imagesFor(p.id)).map((i) => ({ url: i.url, alt: i.alt || p.name })),
-    amenities: await amenitiesFor(p.id),
-    fees: await feesFor(p.id),
+    images: images.map((i) => ({ url: i.url, alt: i.alt || p.name })),
+    amenities,
+    fees,
   };
 }
 
@@ -120,11 +132,13 @@ export async function searchProperties(filters, { offset = 0, size = 12 } = {}) 
     params.checkOut = filters.checkOut;
   }
   const whereSql = where.join(' AND ');
-  const total = (await one(`SELECT COUNT(*) AS n FROM properties p WHERE ${whereSql}`, params)).n;
+  // One query returns the page of cards, their cover photos and the total count.
   const rows = await all(
-    `SELECT p.* FROM properties p WHERE ${whereSql} ORDER BY ${SORTS[filters.sort] || SORTS.recommended} LIMIT :size OFFSET :offset`,
+    `SELECT p.*, c.cover_url, c.cover_alt, COUNT(*) OVER () AS total_count FROM ${CARD_FROM}
+     WHERE ${whereSql} ORDER BY ${SORTS[filters.sort] || SORTS.recommended} LIMIT :size OFFSET :offset`,
     { ...params, size, offset },
   );
+  const total = rows.length ? rows[0].total_count : offset ? (await one(`SELECT COUNT(*) AS n FROM properties p WHERE ${whereSql}`, params)).n : 0;
   return { total, items: await Promise.all(rows.map(toCard)) };
 }
 

@@ -8,7 +8,6 @@ import { clientIp, HttpError, sendJson, sendText } from './lib/http.js';
 import { Router } from './lib/router.js';
 import { pageHtml, propertyPageHtml, webManifest } from './lib/page-meta.js';
 import { rateLimit } from './lib/security.js';
-import { accountRoutes } from './routes/account.js';
 import { adminRoutes } from './routes/admin.js';
 import { authRoutes, loadUser } from './routes/auth.js';
 import { bookingRoutes } from './routes/bookings.js';
@@ -18,7 +17,6 @@ import { startJobs } from './services/jobs.js';
 const api = new Router()
   .use('/api/auth', authRoutes)
   .use('/api/admin', adminRoutes)
-  .use('/api', accountRoutes)
   .use('/api', bookingRoutes)
   .use('/api', publicRoutes);
 
@@ -130,7 +128,11 @@ export async function handleApi(req, res, url) {
     for (const handler of match.handlers) {
       const result = await handler(ctx);
       if (res.headersSent || res.writableEnded) return;
-      if (result !== undefined) return sendJson(res, ctx.status, result, SECURITY_HEADERS);
+      if (result !== undefined) {
+        // Public, user-independent GET responses may opt in to CDN caching via ctx.cache.
+        const cache = ctx.cache && req.method === 'GET' && ctx.status === 200 ? { 'Cache-Control': `public, max-age=0, ${ctx.cache}` } : {};
+        return sendJson(res, ctx.status, result, { ...SECURITY_HEADERS, ...cache });
+      }
     }
     sendJson(res, 204 === ctx.status ? 200 : ctx.status, { ok: true }, SECURITY_HEADERS);
   } catch (err) {

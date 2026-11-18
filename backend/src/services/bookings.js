@@ -3,7 +3,7 @@ import { config } from '../config.js';
 import { all, audit, isConflictError, one, run, savepoint, sqlNow, transaction } from '../db/index.js';
 import { checkInMoment, todayIso } from '../lib/dates.js';
 import { badRequest, conflict, HttpError } from '../lib/http.js';
-import { bookingReference } from '../lib/security.js';
+import { bookingReference, checkBookingAccessToken } from '../lib/security.js';
 import { bookingEmail, notify } from './notifications.js';
 import { calculatePrice, checkStayRules, RuleError } from './pricing.js';
 import { feesFor, toCard, unavailableNights } from './properties.js';
@@ -32,6 +32,7 @@ export async function quoteStay(property, { checkIn, checkOut, guests }) {
   }
 }
 
+/** Creates a reservation (temporary hold). `user` is null for guest checkout. */
 export async function createReservation(user, property, input) {
   const holdMinutes = Math.max(5, Number(await getSetting('payment_hold_minutes', 30)) || 30);
   const booking = await transaction(async () => {
@@ -50,7 +51,7 @@ export async function createReservation(user, property, input) {
            RETURNING id`,
           {
             reference,
-            userId: user.id,
+            userId: user?.id ?? null,
             propertyId: property.id,
             checkIn: input.check_in,
             checkOut: input.check_out,
@@ -76,22 +77,18 @@ export async function createReservation(user, property, input) {
     throw new HttpError(500, 'Could not generate a booking reference. Please try again.');
   });
 
-  await notify(user.id, {
-    type: 'booking_reserved',
-    title: `Reservation ${booking.reference} created`,
-    body: `Your dates at ${property.name} are held until ${booking.hold_expires_at} UTC. Complete payment to confirm.`,
-    link: `/bookings?booking=${booking.reference}`,
-  });
   await bookingEmail('reserved', booking.id);
-  audit(user.id, 'booking.create', 'booking', booking.id, { reference: booking.reference });
+  await audit(user?.id ?? null, 'booking.create', 'booking', booking.id, { reference: booking.reference, guest: !user });
   return booking;
 }
 
-export async function findBookingForUser(reference, user) {
+/** A booking the requester may access: staff always; guests with the booking's private access key. */
+export async function findAccessibleBooking(reference, { token, user } = {}) {
+  if (typeof reference !== 'string' || reference.length > 40) return null;
   const b = await one('SELECT * FROM bookings WHERE reference = :reference', { reference });
   if (!b) return null;
-  const isStaff = user.role === 'admin' || user.role === 'staff';
-  return b.user_id === user.id || isStaff ? b : null;
+  const isStaff = user && (user.role === 'admin' || user.role === 'staff');
+  return isStaff || checkBookingAccessToken(b.reference, token) ? b : null;
 }
 
 /** The deadline after which an unpaid hold no longer blocks the dates. */
@@ -200,12 +197,12 @@ export async function cancelBooking(b, actor, { reason = '', refundAmount = null
     await run(
       `UPDATE bookings SET status = 'cancelled', cancelled_at = now(), cancelled_by = :actor,
          cancellation_reason = :reason, updated_at = now() WHERE id = :id`,
-      { id: b.id, actor: actor.id, reason: reason || (byStaff ? 'Cancelled by Aurelia Residence' : 'Cancelled by guest') },
+      { id: b.id, actor: actor?.id ?? null, reason: reason || (byStaff ? 'Cancelled by Aurelia Residence' : 'Cancelled by guest') },
     );
     if (refund > 0 && payment) {
       await run(
         'INSERT INTO refunds (booking_id, payment_id, amount, reason, requested_by) VALUES (:bookingId, :paymentId, :amount, :reason, :actor)',
-        { bookingId: b.id, paymentId: payment.id, amount: refund, reason: reason || 'Booking cancellation', actor: actor.id },
+        { bookingId: b.id, paymentId: payment.id, amount: refund, reason: reason || 'Booking cancellation', actor: actor?.id ?? null },
       );
     }
   });
@@ -216,7 +213,7 @@ export async function cancelBooking(b, actor, { reason = '', refundAmount = null
     link: `/bookings?booking=${b.reference}`,
   });
   await bookingEmail('cancelled', b.id);
-  audit(actor.id, 'booking.cancel', 'booking', b.id, { refund, byStaff });
+  audit(actor?.id ?? null, 'booking.cancel', 'booking', b.id, { refund, byStaff });
   return { refund_amount: refund };
 }
 

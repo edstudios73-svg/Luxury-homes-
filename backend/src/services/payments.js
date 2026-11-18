@@ -36,7 +36,7 @@ export async function initializePayment(booking, user) {
     });
     await run("UPDATE payments SET status = 'pending', updated_at = now() WHERE id = :id", { id: paymentId });
     await run("UPDATE bookings SET status = 'payment_processing', updated_at = now() WHERE id = :id AND status IN ('pending_payment', 'payment_processing')", { id: booking.id });
-    audit(user.id, 'payment.initialize', 'payment', paymentId, { provider: provider.name });
+    audit(user?.id ?? null, 'payment.initialize', 'payment', paymentId, { provider: provider.name });
     return { reference, authorization_url: result.authorizationUrl, provider: provider.name };
   } catch (err) {
     await run("UPDATE payments SET status = 'failed', gateway_response = :msg, updated_at = now() WHERE id = :id", { id: paymentId, msg: String(err.message).slice(0, 300) });

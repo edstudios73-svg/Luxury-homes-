@@ -4,7 +4,7 @@ import { badRequest, conflict, HttpError, readJson, unauthorized } from '../lib/
 import { Router } from '../lib/router.js';
 import { burnPasswordCheck, hashPassword, randomToken, rateLimit, sha256, verifyPassword } from '../lib/security.js';
 import { Validator } from '../lib/validate.js';
-import { createSession, destroyAllSessions, destroySession, loadUser, permissionsFor, publicUser, requireUser } from '../services/auth.js';
+import { createSession, destroyAllSessions, destroySession, loadUser, permissionsFor, publicUser } from '../services/auth.js';
 import { sendEmailLater } from '../services/notifications.js';
 
 export const authRoutes = new Router();
@@ -29,39 +29,8 @@ async function consumeToken(token, purpose) {
   return row;
 }
 
-async function sendVerification(user) {
-  const token = await issueToken(user.id, 'verify_email', 48);
-  sendEmailLater({
-    to: user.email,
-    subject: 'Verify your email for Aurelia Residence',
-    text: `Hello ${user.full_name},\n\nConfirm your email address to start booking:\n${config.appUrl}/verify-email?token=${token}\n\nThis link expires in 48 hours. If you did not create an account, you can ignore this email.\n\nAurelia Residence`,
-  });
-}
 
 authRoutes.get('/session', (ctx) => ({ user: publicUser(ctx.user) }));
-
-authRoutes.post('/register', async (ctx) => {
-  rateLimit(`register:${ctx.ip}`, 10, 3600_000);
-  const v = new Validator(await readJson(ctx.req))
-    .string('full_name', { min: 2, max: 120, label: 'Full name' })
-    .email('email')
-    .phone('phone')
-    .password('password');
-  const data = v.done();
-  if (await one('SELECT 1 AS x FROM users WHERE email = :email', { email: data.email })) {
-    throw conflict('An account with this email already exists. Log in or reset your password.', 'EMAIL_TAKEN');
-  }
-  const { lastInsertRowid } = await run(
-    "INSERT INTO users (email, password_hash, full_name, phone, role) VALUES (:email, :hash, :name, :phone, 'customer') RETURNING id",
-    { email: data.email, hash: await hashPassword(data.password), name: data.full_name, phone: data.phone },
-  );
-  const user = await one('SELECT * FROM users WHERE id = :id', { id: Number(lastInsertRowid) });
-  await sendVerification(user);
-  await createSession(ctx.res, user, ctx.req);
-  audit(user.id, 'user.register', 'user', user.id);
-  ctx.status = 201;
-  return { user: publicUser({ ...user, permissions: [] }) };
-});
 
 authRoutes.post('/login', async (ctx) => {
   const body = await readJson(ctx.req);
@@ -95,13 +64,6 @@ authRoutes.post('/verify-email', async (ctx) => {
   const row = await consumeToken(token, 'verify_email');
   if (!row) throw badRequest('This verification link is invalid or has expired. Request a new one from your dashboard.');
   await run("UPDATE users SET email_verified_at = COALESCE(email_verified_at, now()), updated_at = now() WHERE id = :id", { id: row.user_id });
-  return { ok: true };
-});
-
-authRoutes.post('/resend-verification', requireUser, async (ctx) => {
-  rateLimit(`resend:${ctx.user.id}`, 3, 3600_000);
-  if (ctx.user.email_verified_at) return { ok: true, already_verified: true };
-  await sendVerification(ctx.user);
   return { ok: true };
 });
 

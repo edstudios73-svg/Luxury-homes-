@@ -1,21 +1,32 @@
+// Guest checkout: anyone can reserve and pay without an account.
+// Each booking has a private access key (see lib/security.js) that the guest receives on reservation
+// and in emails; it is required to view, pay for, cancel or review that booking. Staff sessions can
+// access any booking. Guests on another device recover the key with reference + email.
 import { config } from '../config.js';
-import { notFound, readJson } from '../lib/http.js';
+import { one, run } from '../db/index.js';
+import { badRequest, conflict, notFound, readBody, readJson } from '../lib/http.js';
 import { Router } from '../lib/router.js';
-import { rateLimit } from '../lib/security.js';
+import { bookingAccessToken, rateLimit, safeEqual } from '../lib/security.js';
 import { Validator } from '../lib/validate.js';
-import { requireUser, requireVerifiedUser } from '../services/auth.js';
-import { createReservation, findBookingForUser, serializeBooking } from '../services/bookings.js';
-import { findPublishedBySlug } from '../services/properties.js';
-import { handleWebhook, initializePayment, verifyPayment } from '../services/payments.js';
-import { readBody, forbidden } from '../lib/http.js';
 import { getProvider } from '../payments/index.js';
-import { one } from '../db/index.js';
+import { cancelBooking, createReservation, findAccessibleBooking, serializeBooking } from '../services/bookings.js';
+import { handleWebhook, initializePayment, verifyPayment } from '../services/payments.js';
+import { findPublishedBySlug } from '../services/properties.js';
 
 export const bookingRoutes = new Router();
 
-// Create a reservation (temporary hold) — instant, no manual approval.
-bookingRoutes.post('/bookings', requireVerifiedUser, async (ctx) => {
-  rateLimit(`book:${ctx.user.id}`, 20, 3600_000);
+const keyFrom = (ctx, body = {}) => body.key || ctx.query.get('key') || ctx.req.headers['x-booking-key'];
+
+async function accessible(ctx, reference, body) {
+  const b = await findAccessibleBooking(reference, { token: keyFrom(ctx, body), user: ctx.user });
+  if (!b) throw notFound('Booking not found. Check the reference and your booking link.');
+  return b;
+}
+
+// Create a reservation (temporary hold) — instant, no account or manual approval needed.
+bookingRoutes.post('/bookings', async (ctx) => {
+  // Holds block dates for other guests, so limit how many one visitor can create.
+  rateLimit(`book-ip:${ctx.ip}`, 6, 3600_000);
   const body = await readJson(ctx.req);
   const data = new Validator(body)
     .string('property', { max: 120, label: 'Property' })
@@ -30,34 +41,73 @@ bookingRoutes.post('/bookings', requireVerifiedUser, async (ctx) => {
   if (body.accept_policies !== true) {
     new Validator({}).fail('accept_policies', 'Please accept the booking terms and cancellation policy.').done();
   }
+  rateLimit(`book-email:${data.guest_email}`, 4, 3600_000);
+  const unpaid = await one(
+    "SELECT COUNT(*) AS n FROM bookings WHERE lower(guest_email) = lower(:email) AND status IN ('pending_payment', 'payment_processing') AND hold_expires_at > now()",
+    { email: data.guest_email },
+  );
+  if (unpaid.n >= 2) throw conflict('You already have unpaid reservations. Complete or cancel them before reserving again.', 'TOO_MANY_HOLDS');
   const property = await findPublishedBySlug(data.property);
-  if (!property) throw notFound('This property is not available.');
+  if (!property) throw notFound('This residence is not available.');
   const booking = await createReservation(ctx.user, property, data);
   ctx.status = 201;
-  return { booking: await serializeBooking(booking) };
+  return { booking: await serializeBooking(booking), key: bookingAccessToken(booking.reference) };
 });
 
-bookingRoutes.get('/bookings/:reference', requireUser, async (ctx) => {
-  const b = await findBookingForUser(ctx.params.reference, ctx.user);
-  if (!b) throw notFound('Booking not found.');
+// Recover access on another device: reference + the email used when booking.
+bookingRoutes.post('/bookings/lookup', async (ctx) => {
+  rateLimit(`lookup:${ctx.ip}`, 10, 15 * 60_000);
+  const body = await readJson(ctx.req);
+  const reference = String(body.reference || '').trim().toUpperCase();
+  const email = String(body.email || '').trim().toLowerCase();
+  if (!reference || !email) throw badRequest('Enter your booking reference and email.');
+  const b = await one('SELECT * FROM bookings WHERE reference = :reference', { reference });
+  if (!b || !safeEqual(b.guest_email.toLowerCase(), email)) throw notFound('No booking matches that reference and email.');
+  return { booking: await serializeBooking(b), key: bookingAccessToken(b.reference) };
+});
+
+bookingRoutes.get('/bookings/:reference', async (ctx) => {
+  const b = await accessible(ctx, ctx.params.reference);
   return { booking: await serializeBooking(b) };
 });
 
-bookingRoutes.post('/payments/initialize', requireUser, async (ctx) => {
-  rateLimit(`payinit:${ctx.user.id}`, 15, 3600_000);
-  const { booking_reference: ref } = await readJson(ctx.req);
-  const b = typeof ref === 'string' ? await findBookingForUser(ref, ctx.user) : null;
-  if (!b || b.user_id !== ctx.user.id) throw notFound('Booking not found.');
+bookingRoutes.post('/bookings/:reference/cancel', async (ctx) => {
+  const body = await readJson(ctx.req);
+  const b = await accessible(ctx, ctx.params.reference, body);
+  const reason = typeof body.reason === 'string' ? body.reason.trim().slice(0, 500) : '';
+  const result = await cancelBooking(b, ctx.user, { reason });
+  return { ...result, booking: await serializeBooking(await one('SELECT * FROM bookings WHERE id = :id', { id: b.id })) };
+});
+
+bookingRoutes.post('/bookings/:reference/review', async (ctx) => {
+  const body = await readJson(ctx.req);
+  const b = await accessible(ctx, ctx.params.reference, body);
+  if (b.status !== 'completed') throw badRequest('You can review a stay once it is completed.');
+  if (await one('SELECT 1 AS x FROM reviews WHERE booking_id = :id', { id: b.id })) throw conflict('This stay has already been reviewed.');
+  const data = new Validator(body)
+    .int('rating', { min: 1, max: 5, label: 'Rating' })
+    .string('comment', { min: 10, max: 2000, label: 'Review' })
+    .done();
+  await run('INSERT INTO reviews (booking_id, user_id, property_id, rating, comment) VALUES (:b, :u, :p, :rating, :comment)', {
+    b: b.id, u: b.user_id, p: b.property_id, ...data,
+  });
+  ctx.status = 201;
+  return { ok: true };
+});
+
+bookingRoutes.post('/payments/initialize', async (ctx) => {
+  rateLimit(`payinit:${ctx.ip}`, 20, 3600_000);
+  const body = await readJson(ctx.req);
+  const b = await accessible(ctx, body.booking_reference, body);
   return await initializePayment(b, ctx.user);
 });
 
-// Called by the payment callback page. Verification happens server-to-server with the gateway.
-bookingRoutes.post('/payments/verify', requireUser, async (ctx) => {
-  rateLimit(`payverify:${ctx.user.id}`, 60, 3600_000);
+// Called by the payment callback page. Verification happens server-to-server with the gateway and
+// is idempotent; payment references are unguessable, and only the outcome is returned.
+bookingRoutes.post('/payments/verify', async (ctx) => {
+  rateLimit(`payverify:${ctx.ip}`, 60, 3600_000);
   const { reference } = await readJson(ctx.req);
   if (typeof reference !== 'string' || reference.length > 80) throw notFound('Payment not found.');
-  const owner = await one('SELECT b.user_id FROM payments p JOIN bookings b ON b.id = p.booking_id WHERE p.reference = :reference', { reference });
-  if (!owner || (owner.user_id !== ctx.user.id && ctx.user.role === 'customer')) throw notFound('Payment not found.');
   return await verifyPayment(reference);
 });
 
@@ -70,23 +120,21 @@ for (const provider of ['paystack', 'flutterwave']) {
   });
 }
 
-// Development sandbox checkout (disabled in production).
-bookingRoutes.get('/payments/sandbox/:reference', requireUser, async (ctx) => {
+// Development sandbox checkout (refused in production).
+bookingRoutes.get('/payments/sandbox/:reference', async (ctx) => {
   if (config.isProduction || config.payments.provider !== 'dev-sandbox') throw notFound();
   const row = await one(
-    `SELECT p.reference, p.amount, p.status, b.reference AS booking_reference, b.user_id, pr.name AS property_name
+    `SELECT p.reference, p.amount, b.reference AS booking_reference, pr.name AS property_name
      FROM payments p JOIN bookings b ON b.id = p.booking_id JOIN properties pr ON pr.id = b.property_id WHERE p.reference = :r`,
     { r: ctx.params.reference },
   );
-  if (!row || row.user_id !== ctx.user.id) throw notFound();
-  return { reference: row.reference, amount: row.amount, booking_reference: row.booking_reference, property_name: row.property_name };
+  if (!row) throw notFound();
+  return row;
 });
 
-bookingRoutes.post('/payments/sandbox/:reference', requireUser, async (ctx) => {
+bookingRoutes.post('/payments/sandbox/:reference', async (ctx) => {
   if (config.isProduction || config.payments.provider !== 'dev-sandbox') throw notFound();
   const { outcome } = await readJson(ctx.req);
-  const row = await one('SELECT b.user_id FROM payments p JOIN bookings b ON b.id = p.booking_id WHERE p.reference = :r', { r: ctx.params.reference });
-  if (!row || row.user_id !== ctx.user.id) throw forbidden();
   await getProvider('dev-sandbox').complete(ctx.params.reference, outcome === 'success' ? 'success' : 'failed');
   return { ok: true };
 });

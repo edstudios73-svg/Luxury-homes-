@@ -16,6 +16,13 @@ import { config } from '../config.js';
 export const adminRoutes = new Router();
 const can = requirePermission;
 
+// Guests book without accounts, so customers are grouped by the email used on their bookings.
+const GUEST_SQL = `SELECT lower(b.guest_email) AS email, (array_agg(b.guest_name ORDER BY b.created_at DESC))[1] AS full_name,
+    (array_agg(b.guest_phone ORDER BY b.created_at DESC))[1] AS phone, MIN(b.created_at) AS created_at, MAX(b.created_at) AS last_booking_at,
+    COUNT(*) AS bookings, SUM(CASE WHEN b.status IN ('confirmed', 'completed') THEN 1 ELSE 0 END) AS stays,
+    COALESCE(SUM((SELECT COALESCE(SUM(p.amount - p.amount_refunded), 0) FROM payments p WHERE p.booking_id = b.id AND p.status IN ('success', 'partially_refunded', 'refunded'))), 0) AS lifetime_value
+  FROM bookings b`;
+
 // ------------------------------------------------------------------ Overview
 adminRoutes.get('/overview', requireStaff, async () => {
   const counts = await one(
@@ -351,10 +358,9 @@ adminRoutes.get('/bookings', can('bookings.manage'), async (ctx) => {
 adminRoutes.get('/bookings/:reference', can('bookings.manage'), async (ctx) => {
   const b = await one('SELECT * FROM bookings WHERE reference = :r', { r: ctx.params.reference });
   if (!b) throw notFound('Booking not found.');
-  const customer = await one('SELECT id, email, full_name, phone, created_at, email_verified_at FROM users WHERE id = :id', { id: b.user_id });
-  const history = await one("SELECT COUNT(*) AS bookings, SUM(CASE WHEN status IN ('confirmed','completed') THEN 1 ELSE 0 END) AS stays FROM bookings WHERE user_id = :id", { id: b.user_id });
+  const customer = await one(`${GUEST_SQL} WHERE lower(b.guest_email) = lower(:email) GROUP BY lower(b.guest_email)`, { email: b.guest_email });
   const refunds = await all('SELECT * FROM refunds WHERE booking_id = :id ORDER BY id DESC', { id: b.id });
-  return { booking: await serializeBooking(b, { includePrivate: true }), customer: { ...customer, ...history }, refunds };
+  return { booking: await serializeBooking(b, { includePrivate: true }), customer, refunds };
 });
 
 adminRoutes.post('/bookings/:reference/cancel', can('bookings.manage'), async (ctx) => {
@@ -487,43 +493,26 @@ adminRoutes.get('/reports', can('reports.view'), async (ctx) => {
 adminRoutes.get('/customers', can('customers.manage'), async (ctx) => {
   const q = (ctx.query.get('q') || '').trim();
   const { page, size, offset } = pageParams(ctx.query, { defaultSize: 25, maxSize: 100 });
-  const where = "u.role = 'customer'" + (q ? ' AND (u.full_name ILIKE :q OR u.email ILIKE :q OR u.phone ILIKE :q)' : '');
+  const where = q ? 'WHERE (b.guest_name ILIKE :q OR b.guest_email ILIKE :q OR b.guest_phone ILIKE :q)' : '';
   const params = q ? { q: `%${q}%` } : {};
-  const total = (await one(`SELECT COUNT(*) AS n FROM users u WHERE ${where}`, params)).n;
-  const items = await all(
-    `SELECT u.id, u.full_name, u.email, u.phone, u.status, u.email_verified_at, u.created_at, u.last_login_at,
-       (SELECT COUNT(*) FROM bookings b WHERE b.user_id = u.id) AS bookings,
-       (SELECT COALESCE(SUM(p.amount - p.amount_refunded), 0) FROM payments p JOIN bookings b ON b.id = p.booking_id WHERE b.user_id = u.id AND p.status IN ('success','partially_refunded','refunded')) AS lifetime_value
-     FROM users u WHERE ${where} ORDER BY u.created_at DESC LIMIT :size OFFSET :offset`,
-    { ...params, size, offset },
-  );
+  const total = (await one(`SELECT COUNT(DISTINCT lower(b.guest_email)) AS n FROM bookings b ${where}`, params)).n;
+  const items = await all(`${GUEST_SQL} ${where} GROUP BY lower(b.guest_email) ORDER BY MAX(b.created_at) DESC LIMIT :size OFFSET :offset`, { ...params, size, offset });
   return { total, page, page_size: size, items };
 });
 
-adminRoutes.get('/customers/:id', can('customers.manage'), async (ctx) => {
-  const u = await one("SELECT id, full_name, email, phone, status, email_verified_at, created_at, last_login_at FROM users WHERE id = :id AND role = 'customer'", { id: Number(ctx.params.id) });
-  if (!u) throw notFound('Customer not found.');
-  const bookings = (await all('SELECT * FROM bookings WHERE user_id = :id ORDER BY created_at DESC', { id: u.id })).map(adminBookingRow);
-  const bookingsResolved = await Promise.all(bookings);
-  return { customer: u, bookings: bookingsResolved };
-});
-
-adminRoutes.post('/customers/:id/status', can('customers.manage'), async (ctx) => {
-  const { status } = await readJson(ctx.req);
-  if (!['active', 'suspended'].includes(status)) throw badRequest('Unknown status.');
-  const id = Number(ctx.params.id);
-  const r = await run("UPDATE users SET status = :status, updated_at = now() WHERE id = :id AND role = 'customer'", { id, status });
-  if (!r.changes) throw notFound('Customer not found.');
-  if (status === 'suspended') await run('DELETE FROM sessions WHERE user_id = :id', { id });
-  audit(ctx.user.id, `customer.${status}`, 'user', id);
-  return { ok: true };
+adminRoutes.get('/customers/:email', can('customers.manage'), async (ctx) => {
+  const email = ctx.params.email;
+  const customer = await one(`${GUEST_SQL} WHERE lower(b.guest_email) = lower(:email) GROUP BY lower(b.guest_email)`, { email });
+  if (!customer) throw notFound('Customer not found.');
+  const rows = await all('SELECT * FROM bookings WHERE lower(guest_email) = lower(:email) ORDER BY created_at DESC', { email });
+  return { customer, bookings: await Promise.all(rows.map(adminBookingRow)) };
 });
 
 // --------------------------------------------------------- Reviews & messages
 adminRoutes.get('/reviews', can('content.manage'), async () =>
   await all(
-    `SELECT r.*, u.full_name, p.name AS property_name, b.reference AS booking_reference FROM reviews r
-     JOIN users u ON u.id = r.user_id JOIN properties p ON p.id = r.property_id JOIN bookings b ON b.id = r.booking_id
+    `SELECT r.*, b.guest_name AS full_name, p.name AS property_name, b.reference AS booking_reference FROM reviews r
+     JOIN properties p ON p.id = r.property_id JOIN bookings b ON b.id = r.booking_id
      ORDER BY CASE r.status WHEN 'pending' THEN 0 ELSE 1 END, r.created_at DESC LIMIT 200`,
   ),
 );
@@ -583,7 +572,7 @@ adminRoutes.post('/staff', can('staff.manage'), async (ctx) => {
     if (data.role === 'staff') for (const p of cleanPermissions(body.permissions)) await run('INSERT INTO staff_permissions (user_id, permission) VALUES (:uid, :p)', { uid, p });
     return uid;
   });
-  sendEmailLater({ to: data.email, subject: 'Your Aurelia Residence staff account', text: `Hello ${data.full_name},\n\nA staff account has been created for you. Log in at ${config.appUrl}/login with this email address and the temporary password shared by your administrator, then change it from your profile.\n\nAurelia Residence` });
+  sendEmailLater({ to: data.email, subject: 'Your Aurelia Residence staff account', text: `Hello ${data.full_name},\n\nA staff account has been created for you. Log in at ${config.appUrl}/login with this email address and the temporary password shared by your administrator. To choose your own password, use "Forgot your password?" on the login page.\n\nAurelia Residence` });
   audit(ctx.user.id, 'staff.create', 'user', id, { role: data.role });
   ctx.status = 201;
   return { id };

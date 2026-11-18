@@ -26,6 +26,7 @@ const state = {
 let page = 1;
 let amenityNames = {};
 let categories = [];
+let lastTotal = null; // total for the "All" pill when no filters are active
 
 const grid = $('#property-grid');
 const form = $('#filters-form');
@@ -160,7 +161,8 @@ async function load({ append = false } = {}) {
   try {
     const res = await api.get(`/properties${toQuery({ ...q, page, pageSize: PAGE_SIZE })}`);
     $('#total-count').textContent = res.total;
-    renderPills(state.category.length || state.destination || state.check_in || state.guests ? categories.reduce((s, c) => s + c.count, 0) : res.total);
+    lastTotal = state.category.length || state.destination || state.check_in || state.guests ? null : res.total;
+    if (categories.length) renderPills(lastTotal ?? categories.reduce((s, c) => s + c.count, 0));
     const html = res.items.map((p, i) => propertyCard(p, { eager: !append && i < 3 })).join('');
     if (append) grid.insertAdjacentHTML('beforeend', html);
     else grid.innerHTML = html || emptyState({
@@ -190,7 +192,12 @@ async function loadPlace() {
   if (cities.length) $('#place span').textContent = `${cities.length > 1 ? `${cities.slice(0, -1).join(', ')} and ${cities.at(-1)}` : cities[0]}, Ghana`;
 }
 
-const [cats] = await Promise.all([api.get('/categories').catch(() => []), loadAmenities(), loadPlace()]);
-categories = cats;
+// Listings load first; category pills, amenities and the location line fill in alongside.
 writeForm();
 refresh();
+api.get('/categories').then((cats) => {
+  categories = cats;
+  renderPills(lastTotal ?? cats.reduce((s, c) => s + c.count, 0));
+}).catch(() => {});
+loadAmenities().then(writeForm);
+loadPlace();

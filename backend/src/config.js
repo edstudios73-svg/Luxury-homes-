@@ -48,6 +48,8 @@ export const config = {
   uploadDir: resolveFromBackend(env.UPLOAD_DIR || './data/uploads'),
   backupDir: resolveFromBackend(env.BACKUP_DIR || './data/backups'),
   sessionTtlHours: Number(env.SESSION_TTL_HOURS || 168),
+  // Signs guest booking access keys. Must be a long random value in production.
+  bookingTokenSecret: env.BOOKING_TOKEN_SECRET || (env.NODE_ENV === 'production' ? '' : 'development-only-booking-secret'),
   payments: {
     provider: env.PAYMENT_PROVIDER || 'paystack',
     paystackSecretKey: env.PAYSTACK_SECRET_KEY || '',

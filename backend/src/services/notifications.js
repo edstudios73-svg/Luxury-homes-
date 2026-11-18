@@ -1,8 +1,10 @@
 // In-app notifications and transactional email.
 import { config } from '../config.js';
 import { one, run } from '../db/index.js';
+import { bookingAccessToken } from '../lib/security.js';
 
 export async function notify(userId, { type, title, body, link = null }) {
+  if (!userId) return; // guest bookings have no account inbox; they are kept informed by email
   await run('INSERT INTO notifications (user_id, type, title, body, link) VALUES (:userId, :type, :title, :body, :link)', {
     userId, type, title, body, link,
   });
@@ -49,7 +51,7 @@ export async function bookingEmail(kind, bookingId) {
     { bookingId },
   );
   if (!b) return;
-  const link = `${config.appUrl}/bookings?booking=${encodeURIComponent(b.reference)}`;
+  const link = `${config.appUrl}/bookings?ref=${encodeURIComponent(b.reference)}&key=${bookingAccessToken(b.reference)}`;
   const stay = `${b.property_name}, ${b.area}, ${b.city}\nCheck-in: ${b.check_in} from ${b.check_in_time}\nCheck-out: ${b.check_out} by ${b.check_out_time}\nGuests: ${b.guests}`;
   const templates = {
     reserved: {

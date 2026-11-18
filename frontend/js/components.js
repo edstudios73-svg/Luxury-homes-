@@ -1,6 +1,16 @@
 // Reusable UI components: property cards, skeletons, toasts, modals, badges, empty states.
 import { esc, icon, money, plural, safeUrl } from './utils.js';
 
+/**
+ * <img> with a lighter 720px variant for phones when one exists (library photos have /sm/ copies).
+ */
+export function responsiveImg(img, { eager = false, sizes = '100vw', cls = '' } = {}) {
+  const url = safeUrl(img.url);
+  const lib = '/assets/images/library/';
+  const srcset = url.startsWith(lib) ? ` srcset="${esc(url.replace(lib, `${lib}sm/`))} 720w, ${esc(url)} 1400w" sizes="${sizes}"` : '';
+  return `<img class="${cls}" src="${esc(url)}"${srcset} alt="${esc(img.alt)}" loading="${eager ? 'eager' : 'lazy'}" ${eager ? 'fetchpriority="high"' : ''} decoding="async" width="800" height="580">`;
+}
+
 /** Property card: photo, price, name, location, specs and two actions (view, reserve). */
 export function propertyCard(p, { eager = false } = {}) {
   const img = p.cover_image;
@@ -8,7 +18,7 @@ export function propertyCard(p, { eager = false } = {}) {
   return `
   <article class="property-card" data-property-id="${p.id}">
     <div class="property-card__media">
-      ${img ? `<img src="${esc(safeUrl(img.url))}" alt="${esc(img.alt)}" loading="${eager ? 'eager' : 'lazy'}" decoding="async" width="800" height="580">` : ''}
+      ${img ? responsiveImg(img, { eager, sizes: '(min-width: 1100px) 33vw, (min-width: 640px) 50vw, 100vw' }) : ''}
       <div class="property-card__tags">
         ${p.is_demo ? '<span class="tag tag--demo" title="Demonstration data, not a real listing">Demo listing</span>' : `<span class="tag">${esc(p.category_label)}</span>`}
         ${p.featured ? '<span class="tag tag--light">Signature</span>' : ''}

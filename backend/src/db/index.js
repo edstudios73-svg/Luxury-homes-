@@ -95,12 +95,16 @@ export async function initDb() {
       await client.query('insert into schema_migrations (version) values ($1) on conflict do nothing', [version]);
       if (config.env !== 'test') console.log(`[db] applied migration ${file}`);
     }
-    for (const [code, name, icon] of DEFAULT_AMENITIES) {
-      await client.query('insert into amenities (code, name, icon) values ($1, $2, $3) on conflict (code) do nothing', [code, name, icon]);
-    }
-    for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) {
-      await client.query('insert into settings (key, value) values ($1, $2) on conflict (key) do nothing', [k, JSON.stringify(v)]);
-    }
+    // Reference data in two statements (cold starts on serverless should be quick).
+    await client.query(
+      'insert into amenities (code, name, icon) select * from unnest($1::text[], $2::text[], $3::text[]) on conflict (code) do nothing',
+      [DEFAULT_AMENITIES.map((a) => a[0]), DEFAULT_AMENITIES.map((a) => a[1]), DEFAULT_AMENITIES.map((a) => a[2])],
+    );
+    const settings = Object.entries(DEFAULT_SETTINGS);
+    await client.query(
+      'insert into settings (key, value) select * from unnest($1::text[], $2::text[]) on conflict (key) do nothing',
+      [settings.map(([k]) => k), settings.map(([, v]) => JSON.stringify(v))],
+    );
     await client.query('commit');
   } catch (err) {
     await client.query('rollback').catch(() => {});

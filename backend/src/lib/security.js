@@ -1,6 +1,7 @@
 // Password hashing, token generation and rate limiting.
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
+import { config } from '../config.js';
 import { HttpError } from './http.js';
 
 const scrypt = promisify(crypto.scrypt);
@@ -38,7 +39,23 @@ export function bookingReference() {
   const bytes = crypto.randomBytes(8);
   let out = '';
   for (const b of bytes) out += REF_ALPHABET[b % REF_ALPHABET.length];
-  return `LH-${out.slice(0, 4)}-${out.slice(4)}`;
+  return `AR-${out.slice(0, 4)}-${out.slice(4)}`;
+}
+
+/**
+ * Private access key for a guest booking: an HMAC of the reference, so it never needs storing and
+ * can be re-issued after a reference + email lookup. Anyone with the key can view and pay for the
+ * booking, so it is only shown to the guest (confirmation page, email, their device).
+ */
+export function bookingAccessToken(reference) {
+  const secret = config.bookingTokenSecret;
+  if (!secret) throw new Error('BOOKING_TOKEN_SECRET is not configured');
+  return crypto.createHmac('sha256', secret).update(`booking:${reference}`).digest('base64url').slice(0, 32);
+}
+
+export function checkBookingAccessToken(reference, token) {
+  if (typeof token !== 'string' || token.length !== 32) return false;
+  return safeEqual(bookingAccessToken(reference), token);
 }
 
 export function safeEqual(a, b) {

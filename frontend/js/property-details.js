@@ -223,6 +223,14 @@ function render(p, related, reviews) {
   initTabs();
   initGallery(images);
   initBooking(p);
+  if (p.is_demo) {
+    // Demonstration listings are showcases only: the server refuses quotes and reservations for them.
+    const btn = $('#reserve-btn');
+    btn.disabled = true;
+    btn.textContent = 'Showcase only, not bookable';
+    $('.booking-note').textContent = 'This is a demonstration listing. Browse our residences to book.';
+    $('#open-sheet').textContent = 'Showcase';
+  }
   observeReveals();
 }
 

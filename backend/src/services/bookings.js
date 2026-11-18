@@ -19,6 +19,7 @@ export const STATUS_LABELS = {
 };
 
 export async function quoteStay(property, { checkIn, checkOut, guests }) {
+  if (property.is_demo) throw badRequest('This is a demonstration listing and cannot be booked. Please choose one of our residences.');
   try {
     const nights = checkStayRules({ checkIn, checkOut, guests, property });
     const blocked = await unavailableNights(property.id, checkIn, checkOut);

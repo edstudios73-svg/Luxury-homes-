@@ -144,3 +144,23 @@ test('pages are served with security headers', async () => {
   const traversal = await fetch(`${base}/assets/..%2f..%2fbackend%2f.env`);
   assert.equal(traversal.status, 404);
 });
+
+test('demonstration listings are showcases only and cannot be quoted or reserved', async () => {
+  resetRateLimits();
+  const p = await createProperty({ slug: 'demo-showcase' });
+  await run('UPDATE properties SET is_demo = true WHERE id = :id', { id: p.id });
+  const quote = await call(`/api/properties/${p.slug}/quote`, { method: 'POST', body: { check_in: isoDays(30), check_out: isoDays(32), guests: 1 } });
+  assert.equal(quote.status, 400);
+  const book = await call('/api/bookings', { method: 'POST', body: { property: p.slug, check_in: isoDays(30), check_out: isoDays(32), guests: 1, guest_name: 'Yaw Boateng', guest_email: 'yaw@example.com', guest_phone: '+233241234567', accept_policies: true } });
+  assert.equal(book.status, 400);
+  assert.equal(await one('SELECT COUNT(*) AS n FROM bookings WHERE property_id = :id', { id: p.id }).then((r) => r.n), 0);
+});
+
+test('the real residences are published with photos and the shared amenity list', async () => {
+  const r = await call('/api/properties/the-platinum-penthouse');
+  assert.equal(r.status, 200);
+  assert.equal(r.json.property.is_demo, false);
+  assert.equal(r.json.property.nightly_rate, 90000);
+  assert.ok(r.json.property.images.length >= 10);
+  assert.equal(r.json.property.amenities.length, 19);
+});

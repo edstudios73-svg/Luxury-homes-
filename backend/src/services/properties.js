@@ -93,7 +93,7 @@ export async function findPublishedBySlug(slug) {
 }
 
 const SORTS = {
-  recommended: 'p.featured DESC, p.created_at DESC',
+  recommended: 'p.featured DESC, p.created_at DESC, p.id',
   price_asc: 'p.nightly_rate ASC',
   price_desc: 'p.nightly_rate DESC',
   newest: 'p.created_at DESC',

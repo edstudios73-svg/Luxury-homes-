@@ -6,8 +6,8 @@ import { esc, icon, money, plural, safeUrl } from './utils.js';
  */
 export function responsiveImg(img, { eager = false, sizes = '100vw', cls = '' } = {}) {
   const url = safeUrl(img.url);
-  const lib = '/assets/images/library/';
-  const srcset = url.startsWith(lib) ? ` srcset="${esc(url.replace(lib, `${lib}sm/`))} 720w, ${esc(url)} 1400w" sizes="${sizes}"` : '';
+  const m = url.match(/^(\/assets\/images\/(?:library|residences\/[\w-]+)\/)([\w.-]+\.jpg)$/);
+  const srcset = m ? ` srcset="${esc(`${m[1]}sm/${m[2]}`)} 720w, ${esc(url)} 1400w" sizes="${sizes}"` : '';
   return `<img class="${cls}" src="${esc(url)}"${srcset} alt="${esc(img.alt)}" loading="${eager ? 'eager' : 'lazy'}" ${eager ? 'fetchpriority="high"' : ''} decoding="async" width="800" height="580">`;
 }
 
@@ -37,7 +37,7 @@ export function propertyCard(p, { eager = false } = {}) {
       </div>
       <div class="property-card__actions">
         <a class="btn btn--outline" href="${url}">View residence</a>
-        <a class="btn" href="${url}#book">Reserve</a>
+        ${p.is_demo ? '' : `<a class="btn" href="${url}#book">Reserve</a>`}
       </div>
     </div>
   </article>`;

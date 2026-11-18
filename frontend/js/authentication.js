@@ -59,8 +59,8 @@ if (page === 'login') {
 
 if (page === 'register') {
   bindForm(async (data) => {
-    await api.post('/auth/register', data);
-    form.innerHTML = `<div class="form-message form-message--success"><p><strong>Account created.</strong> We sent a verification link to ${esc(data.email)}. Verify your email to make reservations.</p></div>
+    const { user } = await api.post('/auth/register', data);
+    form.innerHTML = `<div class="form-message form-message--success"><p><strong>Account created.</strong> ${user.email_verified ? 'You can now reserve your stay.' : `We sent a verification link to ${esc(data.email)}. Verify your email to make reservations.`}</p></div>
       <a class="btn btn--lg btn--block" href="${esc(safeNext('/bookings'))}">Continue</a>`;
   });
 }

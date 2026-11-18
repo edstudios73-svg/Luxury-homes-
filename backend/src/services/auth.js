@@ -78,7 +78,7 @@ export function publicUser(u) {
     full_name: u.full_name,
     phone: u.phone,
     role: u.role,
-    email_verified: Boolean(u.email_verified_at),
+    email_verified: Boolean(u.email_verified_at) || !config.requireEmailVerification,
     permissions: u.permissions || [],
   };
 }
@@ -90,7 +90,7 @@ export const requireUser = (ctx) => {
 
 export const requireVerifiedUser = (ctx) => {
   if (!ctx.user) throw unauthorized();
-  if (!ctx.user.email_verified_at) throw forbidden('Please verify your email address before making a reservation.');
+  if (config.requireEmailVerification && !ctx.user.email_verified_at) throw forbidden('Please verify your email address before making a reservation.');
 };
 
 export const requireStaff = (ctx) => {

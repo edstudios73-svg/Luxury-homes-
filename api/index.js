@@ -4,8 +4,8 @@
 // at most once a minute per instance.
 import { config } from '../backend/src/config.js';
 import { seedDemoIfEmpty } from '../backend/src/db/demo.js';
-import { initDb } from '../backend/src/db/index.js';
-import { sendJson } from '../backend/src/lib/http.js';
+import { initDb, one, run } from '../backend/src/db/index.js';
+import { readJson, sendJson } from '../backend/src/lib/http.js';
 import { safeEqual } from '../backend/src/lib/security.js';
 import { propertyPageHtml } from '../backend/src/lib/page-meta.js';
 import { handleApi } from '../backend/src/server.js';
@@ -61,6 +61,24 @@ export default async function handler(req, res) {
     }
     await runMaintenance();
     return sendJson(res, 200, { ok: true });
+  }
+
+  // One-time setup: promote an existing account to administrator while no administrator exists.
+  // POST /api/setup/promote-admin  {"email": "..."}  with Authorization: Bearer $CRON_SECRET
+  if (url.pathname === '/api/setup/promote-admin' && req.method === 'POST') {
+    const auth = req.headers.authorization || '';
+    if (!process.env.CRON_SECRET || !safeEqual(auth, `Bearer ${process.env.CRON_SECRET}`)) {
+      return sendJson(res, 401, { error: { code: 'UNAUTHORIZED', message: 'Unauthorized.' } });
+    }
+    const { email } = await readJson(req).catch(() => ({}));
+    if (typeof email !== 'string' || !email.includes('@')) return sendJson(res, 400, { error: { code: 'VALIDATION_ERROR', message: 'Provide an email.' } });
+    if (await one("SELECT 1 AS x FROM users WHERE role = 'admin' LIMIT 1")) {
+      return sendJson(res, 409, { error: { code: 'ADMIN_EXISTS', message: 'An administrator already exists. Manage staff from the admin dashboard.' } });
+    }
+    const r = await run("UPDATE users SET role = 'admin', email_verified_at = COALESCE(email_verified_at, now()), updated_at = now() WHERE lower(email) = lower(:email)", { email });
+    if (!r.changes) return sendJson(res, 404, { error: { code: 'NOT_FOUND', message: 'No account with that email. Create an account on the site first.' } });
+    await run("DELETE FROM sessions WHERE user_id = (SELECT id FROM users WHERE lower(email) = lower(:email))", { email });
+    return sendJson(res, 200, { ok: true, promoted: email });
   }
 
   if (config.databaseUrl && Date.now() - lastMaintenance > 60_000) {

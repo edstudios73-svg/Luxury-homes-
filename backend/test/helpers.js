@@ -4,6 +4,7 @@ process.env.NODE_ENV = 'test';
 process.env.DATABASE_URL = process.env.TEST_DATABASE_URL || 'postgres://postgres:devpass@localhost:5432/aurelia_test';
 process.env.PAYMENT_PROVIDER = 'dev-sandbox';
 process.env.EMAIL_PROVIDER = 'log';
+process.env.REQUIRE_EMAIL_VERIFICATION = '1';
 process.env.PAYSTACK_SECRET_KEY = 'sk_test_dummy_for_signature_tests';
 process.env.UPLOAD_DIR = '/tmp/aurelia-test-uploads';
 process.env.SUPABASE_SECRET_KEY = '';

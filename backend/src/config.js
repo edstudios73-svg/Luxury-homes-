@@ -59,6 +59,11 @@ export const config = {
     resendApiKey: env.RESEND_API_KEY || '',
     from: env.EMAIL_FROM || 'Aurelia Residence <no-reply@example.com>',
   },
+  // Guests must verify their email before reserving only when emails can actually be delivered.
+  // Override with REQUIRE_EMAIL_VERIFICATION=1 (always) or 0 (never).
+  requireEmailVerification: env.REQUIRE_EMAIL_VERIFICATION
+    ? env.REQUIRE_EMAIL_VERIFICATION === '1'
+    : env.EMAIL_PROVIDER === 'resend' && Boolean(env.RESEND_API_KEY),
   // Business rules that are fixed by company policy (not editable in the dashboard).
   rules: {
     minNights: 1,

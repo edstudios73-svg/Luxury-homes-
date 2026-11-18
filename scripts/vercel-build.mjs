@@ -31,7 +31,26 @@ const pages = {
   'admin-dashboard.html': 'admin.html',
   '404.html': '404.html',
 };
-for (const [from, to] of Object.entries(pages)) fs.copyFileSync(path.join(src, 'pages', from), path.join(out, to));
+// Absolute URLs for canonical links and social previews (Open Graph / Twitter cards).
+const siteUrl = (process.env.APP_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : '')).replace(/\/$/, '');
+if (!siteUrl) console.warn('APP_URL is not set: social previews will use relative URLs.');
+for (const [from, to] of Object.entries(pages)) {
+  const html = fs.readFileSync(path.join(src, 'pages', from), 'utf8').replaceAll('__SITE_URL__', siteUrl);
+  fs.writeFileSync(path.join(out, to), html);
+}
+fs.writeFileSync(path.join(out, 'site.webmanifest'), JSON.stringify({
+  name: 'Aurelia Residence',
+  short_name: 'Aurelia',
+  description: 'Luxury short stays in Ghana. Book instantly.',
+  start_url: '/',
+  display: 'standalone',
+  background_color: '#050505',
+  theme_color: '#050505',
+  icons: [
+    { src: '/assets/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+    { src: '/assets/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
+  ],
+}, null, 2));
 fs.copyFileSync(path.join(src, 'assets', 'icons', 'favicon.svg'), path.join(out, 'favicon.svg'));
 fs.writeFileSync(path.join(out, 'robots.txt'), 'User-agent: *\nDisallow: /admin\nDisallow: /bookings\nDisallow: /api/\n');
 console.log(`Built static site into ${path.relative(root, out)}/ (${Object.keys(pages).length} pages)`);

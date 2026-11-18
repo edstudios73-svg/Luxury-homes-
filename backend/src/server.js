@@ -6,6 +6,7 @@ import { config } from './config.js';
 import { closeDb, initDb } from './db/index.js';
 import { clientIp, HttpError, sendJson, sendText } from './lib/http.js';
 import { Router } from './lib/router.js';
+import { pageHtml, propertyPageHtml, webManifest } from './lib/page-meta.js';
 import { rateLimit } from './lib/security.js';
 import { accountRoutes } from './routes/account.js';
 import { adminRoutes } from './routes/admin.js';
@@ -82,13 +83,13 @@ function serveFile(res, file, { cache = 'no-cache', status = 200 } = {}) {
   });
 }
 
+function sendHtml(res, status, html) {
+  res.writeHead(status, { ...SECURITY_HEADERS, 'Content-Type': MIME['.html'], 'Content-Security-Policy': CSP, 'Cache-Control': 'no-cache' });
+  res.end(html);
+}
+
 function notFoundPage(res) {
-  const file = path.join(PAGES_DIR, '404.html');
-  if (fs.existsSync(file) && !res.headersSent) {
-    const body = fs.readFileSync(file);
-    res.writeHead(404, { ...SECURITY_HEADERS, 'Content-Type': MIME['.html'], 'Content-Security-Policy': CSP });
-    return res.end(body);
-  }
+  if (fs.existsSync(path.join(PAGES_DIR, '404.html')) && !res.headersSent) return sendHtml(res, 404, pageHtml('404.html'));
   sendText(res, 404, 'Not found');
 }
 
@@ -159,8 +160,10 @@ async function handleStatic(req, res, url) {
   }
 
   const clean = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
-  if (PAGES[clean]) return serveFile(res, path.join(PAGES_DIR, PAGES[clean]));
-  if (/^\/properties\/[a-z0-9-]{1,100}$/.test(clean)) return serveFile(res, path.join(PAGES_DIR, 'property-details.html'));
+  if (PAGES[clean]) return sendHtml(res, 200, pageHtml(PAGES[clean]));
+  const residence = /^\/properties\/([a-z0-9-]{1,100})$/.exec(clean);
+  if (residence) return sendHtml(res, 200, await propertyPageHtml(residence[1]));
+  if (pathname === '/site.webmanifest') return sendText(res, 200, webManifest(), MIME['.webmanifest'], { 'Cache-Control': 'public, max-age=86400' });
 
   for (const [prefix, root, cache] of [
     ['/assets/', path.join(config.frontendRoot, 'assets'), 'public, max-age=604800'],

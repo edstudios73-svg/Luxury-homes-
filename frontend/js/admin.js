@@ -54,6 +54,7 @@ async function overview({ view }) {
   const c = d.counts;
   const maxRev = Math.max(1, ...d.revenue_by_month.map((m) => m.revenue));
   const alerts = [
+    c.awaiting_verification && can('bookings.manage') && `<a class="alert-chip" href="#payments">${icon('phone')} ${plural(c.awaiting_verification, 'Mobile Money payment')} to verify</a>`,
     c.pending_payments && can('bookings.manage') && `<a class="alert-chip" href="#bookings/status=pending_payment">${icon('clock')} ${plural(c.pending_payments, 'reservation')} awaiting payment</a>`,
     c.refunds_requested && can('refunds.process') && `<a class="alert-chip" href="#refunds">${icon('refresh')} ${plural(c.refunds_requested, 'refund')} to process</a>`,
     c.reviews_pending && can('content.manage') && `<a class="alert-chip" href="#reviews">${icon('star')} ${plural(c.reviews_pending, 'review')} to moderate</a>`,
@@ -520,7 +521,9 @@ async function payments({ view, arg }) {
     <form class="toolbar" id="pay-filters"><input class="input" type="search" name="q" placeholder="Reference or guest" value="${esc(p.get('q') || '')}" aria-label="Search payments">
       <select class="select" name="status" aria-label="Status"><option value="">All statuses</option>${['success', 'pending', 'initialized', 'failed', 'abandoned', 'refunded', 'partially_refunded'].map((s) => `<option value="${s}" ${p.get('status') === s ? 'selected' : ''}>${s.replace(/_/g, ' ')}</option>`).join('')}</select>
       <input class="input" type="date" name="from" value="${esc(p.get('from') || '')}" aria-label="From date"><input class="input" type="date" name="to" value="${esc(p.get('to') || '')}" aria-label="To date"></form>
+    ${can('bookings.manage') ? '<div id="momo-verify"></div>' : ''}
     <div id="pay-table"><div class="loader"><span class="spinner"></span></div></div></div>`;
+  if (can('bookings.manage')) momoVerifyPanel();
   const form = $('#pay-filters');
   const apply = () => { location.hash = `payments/${new URLSearchParams(Object.entries(formData(form)).filter(([, x]) => x))}`; };
   form.addEventListener('change', apply);
@@ -532,6 +535,41 @@ async function payments({ view, arg }) {
       ${td('Provider', `${esc(r.provider)}${r.channel ? `<br><span class="small muted">${esc(r.channel)}</span>` : ''}`)}${td('Status', statusBadge(r.status))}
       ${td('Amount', money(r.amount, true), 'num')}${td('Refunded', r.amount_refunded ? money(r.amount_refunded, true) : '—', 'num')}</tr>`).join('')}
     </tbody></table></div>${pager(res, (n) => { const x = new URLSearchParams(p); x.set('page', n); return `#payments/${x}`; })}` : emptyState({ title: 'No payments found', text: 'Payments appear here once guests start checking out.' });
+}
+
+// Mobile Money sent straight to the business wallet: check the wallet, then approve or reject.
+async function momoVerifyPanel() {
+  const box = $('#momo-verify');
+  if (!box) return;
+  const rows = await api.get('/admin/payments/awaiting').catch(() => []);
+  if (!rows.length) { box.innerHTML = ''; return; }
+  const NET = { mtn: 'MTN MoMo', telecel: 'Telecel Cash', at: 'AT Money' };
+  box.innerHTML = `<div class="glass glass--pad" style="margin-bottom:var(--space-5);display:grid;gap:var(--space-3)">
+    <div><h2 style="font-size:var(--step-2)">Mobile Money to verify</h2><p class="small muted">Find each transaction in the business wallet, then approve it to confirm the booking, or reject it.</p></div>
+    <div class="table-wrap"><table class="table table--cards"><thead><tr><th>Received</th><th>Guest and booking</th><th>From</th><th>Transaction ID</th><th class="num">Amount</th><th></th></tr></thead><tbody>
+    ${rows.map((r) => `<tr>${td('Received', formatDateTime(r.created_at))}
+      ${td('Guest and booking', `<strong>${esc(r.guest_name)}</strong><br><span class="small muted">${esc(r.booking_reference)} · ${esc(r.property_name)}</span>`)}
+      ${td('From', `${esc(NET[r.sender_network] || r.sender_network)}<br><span class="small muted">${esc((r.sender_number || '').replace(/^\+233/, '0'))}</span>`)}
+      ${td('Transaction ID', `<strong>${esc(r.provider_transaction_id)}</strong>`)}
+      ${td('Amount', `<strong>${money(r.amount, true)}</strong>`, 'num')}
+      ${td('', `<div class="button-row" style="justify-content:flex-end"><button class="btn btn--sm" type="button" data-approve="${r.id}">Approve</button><button class="btn btn--outline btn--sm" type="button" data-reject="${r.id}">Reject</button></div>`)}</tr>`).join('')}
+    </tbody></table></div></div>`;
+  box.onclick = async (e) => {
+    const ok = e.target.closest('[data-approve]');
+    const no = e.target.closest('[data-reject]');
+    if (ok) {
+      const row = rows.find((r) => String(r.id) === ok.dataset.approve);
+      const confirmed = await confirmDialog({ title: 'Approve this payment?', text: `Only approve if ${money(row.amount, true)} with transaction ID ${row.provider_transaction_id} is in the wallet. The booking will be confirmed and the guest emailed a receipt.`, confirmLabel: 'Approve and confirm' });
+      if (!confirmed) return;
+      try { await api.post(`/admin/payments/${row.id}/approve`, {}); toast('Payment approved. Booking confirmed.', 'success'); shell.route(); } catch (err) { toast(err.message, 'error'); }
+    }
+    if (no) {
+      const row = rows.find((r) => String(r.id) === no.dataset.reject);
+      const reason = await confirmDialog({ title: 'Reject this payment?', text: 'The guest will be told the payment could not be verified and can try again while the dates are held.', confirmLabel: 'Reject payment', danger: true, input: { label: 'Reason (sent to the guest)', placeholder: 'For example: no matching transaction in our wallet' } });
+      if (reason === null) return;
+      try { await api.post(`/admin/payments/${row.id}/reject`, { reason: reason || 'No matching transaction in our wallet' }); toast('Payment rejected', 'success'); shell.route(); } catch (err) { toast(err.message, 'error'); }
+    }
+  };
 }
 
 // ======================================================================== Reports

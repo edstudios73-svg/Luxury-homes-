@@ -169,6 +169,7 @@ async function handleStatic(req, res, url) {
 
   const clean = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
   if (clean === '/residences') return sendHtml(res, 200, await residencesPageHtml());
+  if (/^\/checkout\/[A-Za-z0-9]{10,40}$/.test(clean)) return sendHtml(res, 200, pageHtml('checkout.html'));
   if (PAGES[clean]) return sendHtml(res, 200, pageHtml(PAGES[clean]));
   const residence = /^\/properties\/([a-z0-9-]{1,100})$/.exec(clean);
   if (residence) return sendHtml(res, 200, await propertyPageHtml(residence[1]));

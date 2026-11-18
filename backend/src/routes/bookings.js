@@ -10,6 +10,7 @@ import { bookingAccessToken, rateLimit, safeEqual } from '../lib/security.js';
 import { Validator } from '../lib/validate.js';
 import { getProvider } from '../payments/index.js';
 import { cancelBooking, createReservation, findAccessibleBooking, serializeBooking } from '../services/bookings.js';
+import { openSession, receiptFor, sessionView, submitMomoTransfer } from '../services/checkout.js';
 import { handleWebhook, initializePayment, verifyPayment } from '../services/payments.js';
 import { findPublishedBySlug } from '../services/properties.js';
 
@@ -93,6 +94,42 @@ bookingRoutes.post('/bookings/:reference/review', async (ctx) => {
   });
   ctx.status = 201;
   return { ok: true };
+});
+
+// ------------------------------------------------------------------ Branded checkout
+// The booking key opens a checkout session; after that the unguessable session reference is the
+// capability for /checkout/<reference>. The amount is always taken from the booking on the server.
+bookingRoutes.post('/payments/sessions', async (ctx) => {
+  rateLimit(`paysession:${ctx.ip}`, 30, 3600_000);
+  const body = await readJson(ctx.req);
+  const b = await accessible(ctx, body.booking_reference, body);
+  const s = await openSession(b);
+  ctx.status = 201;
+  return { reference: s.reference, url: `/checkout/${s.reference}` };
+});
+
+bookingRoutes.get('/payments/sessions/:reference', async (ctx) => {
+  rateLimit(`payview:${ctx.ip}`, 240, 3600_000);
+  return await sessionView(ctx.params.reference);
+});
+
+// The guest has sent Mobile Money to the business wallet and gives the transaction details.
+bookingRoutes.post('/payments/sessions/:reference/momo', async (ctx) => {
+  rateLimit(`paymomo:${ctx.ip}`, 10, 3600_000);
+  return await submitMomoTransfer(ctx.params.reference, await readJson(ctx.req));
+});
+
+// Card (or any connected gateway): starts the provider's hosted payment page.
+bookingRoutes.post('/payments/sessions/:reference/card', async (ctx) => {
+  rateLimit(`payinit:${ctx.ip}`, 20, 3600_000);
+  const view = await sessionView(ctx.params.reference);
+  const b = await one('SELECT * FROM bookings WHERE reference = :r', { r: view.booking.reference });
+  return await initializePayment(b, null);
+});
+
+bookingRoutes.get('/payments/sessions/:reference/receipt', async (ctx) => {
+  rateLimit(`payview:${ctx.ip}`, 240, 3600_000);
+  return await receiptFor(ctx.params.reference);
 });
 
 bookingRoutes.post('/payments/initialize', async (ctx) => {

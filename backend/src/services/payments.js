@@ -203,7 +203,7 @@ export async function processRefund(refundId, actor, action, notes = '') {
 export async function reconcileProcessingPayments() {
   const due = await all(
     `SELECT p.reference FROM payments p JOIN bookings b ON b.id = p.booking_id
-     WHERE b.status = 'payment_processing' AND p.status IN ('initialized', 'pending')
+     WHERE b.status = 'payment_processing' AND p.status IN ('initialized', 'pending') AND p.provider <> 'momo_manual'
        AND (b.hold_expires_at + interval '${config.rules.processingGraceMinutes} minutes') <= (now() + interval '2 minutes')`,
   );
   for (const { reference } of due) {

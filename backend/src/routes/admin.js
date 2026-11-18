@@ -7,6 +7,7 @@ import { isIsoDate, pageParams, slugify, Validator } from '../lib/validate.js';
 import { PERMISSIONS, requirePermission, requireStaff } from '../services/auth.js';
 import { cancelBooking, serializeBooking, STATUS_LABELS } from '../services/bookings.js';
 import { sendEmailLater } from '../services/notifications.js';
+import { approveMomoTransfer, pendingMomoTransfers, rejectMomoTransfer } from '../services/checkout.js';
 import { processRefund } from '../services/payments.js';
 import { amenitiesFor, CATEGORIES, feesFor, imagesFor } from '../services/properties.js';
 import { getAllSettings, setSetting } from '../services/settings.js';
@@ -33,6 +34,7 @@ adminRoutes.get('/overview', requireStaff, async () => {
        (SELECT COUNT(*) FROM bookings WHERE status = 'confirmed' AND check_in >= current_date) AS upcoming_stays,
        (SELECT COUNT(*) FROM bookings WHERE status = 'completed') AS completed_bookings,
        (SELECT COUNT(*) FROM bookings WHERE status IN ('pending_payment', 'payment_processing')) AS pending_payments,
+       (SELECT COUNT(*) FROM payments WHERE provider = 'momo_manual' AND status = 'pending') AS awaiting_verification,
        (SELECT COALESCE(SUM(amount - amount_refunded), 0) FROM payments WHERE status IN ('success', 'partially_refunded', 'refunded')) AS total_revenue,
        (SELECT COUNT(*) FROM refunds WHERE status = 'requested') AS refunds_requested,
        (SELECT COUNT(*) FROM reviews WHERE status = 'pending') AS reviews_pending,
@@ -403,6 +405,26 @@ function paymentFilters(q) {
   if (q.get('q')) { where.push('(p.reference ILIKE :s OR b.reference ILIKE :s OR b.guest_name ILIKE :s)'); params.s = `%${q.get('q').trim()}%`; }
   return { where: where.join(' AND '), params };
 }
+
+// Mobile Money sent directly to the business wallet: staff check the wallet, then approve or reject.
+adminRoutes.get('/payments/awaiting', can('bookings.manage'), async () => await pendingMomoTransfers());
+
+adminRoutes.post('/payments/:id/approve', can('bookings.manage'), async (ctx) => {
+  const body = await readJson(ctx.req);
+  const id = Number(ctx.params.id);
+  if (!Number.isInteger(id)) throw notFound('Payment not found.');
+  await approveMomoTransfer(id, ctx.user, typeof body.notes === 'string' ? body.notes.trim().slice(0, 200) : '');
+  return { ok: true };
+});
+
+adminRoutes.post('/payments/:id/reject', can('bookings.manage'), async (ctx) => {
+  const body = await readJson(ctx.req);
+  const id = Number(ctx.params.id);
+  if (!Number.isInteger(id)) throw notFound('Payment not found.');
+  const data = new Validator(body).string('reason', { min: 3, max: 300, label: 'Reason' }).done();
+  await rejectMomoTransfer(id, ctx.user, data.reason);
+  return { ok: true };
+});
 
 adminRoutes.get('/payments', can('reports.view'), async (ctx) => {
   const { where, params } = paymentFilters(ctx.query);

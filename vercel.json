@@ -12,6 +12,10 @@
       "destination": "/api/index"
     },
     {
+      "source": "/checkout/:reference",
+      "destination": "/checkout.html"
+    },
+    {
       "source": "/residences",
       "destination": "/api/index"
     },

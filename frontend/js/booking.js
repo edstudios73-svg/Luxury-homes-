@@ -176,8 +176,8 @@ function renderReserved(booking, key) {
         <dt>Amount due</dt><dd><strong>${money(booking.total_amount, true)}</strong></dd>
       </dl>
       <div id="pay-message" aria-live="assertive"></div>
-      <button class="btn btn--lg btn--block" type="button" id="pay-btn">${icon('card')} Pay ${money(booking.total_amount)} securely</button>
-      <p class="small muted">You will be redirected to our payment provider to pay with Mobile Money or card. We confirm your booking only after the provider verifies the payment.</p>
+      <button class="btn btn--lg btn--block" type="button" id="pay-btn">${icon('card')} Continue to payment · ${money(booking.total_amount)}</button>
+      <p class="small muted">Pay by Mobile Money on our secure checkout. Your booking is confirmed once the payment is verified.</p>
       <p class="small muted">This booking is saved on this device under <a class="link" href="/bookings">Bookings</a>. Keep your reference: with your email it opens the booking on any device.</p>
     </div>`;
   startCountdown(new Date(booking.payment_deadline), new Date(booking.created_at));
@@ -185,10 +185,8 @@ function renderReserved(booking, key) {
     $('#pay-message').innerHTML = '';
     try {
       setStep('payment');
-      const res = await api.post('/payments/initialize', { booking_reference: booking.reference, key });
-      const target = safeUrl(res.authorization_url);
-      if (!target) throw new Error('The payment provider returned an invalid address.');
-      location.href = target;
+      const res = await api.post('/payments/sessions', { booking_reference: booking.reference, key });
+      location.href = res.url;
       await new Promise(() => {}); // keep the button busy while navigating
     } catch (err) {
       setStep('reserved');

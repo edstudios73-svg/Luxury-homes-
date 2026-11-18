@@ -62,6 +62,7 @@ const pages = {
   'property-details.html': 'property-details.html',
   'bookings.html': 'bookings.html',
   'booking.html': 'booking.html',
+  'checkout.html': 'checkout.html',
   'confirmation.html': 'confirmation.html',
   'payment-callback.html': 'payment-callback.html',
   'login.html': 'login.html',

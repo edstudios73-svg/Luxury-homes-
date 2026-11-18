@@ -1,9 +1,9 @@
 // DEMONSTRATION DATA for local development and design review only.
-// Every record created here has is_demo = 1 and is shown on the website with a "Demo listing" label.
+// Every record created here has is_demo = true and is shown on the website with a "Demo listing" label.
 // These are NOT real Aurelia Residence properties. Remove them before launch:
 //   npm run seed:demo:remove
 // No reviews or testimonials are generated — those only come from real guests.
-import { all, getDb, run, transaction } from '../src/db/index.js';
+import { all, closeDb, initDb, run, transaction } from '../src/db/index.js';
 import { slugify } from '../src/lib/validate.js';
 
 const IMG = (id) => `/assets/images/library/${id}.jpg`;
@@ -77,41 +77,44 @@ const DEMO = [
 
 const RULES = 'No smoking indoors\nNo parties or events\nQuiet hours from 10 pm to 7 am\nGuests must present a valid ID at check-in\nPets are not allowed';
 
-getDb();
+await initDb();
 
 if (process.argv.includes('--remove')) {
-  const ids = all('SELECT id FROM properties WHERE is_demo = 1').map((r) => r.id);
-  transaction(() => {
+  const ids = (await all('SELECT id FROM properties WHERE is_demo')).map((r) => r.id);
+  await transaction(async () => {
     for (const id of ids) {
-      const hasBookings = all('SELECT 1 AS x FROM bookings WHERE property_id = :id LIMIT 1', { id }).length;
-      if (hasBookings) run("UPDATE properties SET status = 'archived' WHERE id = :id", { id });
-      else run('DELETE FROM properties WHERE id = :id', { id });
+      const hasBookings = (await all('SELECT 1 AS x FROM bookings WHERE property_id = :id LIMIT 1', { id })).length;
+      if (hasBookings) await run("UPDATE properties SET status = 'archived' WHERE id = :id", { id });
+      else await run('DELETE FROM properties WHERE id = :id', { id });
     }
   });
   console.log(`Removed ${ids.length} demo properties (any with booking history were archived instead).`);
+  await closeDb();
   process.exit(0);
 }
 
 let created = 0;
-transaction(() => {
+await transaction(async () => {
   for (const d of DEMO) {
     const slug = slugify(d.name);
-    if (all('SELECT 1 AS x FROM properties WHERE slug = :slug', { slug }).length) continue;
+    if ((await all('SELECT 1 AS x FROM properties WHERE slug = :slug', { slug })).length) continue;
     const description = `${d.summary}\n\nThis is demonstration content used while the website is being built. It shows how a property page presents its space, amenities and pricing. It is not a real Aurelia Residence listing and cannot be booked once the company's real inventory is published.\n\nThe ${d.bedrooms}-bedroom layout sleeps up to ${d.max_guests} guests across ${d.living_areas} living area${d.living_areas > 1 ? 's' : ''}.`;
-    const { lastInsertRowid } = run(
+    const { lastInsertRowid } = await run(
       `INSERT INTO properties (slug, name, category, summary, description, city, area, region, address_line, bedrooms, bathrooms, living_areas,
          max_guests, nightly_rate, weekly_rate, monthly_rate, house_rules, status, featured, is_demo)
        VALUES (:slug, :name, :category, :summary, :description, :city, :area, :region, 'Demonstration listing — no real address', :bedrooms, :bathrooms,
-         :living_areas, :max_guests, :nightly, :weekly, :monthly, :rules, 'published', :featured, 1)`,
+         :living_areas, :max_guests, :nightly, :weekly, :monthly, :rules, 'published', :featured, true)
+       RETURNING id`,
       { ...d, slug, description, nightly: d.nightly * 100, weekly: d.weekly ? d.weekly * 100 : null, monthly: d.monthly ? d.monthly * 100 : null, rules: RULES },
     );
     const id = Number(lastInsertRowid);
-    d.images.forEach((img, i) => run('INSERT INTO property_images (property_id, url, alt, sort_order, is_cover) VALUES (:id, :url, :alt, :i, :cover)', {
-      id, url: IMG(img), alt: `${d.name} — photo ${i + 1}`, i, cover: i === 0 ? 1 : 0,
-    }));
-    for (const code of d.amenities) run('INSERT OR IGNORE INTO property_amenities (property_id, amenity_id) SELECT :id, id FROM amenities WHERE code = :code', { id, code });
-    for (const f of d.fees) run('INSERT INTO property_fees (property_id, label, amount, charge_type) VALUES (:id, :label, :amount, :charge_type)', { id, ...f });
+    for (const [i, img] of d.images.entries()) await run('INSERT INTO property_images (property_id, url, alt, sort_order, is_cover) VALUES (:id, :url, :alt, :i, :cover)', {
+      id, url: IMG(img), alt: `${d.name} — photo ${i + 1}`, i, cover: i === 0,
+    });
+    for (const code of d.amenities) await run('INSERT INTO property_amenities (property_id, amenity_id) SELECT :id, id FROM amenities WHERE code = :code ON CONFLICT DO NOTHING', { id, code });
+    for (const f of d.fees) await run('INSERT INTO property_fees (property_id, label, amount, charge_type) VALUES (:id, :label, :amount, :charge_type)', { id, ...f });
     created++;
   }
 });
-console.log(`Created ${created} demo properties (flagged is_demo = 1). Remove with: npm run seed:demo:remove`);
+console.log(`Created ${created} demo properties (flagged is_demo). Remove with: npm run seed:demo:remove`);
+await closeDb();

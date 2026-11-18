@@ -1,13 +1,19 @@
-// Database access. A single synchronous SQLite connection (node:sqlite) in WAL mode.
-// All multi-step writes go through `transaction()` which uses BEGIN IMMEDIATE so that
-// concurrent booking attempts are serialised at the database level.
+// Database access: PostgreSQL (Supabase in production) through a connection pool.
+// Multi-step writes go through `transaction()`, which pins one connection for the duration of an
+// async callback (via AsyncLocalStorage) so every query inside it joins the same transaction.
+// Double bookings are prevented in the database itself (trigger + exclusion constraint).
+import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
-import { fileURLToPath } from 'node:url';
+import pg from 'pg';
 import { config } from '../config.js';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
+// Return numbers, not strings, for bigint/numeric; keep dates as 'YYYY-MM-DD'; timestamps as ISO strings.
+pg.types.setTypeParser(20, (v) => (v === null ? null : Number(v)));
+pg.types.setTypeParser(1700, (v) => (v === null ? null : Number(v)));
+pg.types.setTypeParser(1082, (v) => v);
+pg.types.setTypeParser(1184, (v) => (v === null ? null : new Date(v).toISOString()));
+pg.types.setTypeParser(1114, (v) => (v === null ? null : new Date(`${v}Z`).toISOString()));
 
 export const DEFAULT_AMENITIES = [
   ['wifi', 'High-speed Wi-Fi', 'wifi'],
@@ -44,102 +50,140 @@ export const DEFAULT_SETTINGS = {
     { q: 'How long can I stay?', a: 'Stays run from 1 to 30 nights. Bookings must be made at least 24 hours before check-in.' },
     { q: 'When is my booking confirmed?', a: 'Your dates are held as soon as you reserve. The booking is confirmed once your payment has been verified. Unpaid reservations are released when the payment deadline passes.' },
     { q: 'How can I pay?', a: 'You can pay with supported Mobile Money wallets or a bank card. All prices are in Ghanaian Cedis (GHS).' },
-    { q: 'Can I cancel my booking?', a: 'Yes. You can cancel from your dashboard. Refund eligibility follows our cancellation policy, based on how close to check-in you cancel.' },
+    { q: 'Can I cancel my booking?', a: 'Yes. You can cancel from the Bookings page. Refund eligibility follows our cancellation policy, based on how close to check-in you cancel.' },
   ],
 };
 
-let db;
+let pool;
+const txStore = new AsyncLocalStorage();
 
-export function getDb() {
-  if (!db) db = openDatabase(config.databasePath);
-  return db;
+export function getPool() {
+  pool ??= new pg.Pool({
+    connectionString: config.databaseUrl,
+    ssl: config.databaseSsl ? { rejectUnauthorized: false } : undefined,
+    max: Number(process.env.DATABASE_POOL_SIZE || 10),
+    idleTimeoutMillis: 30_000,
+  });
+  return pool;
 }
 
-export function openDatabase(file) {
-  if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
-  const conn = new DatabaseSync(file);
-  conn.exec('PRAGMA journal_mode = WAL;');
-  conn.exec('PRAGMA foreign_keys = ON;');
-  conn.exec('PRAGMA busy_timeout = 5000;');
-  conn.exec(fs.readFileSync(path.join(here, 'schema.sql'), 'utf8'));
-  seedReferenceData(conn);
-  return conn;
+export async function closeDb() {
+  if (pool) await pool.end();
+  pool = undefined;
 }
 
-/** Replace the shared connection (used by tests). */
-export function useDatabase(conn) {
-  db = conn;
-}
-
-function seedReferenceData(conn) {
-  const insertAmenity = conn.prepare('INSERT OR IGNORE INTO amenities (code, name, icon) VALUES (?, ?, ?)');
-  for (const a of DEFAULT_AMENITIES) insertAmenity.run(...a);
-  const insertSetting = conn.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
-  for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) insertSetting.run(k, JSON.stringify(v));
-  // Brand rename: update databases created under the previous name.
-  conn.prepare('UPDATE settings SET value = ? WHERE key = ? AND value = ?').run(JSON.stringify('Aurelia Residence'), 'company_name', JSON.stringify('Luxury Homes'));
-}
-
-let depth = 0;
-/** Run fn inside a write transaction. Nested calls join the outer transaction. */
-export function transaction(fn) {
-  const conn = getDb();
-  if (depth > 0) return fn(conn);
-  conn.exec('BEGIN IMMEDIATE');
-  depth++;
+/** Applies any migration in supabase/migrations that has not run yet, then seeds reference data. */
+export async function initDb() {
+  const client = await getPool().connect();
   try {
-    const result = fn(conn);
-    depth--;
-    conn.exec('COMMIT');
+    await client.query('select pg_advisory_lock(727274)');
+    await client.query('create table if not exists schema_migrations (version text primary key, applied_at timestamptz not null default now())');
+    const done = new Set((await client.query('select version from schema_migrations')).rows.map((r) => r.version));
+    const files = fs.existsSync(config.migrationsDir) ? fs.readdirSync(config.migrationsDir).filter((f) => f.endsWith('.sql')).sort() : [];
+    for (const file of files) {
+      const version = file.replace(/\.sql$/, '');
+      if (done.has(version)) continue;
+      await client.query('begin');
+      try {
+        await client.query(fs.readFileSync(path.join(config.migrationsDir, file), 'utf8'));
+        await client.query('insert into schema_migrations (version) values ($1) on conflict do nothing', [version]);
+        await client.query('commit');
+        if (config.env !== 'test') console.log(`[db] applied migration ${file}`);
+      } catch (err) {
+        await client.query('rollback');
+        throw new Error(`Migration ${file} failed: ${err.message}`);
+      }
+    }
+    for (const [code, name, icon] of DEFAULT_AMENITIES) {
+      await client.query('insert into amenities (code, name, icon) values ($1, $2, $3) on conflict (code) do nothing', [code, name, icon]);
+    }
+    for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) {
+      await client.query('insert into settings (key, value) values ($1, $2) on conflict (key) do nothing', [k, JSON.stringify(v)]);
+    }
+  } finally {
+    await client.query('select pg_advisory_unlock(727274)').catch(() => {});
+    client.release();
+  }
+}
+
+// Named parameters (:name) become positional ($1, $2 …). Postgres casts (::date) are left alone.
+const compiled = new Map();
+function compile(sql) {
+  let c = compiled.get(sql);
+  if (!c) {
+    const names = [];
+    const text = sql.replace(/(?<![:\w]):([a-zA-Z_][a-zA-Z0-9_]*)/g, (_, name) => {
+      let i = names.indexOf(name);
+      if (i === -1) { names.push(name); i = names.length - 1; }
+      return '$' + (i + 1);
+    });
+    c = { text, names };
+    compiled.set(sql, c);
+  }
+  return c;
+}
+
+async function query(sql, params = {}) {
+  const { text, names } = compile(sql);
+  const values = Array.isArray(params) ? params : names.map((n) => (params[n] === undefined ? null : params[n]));
+  const client = txStore.getStore() || getPool();
+  return client.query(text, values);
+}
+
+export const one = async (sql, params) => (await query(sql, params)).rows[0] ?? null;
+export const all = async (sql, params) => (await query(sql, params)).rows;
+/** Runs a statement. Add `returning id` to an INSERT to receive lastInsertRowid. */
+export const run = async (sql, params) => {
+  const r = await query(sql, params);
+  return { changes: r.rowCount, lastInsertRowid: r.rows[0]?.id ?? null };
+};
+
+/** Runs fn inside a transaction. Nested calls join the outer transaction. */
+export async function transaction(fn) {
+  if (txStore.getStore()) return fn();
+  const client = await getPool().connect();
+  try {
+    await client.query('begin');
+    const result = await txStore.run(client, fn);
+    await client.query('commit');
     return result;
   } catch (err) {
-    depth--;
-    try { conn.exec('ROLLBACK'); } catch { /* already rolled back */ }
+    await client.query('rollback').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+/** Runs fn inside a savepoint when in a transaction, so a failed statement can be recovered from. */
+let spCounter = 0;
+export async function savepoint(fn) {
+  const client = txStore.getStore();
+  if (!client) return fn();
+  const name = `sp_${++spCounter}`;
+  await client.query(`savepoint ${name}`);
+  try {
+    const result = await fn();
+    await client.query(`release savepoint ${name}`);
+    return result;
+  } catch (err) {
+    await client.query(`rollback to savepoint ${name}`);
     throw err;
   }
 }
 
-// Small query helpers. Named parameters use the `:name` form; keys not used by the SQL are dropped,
-// undefined becomes NULL and booleans become 0/1 so callers can pass plain objects.
-const stmtCache = new Map();
-function prepare(sql) {
-  const conn = getDb();
-  let entry = stmtCache.get(sql);
-  if (!entry || entry.conn !== conn) {
-    entry = { conn, stmt: conn.prepare(sql), names: new Set([...sql.matchAll(/:([a-zA-Z_][a-zA-Z0-9_]*)/g)].map((m) => m[1])) };
-    stmtCache.set(sql, entry);
-  }
-  return entry;
-}
-const toSql = (v) => (v === undefined ? null : typeof v === 'boolean' ? (v ? 1 : 0) : v);
-function bind(entry, params) {
-  if (Array.isArray(params)) return params.map(toSql);
-  const out = {};
-  for (const name of entry.names) out[name] = toSql(params[name]);
-  return out;
-}
-const exec = (method) => (sql, params = {}) => {
-  const entry = prepare(sql);
-  const bound = bind(entry, params);
-  return Array.isArray(bound) ? entry.stmt[method](...bound) : entry.stmt[method](bound);
-};
-const getOne = exec('get');
-export const one = (sql, params) => getOne(sql, params) ?? null;
-export const all = exec('all');
-export const run = exec('run');
-
+/** True for overlap violations raised by the trigger or the exclusion constraint. */
 export function isConflictError(err) {
-  return err && /BOOKING_CONFLICT/.test(err.message || '');
+  return Boolean(err && (/BOOKING_CONFLICT/.test(err.message || '') || err.code === '23P01'));
 }
 
-/** UTC timestamp in SQLite's datetime() format. */
 export function sqlNow(date = new Date()) {
-  return date.toISOString().slice(0, 19).replace('T', ' ');
+  return date.toISOString();
 }
 
-export function audit(userId, action, entity, entityId, details) {
-  run(
-    'INSERT INTO audit_log (user_id, action, entity, entity_id, details) VALUES (:u, :a, :e, :id, :d)',
+export async function audit(userId, action, entity, entityId, details) {
+  await run(
+    'insert into audit_log (user_id, action, entity, entity_id, details) values (:u, :a, :e, :id, :d)',
     { u: userId ?? null, a: action, e: entity, id: entityId == null ? null : String(entityId), d: details ? JSON.stringify(details) : null },
   );
 }

@@ -2,8 +2,8 @@
 import { config } from '../config.js';
 import { one, run } from '../db/index.js';
 
-export function notify(userId, { type, title, body, link = null }) {
-  run('INSERT INTO notifications (user_id, type, title, body, link) VALUES (:userId, :type, :title, :body, :link)', {
+export async function notify(userId, { type, title, body, link = null }) {
+  await run('INSERT INTO notifications (user_id, type, title, body, link) VALUES (:userId, :type, :title, :body, :link)', {
     userId, type, title, body, link,
   });
 }
@@ -13,7 +13,7 @@ export function notify(userId, { type, title, body, link = null }) {
  * printed to the server console (development). With EMAIL_PROVIDER=resend it is sent via the Resend API.
  */
 export async function sendEmail({ to, subject, text }) {
-  const { lastInsertRowid } = run('INSERT INTO email_outbox (to_email, subject, body_text) VALUES (:to, :subject, :text)', { to, subject, text });
+  const { lastInsertRowid } = await run('INSERT INTO email_outbox (to_email, subject, body_text) VALUES (:to, :subject, :text) RETURNING id', { to, subject, text });
   const id = Number(lastInsertRowid);
   if (config.email.provider === 'resend' && config.email.resendApiKey) {
     try {
@@ -24,14 +24,14 @@ export async function sendEmail({ to, subject, text }) {
         signal: AbortSignal.timeout(10_000),
       });
       if (!res.ok) throw new Error(`Email API responded ${res.status}`);
-      run("UPDATE email_outbox SET status = 'sent', sent_at = datetime('now') WHERE id = :id", { id });
+      await run("UPDATE email_outbox SET status = 'sent', sent_at = now() WHERE id = :id", { id });
     } catch (err) {
-      run("UPDATE email_outbox SET status = 'failed', error = :e WHERE id = :id", { id, e: String(err.message).slice(0, 500) });
+      await run("UPDATE email_outbox SET status = 'failed', error = :e WHERE id = :id", { id, e: String(err.message).slice(0, 500) });
       console.error(`[email] failed to send #${id}:`, err.message);
     }
     return;
   }
-  run("UPDATE email_outbox SET status = 'logged' WHERE id = :id", { id });
+  await run("UPDATE email_outbox SET status = 'logged' WHERE id = :id", { id });
   if (config.env !== 'test') console.log(`\n[email:log] To: ${to}\nSubject: ${subject}\n${text}\n`);
 }
 
@@ -42,8 +42,8 @@ export function sendEmailLater(message) {
 
 const money = (pesewas) => `GHS ${(pesewas / 100).toLocaleString('en-GH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-export function bookingEmail(kind, bookingId) {
-  const b = one(
+export async function bookingEmail(kind, bookingId) {
+  const b = await one(
     `SELECT b.*, p.name AS property_name, p.area, p.city, p.address_line, p.check_in_time, p.check_out_time
      FROM bookings b JOIN properties p ON p.id = b.property_id WHERE b.id = :bookingId`,
     { bookingId },

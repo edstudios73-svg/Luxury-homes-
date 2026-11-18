@@ -35,7 +35,16 @@ export const config = {
   trustProxy: env.TRUST_PROXY === '1',
   backendRoot,
   frontendRoot: path.resolve(backendRoot, '..', 'frontend'),
-  databasePath: env.DATABASE_PATH === ':memory:' ? ':memory:' : resolveFromBackend(env.DATABASE_PATH || './data/luxury-homes.db'),
+  // PostgreSQL connection string. For Supabase use the pooler URI from
+  // Project Settings → Database → Connection string (server-side only, never in frontend code).
+  databaseUrl: env.DATABASE_URL || 'postgres://postgres:postgres@localhost:5432/aurelia',
+  databaseSsl: env.DATABASE_SSL ? env.DATABASE_SSL === '1' : /supabase\.(co|com)/.test(env.DATABASE_URL || ''),
+  migrationsDir: path.resolve(backendRoot, '..', 'supabase', 'migrations'),
+  supabase: {
+    url: (env.SUPABASE_URL || '').replace(/\/$/, ''),
+    secretKey: env.SUPABASE_SECRET_KEY || '',   // server-only; used for Storage uploads
+    bucket: env.SUPABASE_STORAGE_BUCKET || 'property-images',
+  },
   uploadDir: resolveFromBackend(env.UPLOAD_DIR || './data/uploads'),
   backupDir: resolveFromBackend(env.BACKUP_DIR || './data/backups'),
   sessionTtlHours: Number(env.SESSION_TTL_HOURS || 168),

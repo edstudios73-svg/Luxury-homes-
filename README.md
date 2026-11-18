@@ -5,7 +5,8 @@ Guests search the company's own inventory, reserve instantly, pay with Mobile Mo
 bookings from their account. Staff run everything from a private administration dashboard.
 
 - **Frontend:** HTML5, CSS3 and vanilla JavaScript modules, with no framework or build step. It uses a black-and-white glassmorphism design system.
-- **Backend:** Node.js 22+ with zero npm dependencies. It uses the built-in `node:http`, `node:sqlite` and `node:crypto` modules and serves both the API and the frontend from one origin.
+- **Backend:** Node.js 22+ on built-in `node:http` and `node:crypto`, with one dependency: the `pg` PostgreSQL driver. It serves both the API and the frontend from one origin.
+- **Database and photo storage:** Supabase (PostgreSQL and Storage). Schema changes live in `supabase/migrations/` and are applied automatically when the server starts.
 
 ```
 frontend/
@@ -17,26 +18,29 @@ frontend/
   assets/           fonts (self-hosted), icons (SVG sprite), images
 backend/
   src/server.js     HTTP server, static files, security headers, CSRF and routing
-  src/db/           schema.sql (incl. double-booking triggers) and database access
+  src/db/           database access (connection pool, transactions, migrations runner)
   src/routes/       public, auth, account (customer), bookings & payments, admin
   src/services/     auth, pricing, properties, bookings, payments, notifications, settings, uploads, jobs
   src/payments/     paystack, flutterwave, dev-sandbox adapters
   scripts/          create-admin, seed-demo, backup
   test/             node:test suite
+supabase/
+  migrations/       PostgreSQL schema: tables, double-booking trigger + exclusion constraint, RLS, storage bucket
 ```
 
 ## Run locally
 
+Requires Node.js ≥ 22 and a PostgreSQL database: either a local Postgres or your Supabase project.
+
 ```bash
 cd backend
-cp .env.example .env          # defaults: development, dev payment sandbox, emails logged to console
-npm run create-admin -- --email you@example.com --name "Your Name"
+npm install
+cp .env.example .env          # set DATABASE_URL; defaults: dev payment sandbox, emails logged to console
+npm run create-admin -- --email you@example.com --name "Your Name"   # also applies migrations
 npm run seed:demo             # optional, clearly labelled demonstration listings
 npm start                     # http://localhost:8080
-npm test                      # 34 tests: pricing rules, double-booking, payments, webhooks, auth, RBAC, CSRF
+npm test                      # 36 tests against TEST_DATABASE_URL (reset on every run; never point it at production)
 ```
-
-No `npm install` is needed. Requires Node.js ≥ 22.13.
 
 In development, verification and password-reset emails are printed to the server console and stored in the `email_outbox` table.
 
@@ -51,9 +55,9 @@ In development, verification and password-reset emails are printed to the server
 
 **Double bookings** are blocked in three layers:
 
-- Writes run in `BEGIN IMMEDIATE` transactions.
-- The application checks availability before writing.
-- `BEFORE INSERT/UPDATE` triggers in `schema.sql` abort any overlapping active booking or admin date block, even if application code is bypassed.
+- The application checks availability before writing, inside a transaction.
+- A database trigger takes a per-property lock and rejects any booking that overlaps a confirmed stay, a hold whose payment deadline hasn't passed, or an admin date block. The test suite fires eight simultaneous reservations for the same dates and checks that exactly one succeeds.
+- An `EXCLUDE USING gist` constraint makes overlapping **confirmed** stays impossible even if the trigger were bypassed.
 
 If a payment arrives after its hold expired and someone else has booked the dates, the booking is cancelled and a full refund is requested automatically.
 
@@ -81,7 +85,7 @@ Every admin API call checks the permission on the server, and `/admin` itself re
 From the dashboard you can:
 
 - add, edit and publish properties
-- upload photographs (type checked by magic bytes, 8 MB limit, random file names)
+- upload photographs (type checked by magic bytes, 8 MB limit, random file names), stored in Supabase Storage
 - set pricing (nightly, weekly and monthly rates, plus fees), amenities and house rules
 - close dates for maintenance
 - manage bookings and cancellations, refunds, customers, reviews, contact messages and staff
@@ -103,6 +107,7 @@ From the dashboard you can:
 - CSRF protection: state-changing API calls need an `X-Requested-With` header and a same-origin `Origin` header.
 - Security headers: strict CSP, `X-Frame-Options`, `nosniff`, and HSTS in production.
 - Server-side validation on every input. Parameterised SQL only. CSV exports are protected against formula injection.
+- Supabase: Row Level Security is enabled on every table with no policies, and table access is revoked from the `anon` and `authenticated` roles, so the publishable/anon keys cannot read or change data. Only the server, using `DATABASE_URL`, can reach the tables. The secret key is used only server-side, for photo uploads.
 - Rate limits on login, registration, password reset, bookings, payments and the contact form. The limiter is in-memory, so use a shared store if you run several instances.
 - Webhooks are verified (Paystack HMAC-SHA512, Flutterwave secret hash), then re-verified with the gateway API.
 - An audit log records sensitive actions.
@@ -111,13 +116,14 @@ From the dashboard you can:
 
 1. Run on a server with Node 22 behind a reverse proxy (nginx/Caddy) with HTTPS.
 2. Set `NODE_ENV=production`, `APP_URL=https://your-domain`, `TRUST_PROXY=1`, payment keys and `EMAIL_PROVIDER=resend` + `RESEND_API_KEY` + `EMAIL_FROM` (or adapt `services/notifications.js` to your email provider).
-3. Keep `DATABASE_PATH`, `UPLOAD_DIR` and `BACKUP_DIR` on persistent storage outside the web root.
-4. Schedule backups, for example with cron: `0 2 * * * cd /srv/luxury-homes/backend && npm run backup`. Copy `BACKUP_DIR` off the server.
+3. Connect Supabase:
+   - `DATABASE_URL`: in Supabase, go to **Connect → Session pooler** and copy the URI, with your database password filled in. SSL is enabled automatically.
+   - `SUPABASE_URL=https://<project-ref>.supabase.co` and `SUPABASE_SECRET_KEY=sb_secret_…` for photo uploads.
+   - On first start the server creates every table. You can also paste `supabase/migrations/*.sql` into the Supabase SQL Editor; it is safe to run more than once.
+4. Backups: Supabase takes automatic daily backups. For an extra copy, schedule `npm run backup` (uses `pg_dump`), for example with cron: `0 2 * * * cd /srv/aurelia/backend && npm run backup`. Copy `BACKUP_DIR` off the server.
 5. Run the app under a process manager (systemd/pm2) using `npm start`.
 6. Launch checklist:
    - Remove demo data.
    - Enter the real contact details in **Admin → Settings**.
    - Have a legal adviser review the privacy policy, terms and cancellation policy (including Ghana's Data Protection Act, 2012).
    - Test one real low-value payment and refund with the gateway.
-
-SQLite in WAL mode suits a single server. Database access goes through `src/db/index.js`, and the overlap rule lives in `schema.sql`. To move to PostgreSQL, use an `EXCLUDE USING gist` constraint on `daterange(check_in, check_out)`.

@@ -9,28 +9,28 @@ import { sendEmailLater } from '../services/notifications.js';
 
 export const authRoutes = new Router();
 
-function issueToken(userId, purpose, hours) {
+async function issueToken(userId, purpose, hours) {
   const token = randomToken(32);
-  run("UPDATE auth_tokens SET used_at = datetime('now') WHERE user_id = :userId AND purpose = :purpose AND used_at IS NULL", { userId, purpose });
-  run('INSERT INTO auth_tokens (user_id, purpose, token_hash, expires_at) VALUES (:userId, :purpose, :hash, :exp)', {
+  await run("UPDATE auth_tokens SET used_at = now() WHERE user_id = :userId AND purpose = :purpose AND used_at IS NULL", { userId, purpose });
+  await run('INSERT INTO auth_tokens (user_id, purpose, token_hash, expires_at) VALUES (:userId, :purpose, :hash, :exp)', {
     userId, purpose, hash: sha256(token), exp: sqlNow(new Date(Date.now() + hours * 3600_000)),
   });
   return token;
 }
 
-function consumeToken(token, purpose) {
+async function consumeToken(token, purpose) {
   if (typeof token !== 'string' || token.length < 20 || token.length > 100) return null;
-  const row = one(
-    "SELECT * FROM auth_tokens WHERE token_hash = :hash AND purpose = :purpose AND used_at IS NULL AND expires_at > datetime('now')",
+  const row = await one(
+    "SELECT * FROM auth_tokens WHERE token_hash = :hash AND purpose = :purpose AND used_at IS NULL AND expires_at > now()",
     { hash: sha256(token), purpose },
   );
   if (!row) return null;
-  run("UPDATE auth_tokens SET used_at = datetime('now') WHERE id = :id", { id: row.id });
+  await run("UPDATE auth_tokens SET used_at = now() WHERE id = :id", { id: row.id });
   return row;
 }
 
-function sendVerification(user) {
-  const token = issueToken(user.id, 'verify_email', 48);
+async function sendVerification(user) {
+  const token = await issueToken(user.id, 'verify_email', 48);
   sendEmailLater({
     to: user.email,
     subject: 'Verify your email for Aurelia Residence',
@@ -48,16 +48,16 @@ authRoutes.post('/register', async (ctx) => {
     .phone('phone')
     .password('password');
   const data = v.done();
-  if (one('SELECT 1 AS x FROM users WHERE email = :email', { email: data.email })) {
+  if (await one('SELECT 1 AS x FROM users WHERE email = :email', { email: data.email })) {
     throw conflict('An account with this email already exists. Log in or reset your password.', 'EMAIL_TAKEN');
   }
-  const { lastInsertRowid } = run(
-    "INSERT INTO users (email, password_hash, full_name, phone, role) VALUES (:email, :hash, :name, :phone, 'customer')",
+  const { lastInsertRowid } = await run(
+    "INSERT INTO users (email, password_hash, full_name, phone, role) VALUES (:email, :hash, :name, :phone, 'customer') RETURNING id",
     { email: data.email, hash: await hashPassword(data.password), name: data.full_name, phone: data.phone },
   );
-  const user = one('SELECT * FROM users WHERE id = :id', { id: Number(lastInsertRowid) });
-  sendVerification(user);
-  createSession(ctx.res, user, ctx.req);
+  const user = await one('SELECT * FROM users WHERE id = :id', { id: Number(lastInsertRowid) });
+  await sendVerification(user);
+  await createSession(ctx.res, user, ctx.req);
   audit(user.id, 'user.register', 'user', user.id);
   ctx.status = 201;
   return { user: publicUser({ ...user, permissions: [] }) };
@@ -69,7 +69,7 @@ authRoutes.post('/login', async (ctx) => {
   rateLimit(`login-ip:${ctx.ip}`, 30, 15 * 60_000);
   rateLimit(`login-email:${email}`, 8, 15 * 60_000);
   if (!email || typeof body.password !== 'string' || !body.password) throw badRequest('Enter your email and password.');
-  const user = one('SELECT * FROM users WHERE email = :email', { email });
+  const user = await one('SELECT * FROM users WHERE email = :email', { email });
   if (!user) {
     await burnPasswordCheck(body.password);
     throw unauthorized('Email or password is incorrect.');
@@ -79,38 +79,38 @@ authRoutes.post('/login', async (ctx) => {
     throw unauthorized('Email or password is incorrect.');
   }
   if (user.status !== 'active') throw new HttpError(403, 'This account is suspended. Contact us for help.', 'ACCOUNT_SUSPENDED');
-  createSession(ctx.res, user, ctx.req);
+  await createSession(ctx.res, user, ctx.req);
   audit(user.id, 'user.login', 'user', user.id, { ip: ctx.ip });
-  return { user: publicUser({ ...user, permissions: permissionsFor(user) }) };
+  return { user: publicUser({ ...user, permissions: await permissionsFor(user) }) };
 });
 
-authRoutes.post('/logout', (ctx) => {
-  destroySession(ctx.req, ctx.res);
+authRoutes.post('/logout', async (ctx) => {
+  await destroySession(ctx.req, ctx.res);
   return { ok: true };
 });
 
 authRoutes.post('/verify-email', async (ctx) => {
   rateLimit(`verify:${ctx.ip}`, 20, 3600_000);
   const { token } = await readJson(ctx.req);
-  const row = consumeToken(token, 'verify_email');
+  const row = await consumeToken(token, 'verify_email');
   if (!row) throw badRequest('This verification link is invalid or has expired. Request a new one from your dashboard.');
-  run("UPDATE users SET email_verified_at = COALESCE(email_verified_at, datetime('now')), updated_at = datetime('now') WHERE id = :id", { id: row.user_id });
+  await run("UPDATE users SET email_verified_at = COALESCE(email_verified_at, now()), updated_at = now() WHERE id = :id", { id: row.user_id });
   return { ok: true };
 });
 
-authRoutes.post('/resend-verification', requireUser, (ctx) => {
+authRoutes.post('/resend-verification', requireUser, async (ctx) => {
   rateLimit(`resend:${ctx.user.id}`, 3, 3600_000);
   if (ctx.user.email_verified_at) return { ok: true, already_verified: true };
-  sendVerification(ctx.user);
+  await sendVerification(ctx.user);
   return { ok: true };
 });
 
 authRoutes.post('/forgot-password', async (ctx) => {
   rateLimit(`forgot:${ctx.ip}`, 5, 3600_000);
   const data = new Validator(await readJson(ctx.req)).email('email').done();
-  const user = one("SELECT * FROM users WHERE email = :email AND status = 'active'", { email: data.email });
+  const user = await one("SELECT * FROM users WHERE email = :email AND status = 'active'", { email: data.email });
   if (user) {
-    const token = issueToken(user.id, 'reset_password', 1);
+    const token = await issueToken(user.id, 'reset_password', 1);
     sendEmailLater({
       to: user.email,
       subject: 'Reset your Aurelia Residence password',
@@ -125,10 +125,10 @@ authRoutes.post('/reset-password', async (ctx) => {
   rateLimit(`reset:${ctx.ip}`, 10, 3600_000);
   const body = await readJson(ctx.req);
   const data = new Validator(body).password('password').done();
-  const row = consumeToken(body.token, 'reset_password');
+  const row = await consumeToken(body.token, 'reset_password');
   if (!row) throw badRequest('This reset link is invalid or has expired. Request a new one.');
-  run("UPDATE users SET password_hash = :h, updated_at = datetime('now') WHERE id = :id", { id: row.user_id, h: await hashPassword(data.password) });
-  destroyAllSessions(row.user_id);
+  await run("UPDATE users SET password_hash = :h, updated_at = now() WHERE id = :id", { id: row.user_id, h: await hashPassword(data.password) });
+  await destroyAllSessions(row.user_id);
   audit(row.user_id, 'user.password_reset', 'user', row.user_id);
   return { ok: true };
 });

@@ -13,29 +13,29 @@ export const CATEGORIES = {
 // SQL fragment: does booking alias `b` currently occupy its dates?
 export const ACTIVE_BOOKING_SQL = `(
   b.status = 'confirmed'
-  OR (b.status = 'pending_payment' AND b.hold_expires_at > datetime('now'))
-  OR (b.status = 'payment_processing' AND datetime(b.hold_expires_at, '+${config.rules.processingGraceMinutes} minutes') > datetime('now'))
+  OR (b.status = 'pending_payment' AND b.hold_expires_at > now())
+  OR (b.status = 'payment_processing' AND (b.hold_expires_at + interval '${config.rules.processingGraceMinutes} minutes') > now())
 )`;
 
-export function imagesFor(propertyId) {
-  return all('SELECT id, url, alt, is_cover, sort_order FROM property_images WHERE property_id = :propertyId ORDER BY is_cover DESC, sort_order, id', { propertyId });
+export async function imagesFor(propertyId) {
+  return await all('SELECT id, url, alt, is_cover, sort_order FROM property_images WHERE property_id = :propertyId ORDER BY is_cover DESC, sort_order, id', { propertyId });
 }
 
-export function amenitiesFor(propertyId) {
-  return all(
+export async function amenitiesFor(propertyId) {
+  return await all(
     `SELECT a.id, a.code, a.name, a.icon FROM property_amenities pa JOIN amenities a ON a.id = pa.amenity_id
      WHERE pa.property_id = :propertyId ORDER BY a.name`,
     { propertyId },
   );
 }
 
-export function feesFor(propertyId) {
-  return all('SELECT id, label, amount, charge_type FROM property_fees WHERE property_id = :propertyId ORDER BY id', { propertyId });
+export async function feesFor(propertyId) {
+  return await all('SELECT id, label, amount, charge_type FROM property_fees WHERE property_id = :propertyId ORDER BY id', { propertyId });
 }
 
 /** Card-sized representation used in listings. */
-export function toCard(p) {
-  const cover = one('SELECT url, alt FROM property_images WHERE property_id = :id ORDER BY is_cover DESC, sort_order, id LIMIT 1', { id: p.id });
+export async function toCard(p) {
+  const cover = await one('SELECT url, alt FROM property_images WHERE property_id = :id ORDER BY is_cover DESC, sort_order, id LIMIT 1', { id: p.id });
   return {
     id: p.id,
     slug: p.slug,
@@ -57,9 +57,9 @@ export function toCard(p) {
 }
 
 /** Full public representation. The street address is withheld until a booking is confirmed. */
-export function toDetail(p) {
+export async function toDetail(p) {
   return {
-    ...toCard(p),
+    ...await toCard(p),
     description: p.description,
     region: p.region,
     latitude: p.latitude,
@@ -70,14 +70,14 @@ export function toDetail(p) {
     house_rules: p.house_rules.split('\n').map((r) => r.trim()).filter(Boolean),
     check_in_time: p.check_in_time,
     check_out_time: p.check_out_time,
-    images: imagesFor(p.id).map((i) => ({ url: i.url, alt: i.alt || p.name })),
-    amenities: amenitiesFor(p.id),
-    fees: feesFor(p.id),
+    images: (await imagesFor(p.id)).map((i) => ({ url: i.url, alt: i.alt || p.name })),
+    amenities: await amenitiesFor(p.id),
+    fees: await feesFor(p.id),
   };
 }
 
-export function findPublishedBySlug(slug) {
-  return one("SELECT * FROM properties WHERE slug = :slug AND status = 'published'", { slug });
+export async function findPublishedBySlug(slug) {
+  return await one("SELECT * FROM properties WHERE slug = :slug AND status = 'published'", { slug });
 }
 
 const SORTS = {
@@ -88,11 +88,11 @@ const SORTS = {
   guests_desc: 'p.max_guests DESC, p.nightly_rate ASC',
 };
 
-export function searchProperties(filters, { offset = 0, size = 12 } = {}) {
+export async function searchProperties(filters, { offset = 0, size = 12 } = {}) {
   const where = ["p.status = 'published'"];
   const params = {};
   if (filters.destination) {
-    where.push('(p.city LIKE :dest OR p.area LIKE :dest OR p.region LIKE :dest OR p.name LIKE :dest)');
+    where.push('(p.city ILIKE :dest OR p.area ILIKE :dest OR p.region ILIKE :dest OR p.name ILIKE :dest)');
     params.dest = `%${filters.destination.replace(/[%_]/g, '')}%`;
   }
   if (filters.guests) { where.push('p.max_guests >= :guests'); params.guests = filters.guests; }
@@ -120,23 +120,23 @@ export function searchProperties(filters, { offset = 0, size = 12 } = {}) {
     params.checkOut = filters.checkOut;
   }
   const whereSql = where.join(' AND ');
-  const total = one(`SELECT COUNT(*) AS n FROM properties p WHERE ${whereSql}`, params).n;
-  const rows = all(
+  const total = (await one(`SELECT COUNT(*) AS n FROM properties p WHERE ${whereSql}`, params)).n;
+  const rows = await all(
     `SELECT p.* FROM properties p WHERE ${whereSql} ORDER BY ${SORTS[filters.sort] || SORTS.recommended} LIMIT :size OFFSET :offset`,
     { ...params, size, offset },
   );
-  return { total, items: rows.map(toCard) };
+  return { total, items: await Promise.all(rows.map(toCard)) };
 }
 
 /** Nights (ISO dates) that cannot be booked between from and to. */
-export function unavailableNights(propertyId, from, to, { excludeBookingId = null } = {}) {
+export async function unavailableNights(propertyId, from, to, { excludeBookingId = null } = {}) {
   const set = new Set();
-  const bookings = all(
+  const bookings = await all(
     `SELECT check_in, check_out FROM bookings b
-     WHERE b.property_id = :propertyId AND b.check_in < :to AND b.check_out > :from AND b.id IS NOT :exclude AND ${ACTIVE_BOOKING_SQL}`,
+     WHERE b.property_id = :propertyId AND b.check_in < :to AND b.check_out > :from AND b.id IS DISTINCT FROM :exclude AND ${ACTIVE_BOOKING_SQL}`,
     { propertyId, from, to, exclude: excludeBookingId },
   );
-  const blocks = all(
+  const blocks = await all(
     'SELECT start_date AS check_in, end_date AS check_out FROM availability_blocks WHERE property_id = :propertyId AND start_date < :to AND end_date > :from',
     { propertyId, from, to },
   );
@@ -146,7 +146,7 @@ export function unavailableNights(propertyId, from, to, { excludeBookingId = nul
   return [...set].sort();
 }
 
-export function availabilityWindow(property, from, months = 3) {
+export async function availabilityWindow(property, from, months = 3) {
   const start = from && from > todayIso() ? from : todayIso();
   const end = addDays(start, Math.min(months, 12) * 31);
   // Earliest check-in date respecting the 24-hour advance rule.
@@ -156,7 +156,7 @@ export function availabilityWindow(property, from, months = 3) {
   return {
     from: start,
     to: end,
-    unavailable: unavailableNights(property.id, start, end),
+    unavailable: await unavailableNights(property.id, start, end),
     earliest_check_in: earliestIso,
     min_nights: config.rules.minNights,
     max_nights: config.rules.maxNights,

@@ -17,10 +17,10 @@ export const PERMISSIONS = {
   'staff.manage': 'Manage staff accounts and permissions',
 };
 
-export function createSession(res, user, req) {
+export async function createSession(res, user, req) {
   const token = randomToken(32);
   const ttlMs = config.sessionTtlHours * 3600_000;
-  run(
+  await run(
     'INSERT INTO sessions (id, user_id, ip, user_agent, expires_at) VALUES (:id, :userId, :ip, :ua, :exp)',
     {
       id: sha256(token),
@@ -30,44 +30,44 @@ export function createSession(res, user, req) {
       exp: sqlNow(new Date(Date.now() + ttlMs)),
     },
   );
-  run("UPDATE users SET last_login_at = datetime('now') WHERE id = :id", { id: user.id });
+  await run("UPDATE users SET last_login_at = now() WHERE id = :id", { id: user.id });
   appendCookie(res, serializeCookie(SESSION_COOKIE, token, { maxAge: ttlMs / 1000 }));
 }
 
-export function destroySession(req, res) {
+export async function destroySession(req, res) {
   const token = parseCookies(req)[SESSION_COOKIE];
-  if (token) run('DELETE FROM sessions WHERE id = :id', { id: sha256(token) });
+  if (token) await run('DELETE FROM sessions WHERE id = :id', { id: sha256(token) });
   appendCookie(res, serializeCookie(SESSION_COOKIE, '', { maxAge: 0 }));
 }
 
-export function destroyAllSessions(userId, exceptSessionId = null) {
-  run('DELETE FROM sessions WHERE user_id = :userId AND id IS NOT :keep', { userId, keep: exceptSessionId });
+export async function destroyAllSessions(userId, exceptSessionId = null) {
+  await run('DELETE FROM sessions WHERE user_id = :userId AND id IS DISTINCT FROM :keep', { userId, keep: exceptSessionId });
 }
 
 /** Resolves the logged-in user for a request (or null). */
-export function loadUser(req) {
+export async function loadUser(req) {
   const token = parseCookies(req)[SESSION_COOKIE];
   if (!token || token.length > 100) return null;
   const sessionId = sha256(token);
-  const row = one(
+  const row = await one(
     `SELECT u.id, u.email, u.full_name, u.phone, u.role, u.status, u.email_verified_at, s.id AS session_id, s.last_seen_at
      FROM sessions s JOIN users u ON u.id = s.user_id
-     WHERE s.id = :sessionId AND s.expires_at > datetime('now')`,
+     WHERE s.id = :sessionId AND s.expires_at > now()`,
     { sessionId },
   );
   if (!row || row.status !== 'active') return null;
   // Touch the session at most every 5 minutes.
-  if (Date.now() - new Date(row.last_seen_at.replace(' ', 'T') + 'Z').getTime() > 300_000) {
-    run("UPDATE sessions SET last_seen_at = datetime('now') WHERE id = :id", { id: sessionId });
+  if (Date.now() - new Date(row.last_seen_at).getTime() > 300_000) {
+    await run("UPDATE sessions SET last_seen_at = now() WHERE id = :id", { id: sessionId });
   }
-  row.permissions = permissionsFor(row);
+  row.permissions = await permissionsFor(row);
   return row;
 }
 
-export function permissionsFor(user) {
+export async function permissionsFor(user) {
   if (user.role === 'admin') return Object.keys(PERMISSIONS);
   if (user.role !== 'staff') return [];
-  return all('SELECT permission FROM staff_permissions WHERE user_id = :id', { id: user.id }).map((r) => r.permission);
+  return (await all('SELECT permission FROM staff_permissions WHERE user_id = :id', { id: user.id })).map((r) => r.permission);
 }
 
 export function publicUser(u) {

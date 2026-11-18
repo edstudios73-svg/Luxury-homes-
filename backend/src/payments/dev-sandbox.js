@@ -11,12 +11,12 @@ export const devSandbox = {
   isConfigured: () => !config.isProduction,
 
   async initialize({ reference, amount }) {
-    run('INSERT OR IGNORE INTO sandbox_transactions (reference, amount) VALUES (:reference, :amount)', { reference, amount });
+    await run('INSERT INTO sandbox_transactions (reference, amount) VALUES (:reference, :amount) ON CONFLICT DO NOTHING', { reference, amount });
     return { authorizationUrl: `${config.appUrl}/payment-sandbox?reference=${encodeURIComponent(reference)}`, providerData: {} };
   },
 
   async verify(reference) {
-    const tx = one('SELECT * FROM sandbox_transactions WHERE reference = :reference', { reference });
+    const tx = await one('SELECT * FROM sandbox_transactions WHERE reference = :reference', { reference });
     if (!tx) return { status: 'failed', amount: 0, currency: 'GHS', channel: null, transactionId: null };
     return {
       status: tx.outcome === 'pending' ? 'pending' : tx.outcome,
@@ -37,8 +37,8 @@ export const devSandbox = {
   },
 
   /** Called by the sandbox checkout page. */
-  complete(reference, outcome) {
-    const r = run("UPDATE sandbox_transactions SET outcome = :outcome WHERE reference = :reference AND outcome = 'pending'", { reference, outcome });
+  async complete(reference, outcome) {
+    const r = await run("UPDATE sandbox_transactions SET outcome = :outcome WHERE reference = :reference AND outcome = 'pending'", { reference, outcome });
     return r.changes > 0;
   },
 };

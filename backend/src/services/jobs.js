@@ -10,10 +10,10 @@ export async function runMaintenance() {
   running = true;
   try {
     await reconcileProcessingPayments();
-    const expired = expireUnpaidHolds();
-    const completed = completeFinishedStays();
-    run("DELETE FROM sessions WHERE expires_at <= datetime('now')");
-    run("DELETE FROM auth_tokens WHERE expires_at <= datetime('now', '-7 days')");
+    const expired = await expireUnpaidHolds();
+    const completed = await completeFinishedStays();
+    await run("DELETE FROM sessions WHERE expires_at <= now()");
+    await run("DELETE FROM auth_tokens WHERE expires_at <= (now() - interval '7 days')");
     if (expired.length || completed.length) {
       console.log(`[jobs] expired ${expired.length} unpaid reservation(s), completed ${completed.length} stay(s)`);
     }
@@ -24,7 +24,7 @@ export async function runMaintenance() {
   }
 }
 
-export function startJobs(intervalMs = 60_000) {
-  runMaintenance();
+export async function startJobs(intervalMs = 60_000) {
+  await runMaintenance();
   return setInterval(runMaintenance, intervalMs).unref();
 }

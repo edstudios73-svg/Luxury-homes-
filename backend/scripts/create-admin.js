@@ -2,7 +2,7 @@
 // Usage: npm run create-admin -- --email you@company.com --name "Full Name"
 // The password is read from the ADMIN_PASSWORD environment variable or prompted for.
 import readline from 'node:readline';
-import { getDb, one, run } from '../src/db/index.js';
+import { closeDb, initDb, one, run } from '../src/db/index.js';
 import { hashPassword } from '../src/lib/security.js';
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, arr) => (a.startsWith('--') ? [...acc, [a.slice(2), arr[i + 1]]] : acc), []));
@@ -17,7 +17,7 @@ async function askPassword() {
   return new Promise((resolve) => rl.question('Password (min 10 chars, letters and numbers): ', (a) => { rl.close(); resolve(a); }));
 }
 
-getDb();
+await initDb();
 const password = await askPassword();
 if (password.length < 10 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) {
   console.error('Password must be at least 10 characters and include letters and numbers.');
@@ -25,10 +25,11 @@ if (password.length < 10 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) 
 }
 const email = args.email.toLowerCase();
 const hash = await hashPassword(password);
-if (one('SELECT id FROM users WHERE email = :email', { email })) {
-  run("UPDATE users SET role = 'admin', status = 'active', password_hash = :hash, full_name = :name, email_verified_at = COALESCE(email_verified_at, datetime('now')) WHERE email = :email", { email, hash, name: args.name });
+if (await one('SELECT id FROM users WHERE email = :email', { email })) {
+  await run("UPDATE users SET role = 'admin', status = 'active', password_hash = :hash, full_name = :name, email_verified_at = COALESCE(email_verified_at, now()) WHERE email = :email", { email, hash, name: args.name });
   console.log(`Updated ${email} to administrator.`);
 } else {
-  run("INSERT INTO users (email, password_hash, full_name, role, email_verified_at) VALUES (:email, :hash, :name, 'admin', datetime('now'))", { email, hash, name: args.name });
+  await run("INSERT INTO users (email, password_hash, full_name, role, email_verified_at) VALUES (:email, :hash, :name, 'admin', now())", { email, hash, name: args.name });
   console.log(`Created administrator ${email}.`);
 }
+await closeDb();

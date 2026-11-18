@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { createProperty, getDb, one, run } from './helpers.js';
+import { createProperty, one, run } from './helpers.js';
 import { createServer } from '../src/server.js';
 import { hashPassword } from '../src/lib/security.js';
 import { resetRateLimits } from '../src/lib/security.js';
@@ -8,11 +8,10 @@ import { resetRateLimits } from '../src/lib/security.js';
 let server;
 let base;
 before(async () => {
-  getDb();
   server = createServer();
   await new Promise((r) => server.listen(0, r));
   base = `http://127.0.0.1:${server.address().port}`;
-  createProperty();
+  await createProperty();
 });
 after(() => server.close());
 
@@ -49,7 +48,7 @@ test('registration hashes the password and starts a session', async () => {
   resetRateLimits();
   const r = await call('/api/auth/register', { method: 'POST', body: { full_name: 'Kofi Mensah', email: 'kofi@example.com', phone: '+233241234567', password: 'goodpassword1' } });
   assert.equal(r.status, 201);
-  const row = one("SELECT password_hash FROM users WHERE email = 'kofi@example.com'");
+  const row = await one("SELECT password_hash FROM users WHERE email = 'kofi@example.com'");
   assert.match(row.password_hash, /^scrypt\$/);
   const cookie = cookieOf(r);
   assert.match(r.headers.get('set-cookie'), /HttpOnly/);
@@ -74,9 +73,9 @@ test('admin API requires a staff session and the right permission', async () => 
   const customerCookie = cookieOf(login);
   assert.equal((await call('/api/admin/overview', { cookie: customerCookie })).status, 403);
 
-  run("INSERT INTO users (email, password_hash, full_name, role, email_verified_at) VALUES ('staff@example.com', :h, 'Staff', 'staff', datetime('now'))", { h: await hashPassword('staffpassword1') });
-  const staffId = one("SELECT id FROM users WHERE email = 'staff@example.com'").id;
-  run("INSERT INTO staff_permissions (user_id, permission) VALUES (:id, 'bookings.manage')", { id: staffId });
+  await run("INSERT INTO users (email, password_hash, full_name, role, email_verified_at) VALUES ('staff@example.com', :h, 'Staff', 'staff', now())", { h: await hashPassword('staffpassword1') });
+  const staffId = (await one("SELECT id FROM users WHERE email = 'staff@example.com'")).id;
+  await run("INSERT INTO staff_permissions (user_id, permission) VALUES (:id, 'bookings.manage')", { id: staffId });
   const staffLogin = await call('/api/auth/login', { method: 'POST', body: { email: 'staff@example.com', password: 'staffpassword1' } });
   const staffCookie = cookieOf(staffLogin);
   assert.equal((await call('/api/admin/bookings', { cookie: staffCookie })).status, 200);
@@ -91,8 +90,8 @@ test('the admin page redirects anonymous visitors to login', async () => {
 });
 
 test('public property search only returns published properties', async () => {
-  createProperty({ slug: 'hidden-draft', name: 'Draft property' });
-  run("UPDATE properties SET status = 'draft' WHERE slug = 'hidden-draft'");
+  await createProperty({ slug: 'hidden-draft', name: 'Draft property' });
+  await run("UPDATE properties SET status = 'draft' WHERE slug = 'hidden-draft'");
   const r = await call('/api/properties');
   assert.equal(r.status, 200);
   assert.ok(r.json.items.every((p) => p.slug !== 'hidden-draft'));

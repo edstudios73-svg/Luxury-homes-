@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { config } from './config.js';
-import { getDb } from './db/index.js';
+import { closeDb, initDb } from './db/index.js';
 import { clientIp, HttpError, sendJson, sendText } from './lib/http.js';
 import { Router } from './lib/router.js';
 import { rateLimit } from './lib/security.js';
@@ -124,7 +124,7 @@ async function handleApi(req, res, url) {
     if (!match) throw new HttpError(404, 'Endpoint not found.', 'NOT_FOUND');
     if (match.methodNotAllowed) throw new HttpError(405, 'Method not allowed.', 'METHOD_NOT_ALLOWED');
     ctx.params = match.params;
-    ctx.user = loadUser(req);
+    ctx.user = await loadUser(req);
     for (const handler of match.handlers) {
       const result = await handler(ctx);
       if (res.headersSent || res.writableEnded) return;
@@ -142,7 +142,7 @@ async function handleApi(req, res, url) {
   }
 }
 
-function handleStatic(req, res, url) {
+async function handleStatic(req, res, url) {
   if (!['GET', 'HEAD'].includes(req.method)) return sendText(res, 405, 'Method not allowed');
   let pathname;
   try { pathname = decodeURIComponent(url.pathname); } catch { return notFoundPage(res); }
@@ -152,7 +152,7 @@ function handleStatic(req, res, url) {
   if (pathname === '/dashboard') return redirect(res, `/bookings${url.search}`);
   // The admin page is resolved server-side before it is served.
   if (pathname === '/admin') {
-    const user = loadUser(req);
+    const user = await loadUser(req);
     if (!user) return redirect(res, `/login?next=${encodeURIComponent(pathname + url.search)}`);
     if (user.role === 'customer') return redirect(res, '/bookings');
   }
@@ -178,25 +178,30 @@ function handleStatic(req, res, url) {
 }
 
 export function createServer() {
-  return http.createServer((req, res) => {
+  return http.createServer(async (req, res) => {
     let url;
     try { url = new URL(req.url, 'http://localhost'); } catch { return sendText(res, 400, 'Bad request'); }
-    if (url.pathname.startsWith('/api/')) return handleApi(req, res, url);
-    return handleStatic(req, res, url);
+    if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);
+    try {
+      await handleStatic(req, res, url);
+    } catch (err) {
+      console.error('[static]', err);
+      if (!res.headersSent) sendText(res, 500, 'Server error');
+    }
   });
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname);
 if (isMain) {
-  getDb();
-  startJobs();
+  await initDb();
+  await startJobs();
   const server = createServer();
   server.headersTimeout = 30_000;
   server.requestTimeout = 60_000;
   server.listen(config.port, () => {
     console.log(`Aurelia Residence running at ${config.appUrl} (env: ${config.env}, payments: ${config.payments.provider}, email: ${config.email.provider})`);
   });
-  const shutdown = () => server.close(() => process.exit(0));
+  const shutdown = () => server.close(() => closeDb().finally(() => process.exit(0)));
   process.on('SIGTERM', shutdown);
   process.on('SIGINT', shutdown);
 }

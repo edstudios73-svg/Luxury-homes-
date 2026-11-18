@@ -34,6 +34,8 @@ getSettings().then((s) => {
 
 const form = $('#contact-form');
 if (form) {
+  const subject = new URLSearchParams(location.search).get('subject');
+  if (subject) form.subject.value = subject.slice(0, 150);
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     clearFieldErrors(form);

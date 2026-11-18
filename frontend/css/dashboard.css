@@ -162,3 +162,12 @@
 /* The main region is focused programmatically after navigation; it is not an interactive control. */
 .app-main:focus, .app-main:focus-visible, .listing-results:focus { outline: none; }
 .stat-grid--7 .stat__value { font-size: clamp(1.5rem, 1.2rem + 0.9vw, 2rem); }
+
+@media (max-width: 639.98px) {
+  .stat__value { font-size: 1.3rem; white-space: nowrap; }
+  .report-label { display: none; }
+  #report-range .input { flex: 1 1 40%; min-width: 0; }
+  .stat { padding: var(--space-4); }
+  .demo-notice { display: block; line-height: 1.5; }
+  .demo-notice code { white-space: normal; word-break: break-all; }
+}

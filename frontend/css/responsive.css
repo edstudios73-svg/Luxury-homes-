@@ -22,7 +22,6 @@
   .gallery { grid-auto-flow: column; grid-auto-columns: 88%; overflow-x: auto; scroll-snap-type: x mandatory; border-radius: var(--r-md); }
   .gallery__item { scroll-snap-align: start; aspect-ratio: 4 / 3; border-radius: var(--r-md); }
   .header-actions .header-menu { display: none; }
-  .mobile-book-bar { bottom: calc(86px + env(safe-area-inset-bottom)); left: 10px; right: 10px; border-radius: var(--r-md); border: 1px solid var(--glass-border); }
 }
 
 @media (min-width: 1100px) {

@@ -541,7 +541,7 @@ async function reports({ view, arg }) {
   const r = await api.get(`/admin/reports${toQuery({ from: p.get('from'), to: p.get('to') })}`);
   const maxRev = Math.max(1, ...r.revenue.map((m) => m.gross - m.refunded));
   view.innerHTML = `<div>${head('Reports', `Performance from ${formatDate(r.from)} to ${formatDate(r.to)}.`)}
-    <form class="toolbar" id="report-range"><label class="small muted" for="r-from">From</label><input class="input" type="date" id="r-from" name="from" value="${esc(r.from)}"><label class="small muted" for="r-to">To</label><input class="input" type="date" id="r-to" name="to" value="${esc(r.to)}"><button class="btn btn--sm" type="submit">Update</button></form>
+    <form class="toolbar" id="report-range"><label class="small muted report-label" for="r-from">From</label><input class="input" type="date" id="r-from" name="from" aria-label="From date" value="${esc(r.from)}"><label class="small muted report-label" for="r-to">To</label><input class="input" type="date" id="r-to" name="to" aria-label="To date" value="${esc(r.to)}"><button class="btn btn--sm" type="submit">Update</button></form>
     <div class="stat-grid">
       ${statCard('Net revenue', money(r.totals.gross - r.totals.refunded), 'card', `${money(r.totals.gross)} gross, ${money(r.totals.refunded)} refunded`)}
       ${statCard('Bookings', r.totals.bookings, 'calendar', 'By check-in date')}

@@ -254,7 +254,7 @@ body.has-bottom-nav { padding-bottom: 88px; }
   color: var(--soft-white); border-radius: 50%;
   transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
 }
-.calendar__day:hover:not([disabled]) { background: var(--glass-hover); }
+.calendar__day:hover:not([disabled]):not(.is-start):not(.is-end) { background: var(--glass-hover); }
 .calendar__day[disabled] { color: var(--grey-dim); cursor: not-allowed; }
 .calendar__day.is-unavailable { color: #55555c; text-decoration: line-through; text-decoration-color: rgba(255, 255, 255, 0.25); }
 .calendar__day.is-today::after { content: ""; position: absolute; bottom: 6px; width: 4px; height: 4px; border-radius: 50%; background: var(--grey); }
@@ -462,3 +462,6 @@ body.has-bottom-nav { padding-bottom: 88px; }
 .faq summary .icon { transition: transform var(--dur-2) var(--ease); }
 .faq details[open] summary .icon { transform: rotate(45deg); }
 .faq details p { color: var(--grey); padding-bottom: var(--space-5); animation: fade-up var(--dur-3) var(--ease-out); }
+
+/* A check-out day may also be someone else's booked night (back-to-back stays): keep it styled as selected. */
+.calendar__day.is-start, .calendar__day.is-end, .calendar__day.is-end[disabled], .calendar__day.is-start[disabled] { background: var(--white); color: var(--black); text-decoration: none; font-weight: 600; }

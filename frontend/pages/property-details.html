@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Property — Aurelia Residence</title>
-  <meta name="description" content="Property details, photos, amenities, pricing and availability.">
+  <title>Residence — Aurelia Residence</title>
+  <meta name="description" content="Residence details, photos, amenities, rates and availability.">
   <meta name="theme-color" content="#050505">
   <meta property="og:site_name" content="Aurelia Residence">
-  <meta property="og:title" content="Property — Aurelia Residence">
-  <meta property="og:description" content="Property details, photos, amenities, pricing and availability.">
+  <meta property="og:title" content="Residence — Aurelia Residence">
+  <meta property="og:description" content="Residence details, photos, amenities, rates and availability.">
   <link rel="icon" href="/assets/icons/favicon.svg" type="image/svg+xml">
   <link rel="preload" href="/assets/fonts/bodoni-moda.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/assets/fonts/manrope.woff2" as="font" type="font/woff2" crossorigin>
@@ -20,16 +20,13 @@
   <link rel="stylesheet" href="/css/pages.css">
   <link rel="stylesheet" href="/css/responsive.css">
 </head>
-<body>
+<body class="page-details">
   <a class="skip-link" href="#main">Skip to content</a>
   <header data-site-header></header>
   <main id="main">
-    <div class="container" id="details-root">
-      <div class="details-head">
-        <div class="skeleton" style="height:16px;width:220px"></div>
-        <div class="skeleton" style="height:64px;width:min(560px,90%)"></div>
-      </div>
-      <div class="gallery"><div class="skeleton" style="aspect-ratio:16/7"></div></div>
+    <div id="details-root">
+      <div class="pd-hero"><div class="skeleton" style="position:absolute;inset:0;border-radius:0"></div></div>
+      <div class="pd-stats-wrap"><div class="pd-stats"><div class="skeleton" style="height:40px;grid-column:1/-1"></div></div></div>
     </div>
   </main>
   <div class="lightbox" id="lightbox" hidden role="dialog" aria-modal="true" aria-label="Photo gallery">
@@ -40,10 +37,6 @@
       <button class="btn btn--ghost btn--icon lightbox__next" type="button" data-lb-next aria-label="Next photo"><svg class="icon " aria-hidden="true"><use href="/assets/icons/sprite.svg#chevron-right"></use></svg></button>
     </div>
     <div class="lightbox__thumbs" id="lightbox-thumbs"></div>
-  </div>
-  <div class="mobile-book-bar" id="mobile-book-bar" aria-hidden="true">
-    <div><strong data-mobile-price></strong> <span class="muted small">/ night</span><small data-mobile-dates>Add dates for the total</small></div>
-    <button class="btn" type="button" data-mobile-reserve>Check availability</button>
   </div>
   <footer data-site-footer></footer>
   <script type="module" src="/js/property-details.js"></script>

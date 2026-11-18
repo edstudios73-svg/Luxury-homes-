@@ -131,10 +131,29 @@
 .rc-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.9rem; }
 .rc-actions .btn { min-height: 38px; font-size: 0.8125rem; }
 
+/* Receipt extras: title block, price lines, stamp variants, note */
+.rc-head .muted2 { margin-top: 4px; }
+.rc-title { text-align: right; }
+.rc-title h2 { line-height: 1.1; }
+.rc-lines { display: grid; gap: 0.3rem; padding-top: 0.6rem; border-top: 1px solid #ececec; }
+.rc-lines div { display: flex; justify-content: space-between; gap: 1rem; color: #4a4a4a; }
+.rc-lines .rc-due { color: #111; font-weight: 700; }
+.rc-stamp { padding: 3px 8px; border-radius: 8px; font-weight: 800; letter-spacing: 0.12em; font-size: 0.625rem; text-transform: uppercase; transform: rotate(-6deg); border: 2px solid; white-space: nowrap; }
+.rc--paid .rc-stamp { color: #1f7a44; border-color: #1f7a44; }
+.rc--pending .rc-stamp { color: #a0660b; border-color: #c48a2c; background: #fff8ea; }
+.rc-note { font-size: 0.6875rem; color: #6b6b6b; line-height: 1.5; }
+.receipt-block { display: grid; gap: 0.7rem; }
+.receipt-block > header { display: flex; justify-content: space-between; align-items: end; gap: 1rem; }
+.receipt-block > header h2 { font-size: 1.2rem; }
+
+/* Printing: only the receipt, on white */
 @media print {
-  body.pay-page { background: #fff; }
-  .co-top, .ok-head, .rc-actions, .skip-link { display: none !important; }
-  .co { padding: 0; max-width: none; }
-  .rc { box-shadow: none; border: 1px solid #ddd; }
+  body.pay-page, body.printing-receipt { background: #fff !important; }
   body::before, body::after { display: none !important; }
+  .co-top, .ok-head, .rc-actions, .skip-link, .site-header { display: none !important; }
+  .co { padding: 0; max-width: none; }
+  body.printing-receipt * { visibility: hidden !important; }
+  body.printing-receipt .rc, body.printing-receipt .rc * { visibility: visible !important; }
+  body.printing-receipt .rc { position: absolute; left: 0; top: 0; width: 100%; }
+  .rc { box-shadow: none !important; border: 1px solid #ddd; }
 }

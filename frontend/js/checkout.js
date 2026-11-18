@@ -3,6 +3,7 @@
 // (open → submitted → paid) and shows a printable receipt once the payment is verified.
 import { ApiError, api } from './api.js';
 import { photoUrl, toast } from './components.js';
+import { printReceipt, receiptActions, receiptHtml } from './receipt.js';
 import { $, dateRangeLabel, esc, formatDateTime, icon, money, plural, safeUrl, withLoading } from './utils.js';
 
 const reference = decodeURIComponent(location.pathname.split('/').filter(Boolean)[1] || '');
@@ -195,23 +196,13 @@ function receipt(v) {
   const p = v.payment || {};
   const b = v.booking;
   return `<div class="ok-head"><div class="ok-ring">${icon('check')}</div><p class="eyebrow">Payment verified</p><h1>You're booked.</h1><p>A confirmation has been sent to your email.</p></div>
-  <article class="rc" aria-label="Receipt">
-    <div class="rc-head"><div><img src="/assets/brand/logo-dark-160.png" alt="${esc(v.business.name)}"><p class="muted2" style="margin-top:6px">${esc(v.business.name)} · Ghana${v.business.phone ? ` · ${esc(v.business.phone)}` : ''}</p></div>
-      <div style="text-align:right"><h2>Receipt</h2><p class="muted2">${esc(p.receipt_number || '')}</p></div></div>
-    <dl class="rc-kv">
-      <dt>Customer</dt><dd>${esc(b.guest_name)}</dd>
-      <dt>Property</dt><dd>${esc(v.property.name)} · ${esc(v.property.reference)}</dd>
-      <dt>Stay</dt><dd>${dateRangeLabel(b.check_in, b.check_out)} · ${plural(b.nights, 'night')}</dd>
-      <dt>Booking ref</dt><dd>${esc(b.reference)}</dd>
-      <dt>Transaction ref</dt><dd>${esc(p.transaction_id || '')}</dd>
-      <dt>Method</dt><dd>${p.provider === 'momo_manual' ? `${esc(netName(p.network))} · ${esc(p.sender || '')}` : 'Card'}</dd>
-      <dt>Date</dt><dd>${p.verified_at ? formatDateTime(p.verified_at) : ''}</dd>
-      <dt>Status</dt><dd>Paid in full</dd>
-      <dt>Outstanding</dt><dd>GHS 0.00</dd>
-    </dl>
-    <div class="rc-total"><div><p class="muted2">Amount paid</p><strong>${money(p.amount || v.amount, true)}</strong></div><span class="paid-stamp">PAID</span></div>
-  </article>
-  <div class="rc-actions"><button class="btn" type="button" id="print">${icon('download')} Download PDF</button><a class="btn btn--outline" href="/bookings">Manage booking</a></div>`;
+  ${receiptHtml({
+    status: 'paid', receiptNumber: p.receipt_number, bookingReference: b.reference, issuedAt: b.created_at, guestName: b.guest_name,
+    guests: b.guests, property: v.property, checkIn: b.check_in, checkOut: b.check_out, nights: b.nights, total: p.amount || v.amount,
+    paid: p.amount || v.amount, breakdown: b.price_breakdown,
+    payment: { network: p.network, sender: p.sender, transactionId: p.transaction_id, verifiedAt: p.verified_at, provider: p.provider },
+  })}
+  ${receiptActions('<a class="btn btn--outline" href="/bookings">Manage booking</a>')}`;
 }
 
 function closed(v) {
@@ -227,7 +218,7 @@ function render() {
   if (v.status === 'paid') {
     document.querySelector('.co').classList.add('co--single');
     root.innerHTML = receipt(v);
-    $('#print').addEventListener('click', () => window.print());
+    root.querySelector('[data-print-receipt]').addEventListener('click', printReceipt);
     return;
   }
   const panel = v.status === 'open' ? payPanel(v) : v.status === 'submitted' ? waitPanel(v) : closed(v);

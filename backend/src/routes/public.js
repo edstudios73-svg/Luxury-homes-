@@ -45,7 +45,7 @@ publicRoutes.get('/properties', async (ctx) => {
 
 publicRoutes.get('/properties/featured', async (ctx) => {
   ctx.cache = CACHE_SHORT;
-  const rows = await all(`SELECT p.*, c.cover_url, c.cover_alt FROM ${CARD_FROM} WHERE p.status = 'published' ORDER BY p.pinned DESC, p.featured DESC, p.created_at DESC LIMIT 6`);
+  const rows = await all(`SELECT p.*, c.cover_url, c.cover_alt FROM ${CARD_FROM} WHERE p.status = 'published' ORDER BY (p.pin_order IS NULL), p.pin_order, p.featured DESC, p.created_at DESC LIMIT 6`);
   return Promise.all(rows.map(toCard));
 });
 

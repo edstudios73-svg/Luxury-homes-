@@ -112,9 +112,9 @@ export async function sessionView(reference) {
     expires_at: s.status === 'submitted' ? b.hold_expires_at : s.expires_at,
     booking: {
       reference: b.reference, status: b.status, check_in: b.check_in, check_out: b.check_out, nights: b.nights,
-      guests: b.guests, guest_name: b.guest_name,
+      guests: b.guests, guest_name: b.guest_name, created_at: b.created_at, price_breakdown: JSON.parse(b.price_breakdown),
     },
-    property: { name: p.name, slug: p.slug, area: p.area, city: p.city, reference: `AUR-${String(p.id).padStart(3, '0')}`, cover_url: p.cover_url },
+    property: { id: p.id, name: p.name, slug: p.slug, area: p.area, city: p.city, reference: `AUR-${String(p.id).padStart(3, '0')}`, cover_url: p.cover_url },
     business: { name: settings.company_name || 'Aurelia Residence', phone: settings.contact_phone || '', email: settings.contact_email || '' },
     methods: {
       momo: wallet ? { payee_name: wallet.name, payee_number: wallet.number, payee_network: wallet.network || '' } : null,

@@ -24,10 +24,10 @@ let counter = 0;
 export async function createProperty(overrides = {}) {
   counter++;
   const { lastInsertRowid } = await run(
-    `INSERT INTO properties (slug, name, category, city, area, bedrooms, bathrooms, max_guests, nightly_rate, weekly_rate, monthly_rate, status, description)
-     VALUES (:slug, :name, 'luxury_apartment', 'Accra', 'Test Area', 2, 2, 4, :nightly, :weekly, :monthly, 'published', 'A test property used by the automated test suite only.')
+    `INSERT INTO properties (slug, name, category, city, area, bedrooms, bathrooms, max_guests, nightly_rate, weekly_rate, monthly_rate, status, description, allow_overlapping)
+     VALUES (:slug, :name, 'luxury_apartment', 'Accra', 'Test Area', 2, 2, 4, :nightly, :weekly, :monthly, 'published', 'A test property used by the automated test suite only.', :overlap)
      RETURNING id`,
-    { slug: `test-${counter}`, name: `Test ${counter}`, nightly: 100_000, weekly: null, monthly: null, ...overrides },
+    { slug: `test-${counter}`, name: `Test ${counter}`, nightly: 100_000, weekly: null, monthly: null, overlap: false, ...overrides },
   );
   return await one('SELECT * FROM properties WHERE id = :id', { id: lastInsertRowid });
 }

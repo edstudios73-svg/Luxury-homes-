@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { all, createProperty, createUser, guestInput, isoDays, one, run } from './helpers.js';
-import { cancelBooking, cancellationPreview, confirmBooking, createReservation, expireUnpaidHolds } from '../src/services/bookings.js';
+import { cancelBooking, cancellationPreview, confirmBooking, createReservation, expireUnpaidHolds, quoteStay } from '../src/services/bookings.js';
 import { HttpError } from '../src/lib/http.js';
 
 test('creates a pending reservation with a reference and payment hold', async () => {
@@ -110,7 +110,7 @@ test('simultaneous reservations for the same dates: exactly one succeeds', async
   assert.ok(results.filter((r) => r.status === 'rejected').every((r) => r.reason.status === 409));
 });
 
-test('the exclusion constraint rejects overlapping confirmed stays even without the trigger', async () => {
+test('exclusive residences: confirmed stays can never overlap, even when inserted directly', async () => {
   const p = await createProperty();
   const u = await createUser();
   const insert = (ref, ci, co) => run(
@@ -118,11 +118,22 @@ test('the exclusion constraint rejects overlapping confirmed stays even without 
      VALUES (:ref, :u, :p, :ci, :co, 1, 1, 'x', 'x@example.com', '1', 'confirmed', 1, 1, '{}', now())`,
     { ref, u: u.id, p: p.id, ci, co },
   );
-  await run('ALTER TABLE bookings DISABLE TRIGGER bookings_prevent_overlap');
-  try {
-    await insert('LH-EXCL-0001', isoDays(90), isoDays(92));
-    await assert.rejects(() => insert('LH-EXCL-0002', isoDays(91), isoDays(93)), (err) => err.code === '23P01');
-  } finally {
-    await run('ALTER TABLE bookings ENABLE TRIGGER bookings_prevent_overlap');
-  }
+  await insert('AR-EXCL-0001', isoDays(90), isoDays(92));
+  await assert.rejects(() => insert('AR-EXCL-0002', isoDays(91), isoDays(93)), (err) => /BOOKING_CONFLICT/.test(err.message));
+});
+
+test('shared residences: several guests can book and confirm the same dates', async () => {
+  const p = await createProperty({ overlap: true });
+  const a = await createReservation(null, p, guestInput(p, isoDays(40), isoDays(43), { guest_email: 'one@example.com' }));
+  const b = await createReservation(null, p, guestInput(p, isoDays(41), isoDays(44), { guest_email: 'two@example.com' }));
+  const c = await createReservation(null, p, guestInput(p, isoDays(40), isoDays(43), { guest_email: 'three@example.com' }));
+  assert.ok(a.id && b.id && c.id);
+  for (const x of [a, b, c]) assert.equal(await confirmBooking(x.id), true);
+  const confirmed = await all("SELECT id FROM bookings WHERE property_id = :id AND status = 'confirmed'", { id: p.id });
+  assert.equal(confirmed.length, 3);
+  // Availability still shows those nights as open, but owner blocks are always respected.
+  const quote = await quoteStay(p, { checkIn: isoDays(40), checkOut: isoDays(43), guests: 2 });
+  assert.equal(quote.nights, 3);
+  await run('INSERT INTO availability_blocks (property_id, start_date, end_date, reason) VALUES (:p, :s, :e, :r)', { p: p.id, s: isoDays(50), e: isoDays(52), r: 'Owner use' });
+  await assert.rejects(() => createReservation(null, p, guestInput(p, isoDays(50), isoDays(51), { guest_email: 'four@example.com' })), (err) => err.status === 409);
 });

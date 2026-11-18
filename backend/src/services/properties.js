@@ -96,7 +96,7 @@ export async function findPublishedBySlug(slug) {
 export async function propertyPayload(p) {
   const related = await all(
     `SELECT p.*, c.cover_url, c.cover_alt FROM ${CARD_FROM} WHERE p.status = 'published' AND p.id <> :id AND (p.category = :c OR p.city = :city)
-     ORDER BY p.pinned DESC, p.featured DESC LIMIT 3`,
+     ORDER BY (p.pin_order IS NULL), p.pin_order, p.featured DESC LIMIT 3`,
     { id: p.id, c: p.category, city: p.city },
   );
   return { property: await toDetail(p), related: await Promise.all(related.map(toCard)) };
@@ -111,7 +111,7 @@ export async function defaultCatalogue() {
 }
 
 const SORTS = {
-  recommended: 'p.pinned DESC, p.featured DESC, p.created_at DESC, p.id',
+  recommended: '(p.pin_order IS NULL), p.pin_order, p.pinned DESC, p.featured DESC, p.created_at DESC, p.id',
   price_asc: 'p.nightly_rate ASC',
   price_desc: 'p.nightly_rate DESC',
   newest: 'p.created_at DESC',
@@ -144,7 +144,8 @@ export async function searchProperties(filters, { offset = 0, size = 12 } = {}) 
     });
   }
   if (filters.checkIn && filters.checkOut) {
-    where.push(`NOT EXISTS (SELECT 1 FROM bookings b WHERE b.property_id = p.id AND b.check_in < :checkOut AND b.check_out > :checkIn AND ${ACTIVE_BOOKING_SQL})`);
+    // Residences that accept overlapping bookings stay available whatever else is booked.
+    where.push(`(p.allow_overlapping OR NOT EXISTS (SELECT 1 FROM bookings b WHERE b.property_id = p.id AND b.check_in < :checkOut AND b.check_out > :checkIn AND ${ACTIVE_BOOKING_SQL}))`);
     where.push('NOT EXISTS (SELECT 1 FROM availability_blocks a WHERE a.property_id = p.id AND a.start_date < :checkOut AND a.end_date > :checkIn)');
     params.checkIn = filters.checkIn;
     params.checkOut = filters.checkOut;
@@ -163,9 +164,11 @@ export async function searchProperties(filters, { offset = 0, size = 12 } = {}) 
 /** Nights (ISO dates) that cannot be booked between from and to. */
 export async function unavailableNights(propertyId, from, to, { excludeBookingId = null } = {}) {
   const set = new Set();
+  // Other guests' bookings only occupy nights on residences that do not accept overlapping bookings.
   const bookings = await all(
-    `SELECT check_in, check_out FROM bookings b
-     WHERE b.property_id = :propertyId AND b.check_in < :to AND b.check_out > :from AND b.id IS DISTINCT FROM :exclude AND ${ACTIVE_BOOKING_SQL}`,
+    `SELECT b.check_in, b.check_out FROM bookings b JOIN properties pr ON pr.id = b.property_id
+     WHERE b.property_id = :propertyId AND NOT pr.allow_overlapping AND b.check_in < :to AND b.check_out > :from
+       AND b.id IS DISTINCT FROM :exclude AND ${ACTIVE_BOOKING_SQL}`,
     { propertyId, from, to, exclude: excludeBookingId },
   );
   const blocks = await all(

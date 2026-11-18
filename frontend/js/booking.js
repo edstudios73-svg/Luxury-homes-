@@ -5,6 +5,7 @@ import { api } from './api.js';
 import { initPage } from './app.js';
 import { emptyState, photoUrl } from './components.js';
 import { captureBookingLink, guestDetails, keyFor, rememberGuest, saveBooking } from './guest-bookings.js';
+import { printReceipt, receiptActions, receiptHtml } from './receipt.js';
 import { $, clearFieldErrors, dateRangeLabel, esc, formData, icon, isIsoDate, money, plural, safeUrl, showFieldErrors, withLoading } from './utils.js';
 
 initPage();
@@ -180,6 +181,17 @@ function renderReserved(booking, key) {
       <p class="small muted">Pay by Mobile Money on our secure checkout. Your booking is confirmed once the payment is verified.</p>
       <p class="small muted">This booking is saved on this device under <a class="link" href="/bookings">Bookings</a>. Keep your reference: with your email it opens the booking on any device.</p>
     </div>`;
+  // The guest gets a receipt straight away, marked "Pending payment" until the payment is verified.
+  main.insertAdjacentHTML('beforeend', `<section class="receipt-block" aria-labelledby="rc-title">
+    <header><div><p class="eyebrow">Your receipt</p><h2 id="rc-title">Saved for your records</h2></div></header>
+    ${receiptHtml({
+      status: 'pending', bookingReference: booking.reference, issuedAt: booking.created_at, guestName: booking.guest_name,
+      guests: booking.guests, property: p, checkIn: booking.check_in, checkOut: booking.check_out, nights: booking.nights,
+      total: booking.total_amount, paid: booking.amount_paid, breakdown: booking.price_breakdown,
+    })}
+    ${receiptActions()}
+  </section>`);
+  main.querySelector('[data-print-receipt]').addEventListener('click', printReceipt);
   startCountdown(new Date(booking.payment_deadline), new Date(booking.created_at));
   $('#pay-btn').addEventListener('click', (e) => withLoading(e.currentTarget, async () => {
     $('#pay-message').innerHTML = '';

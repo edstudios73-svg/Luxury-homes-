@@ -1,6 +1,6 @@
 // Payment return page (gateway callback) and the development sandbox checkout.
 import { api } from './api.js';
-import { initPage, requireLogin } from './app.js';
+import { initPage } from './app.js';
 import { $, esc, icon, money, withLoading } from './utils.js';
 
 initPage();
@@ -11,10 +11,9 @@ const reference = q.get('reference') || q.get('tx_ref') || q.get('trxref');
 async function callback() {
   const card = $('#status-card');
   if (!reference) {
-    card.innerHTML = `<h1>No payment to confirm</h1><p class="muted">Open your bookings to see the status of your reservations.</p><div class="button-row"><a class="btn" href="/bookings">My bookings</a></div>`;
+    card.innerHTML = `<h1>No payment to confirm</h1><p class="muted">Open your bookings to see the status of your reservations.</p><div class="button-row"><a class="btn" href="/bookings">Bookings</a></div>`;
     return;
   }
-  await requireLogin();
   // The gateway may still be processing (e.g. Mobile Money approval), so poll the server for a short while.
   for (let attempt = 0; attempt < 12; attempt++) {
     let result;
@@ -38,7 +37,7 @@ async function callback() {
     }
     await wait(3000);
   }
-  showError('Your payment is still being processed by the provider. We will confirm your booking automatically once it is verified, and you will see the update in your dashboard.', null);
+  showError('Your payment is still being processed by the provider. We will confirm your booking automatically once it is verified, and you will see the update under Bookings.', null);
 }
 
 function showError(message, bookingRef, canRetry = false) {
@@ -48,14 +47,13 @@ function showError(message, bookingRef, canRetry = false) {
     <p class="muted">${esc(message)}</p>
     <div class="button-row">
       ${canRetry && bookingRef ? `<a class="btn" href="/booking?ref=${encodeURIComponent(bookingRef)}">Try payment again</a>` : ''}
-      <a class="btn btn--outline" href="/bookings${bookingRef ? `?booking=${encodeURIComponent(bookingRef)}` : ''}">My bookings</a>
+      <a class="btn btn--outline" href="/bookings${bookingRef ? `?ref=${encodeURIComponent(bookingRef)}` : ''}">Bookings</a>
     </div>`;
 }
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function sandbox() {
-  await requireLogin();
   const body = $('#sandbox-body');
   try {
     const tx = await api.get(`/payments/sandbox/${encodeURIComponent(reference)}`);

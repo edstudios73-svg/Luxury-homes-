@@ -1,8 +1,10 @@
-// Checkout: guest details → reservation (temporary hold + reference) → payment via the server.
+// Checkout (no account needed): guest details → reservation (temporary hold + reference + private
+// access key, saved on this device) → payment via the server.
 // The browser never marks anything as paid; it only starts payment and later asks the server to verify.
 import { api } from './api.js';
-import { initPage, requireLogin } from './app.js';
-import { emptyState, toast } from './components.js';
+import { initPage } from './app.js';
+import { emptyState } from './components.js';
+import { captureBookingLink, guestDetails, keyFor, rememberGuest, saveBooking } from './guest-bookings.js';
 import { $, clearFieldErrors, dateRangeLabel, esc, formatWeekday, formData, icon, isIsoDate, money, plural, safeUrl, showFieldErrors, withLoading } from './utils.js';
 
 initPage();
@@ -44,11 +46,12 @@ function renderSummary(property, stay, quote) {
 }
 
 // ------------------------------------------------------------- New reservation
-async function startNew(user) {
+async function startNew() {
+  const guest = guestDetails();
   const slug = q.get('property');
   const stay = { check_in: q.get('check_in'), check_out: q.get('check_out'), guests: Number(q.get('guests')) || 1 };
   if (!slug || !isIsoDate(stay.check_in) || !isIsoDate(stay.check_out)) {
-    main.innerHTML = emptyState({ title: 'Choose a property and dates first', text: 'Start from a property page to select your dates and guests.', action: '<a class="btn" href="/properties">Explore properties</a>' });
+    main.innerHTML = emptyState({ title: 'Choose a residence and dates first', text: 'Open any residence, pick your dates and guests, then tap Reserve.', action: '<a class="btn" href="/">Browse residences</a>' });
     summary.hidden = true;
     return;
   }
@@ -64,35 +67,23 @@ async function startNew(user) {
   }
   renderSummary(property, stay, quote);
 
-  const verifyNotice = user.email_verified ? '' : `
-    <div class="form-message form-message--info" id="verify-notice">
-      <p><strong>Verify your email to reserve.</strong> We sent a link to ${esc(user.email)}. Open it, then return to this page.</p>
-      <p style="margin-top:var(--space-3)" class="button-row"><button class="btn btn--outline btn--sm" type="button" id="resend-verify">Resend email</button><button class="btn btn--sm" type="button" id="recheck-verify">I've verified</button></p>
-    </div>`;
-
   main.innerHTML = `
     <h1 style="font-size:var(--step-4);margin-bottom:var(--space-3)">Your details</h1>
-    <p class="muted" style="margin-bottom:var(--space-6)">We use these details for your booking confirmation and check-in.</p>
-    ${verifyNotice}
+    <p class="muted" style="margin-bottom:var(--space-6)">No account needed. We use these details for your confirmation and check-in.</p>
     <form class="form-grid" id="guest-form" novalidate style="margin-top:var(--space-5)">
-      <div class="field"><label for="guest_name">Full name</label><input class="input" id="guest_name" name="guest_name" autocomplete="name" required maxlength="120" value="${esc(user.full_name)}"></div>
+      <div class="field"><label for="guest_name">Full name</label><input class="input" id="guest_name" name="guest_name" autocomplete="name" required maxlength="120" value="${esc(guest.guest_name || '')}"></div>
       <div class="form-row form-row--2">
-        <div class="field"><label for="guest_email">Email</label><input class="input" id="guest_email" name="guest_email" type="email" autocomplete="email" required value="${esc(user.email)}"></div>
-        <div class="field"><label for="guest_phone">Phone number</label><input class="input" id="guest_phone" name="guest_phone" type="tel" autocomplete="tel" required placeholder="+233 20 000 0000" value="${esc(user.phone || '')}"></div>
+        <div class="field"><label for="guest_email">Email</label><input class="input" id="guest_email" name="guest_email" type="email" autocomplete="email" required value="${esc(guest.guest_email || '')}"></div>
+        <div class="field"><label for="guest_phone">Phone number</label><input class="input" id="guest_phone" name="guest_phone" type="tel" autocomplete="tel" required placeholder="+233 20 000 0000" value="${esc(guest.guest_phone || '')}"></div>
       </div>
       <div class="field"><label for="special_requests">Special requests <span class="muted">(optional)</span></label><textarea class="textarea" id="special_requests" name="special_requests" maxlength="1000" placeholder="Arrival time, accessibility needs, anything we should know"></textarea></div>
       <div class="field">
         <label class="check"><input type="checkbox" name="accept_policies" required> <span>I agree to the <a class="link" href="/terms" target="_blank">terms and conditions</a>, the house rules and the <a class="link" href="/cancellation-policy" target="_blank">cancellation policy</a>.</span></label>
       </div>
       <div id="form-message" aria-live="assertive"></div>
-      <button class="btn btn--lg btn--block" type="submit" id="reserve-submit" ${user.email_verified ? '' : 'disabled'}>Reserve now and continue to payment</button>
+      <button class="btn btn--lg btn--block" type="submit" id="reserve-submit">Reserve now and continue to payment</button>
       <p class="small muted">Your dates are held for a limited time after you reserve. Unpaid reservations are released automatically.</p>
     </form>`;
-
-  $('#resend-verify')?.addEventListener('click', (e) => withLoading(e.currentTarget, async () => {
-    try { await api.post('/auth/resend-verification'); toast('Verification email sent', 'success'); } catch (err) { toast(err.message, 'error'); }
-  }));
-  $('#recheck-verify')?.addEventListener('click', () => location.reload());
 
   const form = $('#guest-form');
   form.addEventListener('submit', (e) => {
@@ -106,13 +97,15 @@ async function startNew(user) {
     }
     withLoading($('#reserve-submit'), async () => {
       try {
-        const { booking } = await api.post('/bookings', {
+        const { booking, key } = await api.post('/bookings', {
           property: slug, check_in: stay.check_in, check_out: stay.check_out, guests: stay.guests,
           guest_name: data.guest_name, guest_email: data.guest_email, guest_phone: data.guest_phone,
           special_requests: data.special_requests, accept_policies: true,
         });
+        saveBooking(booking.reference, key);
+        rememberGuest(data);
         history.replaceState(null, '', `/booking?ref=${encodeURIComponent(booking.reference)}`);
-        renderReserved(booking);
+        renderReserved(booking, key);
       } catch (err) {
         if (err.details) showFieldErrors(form, err.details);
         $('#form-message').innerHTML = `<p class="form-message form-message--error">${esc(err.message)}</p>`;
@@ -122,7 +115,7 @@ async function startNew(user) {
 }
 
 // ------------------------------------------------------------- Reservation acknowledgement + payment
-function renderReserved(booking) {
+function renderReserved(booking, key) {
   setStep(booking.status === 'confirmed' ? 'confirmed' : 'reserved');
   const p = booking.property;
   renderSummary(p, booking, booking.price_breakdown);
@@ -155,14 +148,14 @@ function renderReserved(booking) {
       <div id="pay-message" aria-live="assertive"></div>
       <button class="btn btn--lg btn--block" type="button" id="pay-btn">${icon('card')} Pay ${money(booking.total_amount)} securely</button>
       <p class="small muted">You will be redirected to our payment provider to pay with Mobile Money or card. We confirm your booking only after the provider verifies the payment.</p>
-      <p class="small"><a class="link" href="/bookings?booking=${encodeURIComponent(booking.reference)}">View in my bookings</a></p>
+      <p class="small muted">This booking is saved on this device under <a class="link" href="/bookings">Bookings</a>. Keep your reference: with your email it opens the booking on any device.</p>
     </div>`;
   startCountdown(new Date(booking.payment_deadline));
   $('#pay-btn').addEventListener('click', (e) => withLoading(e.currentTarget, async () => {
     $('#pay-message').innerHTML = '';
     try {
       setStep('payment');
-      const res = await api.post('/payments/initialize', { booking_reference: booking.reference });
+      const res = await api.post('/payments/initialize', { booking_reference: booking.reference, key });
       const target = safeUrl(res.authorization_url);
       if (!target) throw new Error('The payment provider returned an invalid address.');
       location.href = target;
@@ -195,15 +188,17 @@ function startCountdown(deadline) {
 }
 
 async function resume(ref) {
+  const key = keyFor(ref);
   try {
-    const { booking } = await api.get(`/bookings/${encodeURIComponent(ref)}`);
-    renderReserved(booking);
+    if (!key) throw new Error('This booking is not saved on this device. Open it from Bookings with your reference and email.');
+    const { booking } = await api.get(`/bookings/${encodeURIComponent(ref)}?key=${encodeURIComponent(key)}`);
+    renderReserved(booking, key);
   } catch (err) {
-    main.innerHTML = emptyState({ title: 'Booking not found', text: err.message, action: '<a class="btn" href="/bookings">Go to my bookings</a>' });
+    main.innerHTML = emptyState({ title: 'Booking not found', text: err.message, action: '<a class="btn" href="/bookings">Go to Bookings</a>' });
     summary.hidden = true;
   }
 }
 
-const user = await requireLogin();
-if (q.get('ref')) resume(q.get('ref'));
-else startNew(user);
+const ref = captureBookingLink() || q.get('ref');
+if (ref) resume(ref);
+else startNew();

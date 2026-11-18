@@ -1,0 +1,165 @@
+/* =====================================================================
+   Deep glass — the heavier frosted layer over the base design system.
+   Monochrome only: light comes from soft white "studio lamps" behind the
+   content, panes are frosted with strong blur + saturation, and every
+   pane gets a crisp lit edge (bright top-left, fading toward the bottom).
+   ===================================================================== */
+:root {
+  --glass: rgba(255, 255, 255, 0.075);
+  --glass-hover: rgba(255, 255, 255, 0.12);
+  --glass-border: rgba(255, 255, 255, 0.16);
+  --glass-border-strong: rgba(255, 255, 255, 0.32);
+  --blur: blur(26px) saturate(185%);
+  --blur-strong: blur(44px) saturate(210%);
+  --highlight: linear-gradient(165deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.03) 34%, rgba(255, 255, 255, 0) 60%);
+  --edge: linear-gradient(150deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.12) 28%, rgba(255, 255, 255, 0.04) 55%, rgba(255, 255, 255, 0.2));
+  --shadow-soft: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 -1px 0 rgba(255, 255, 255, 0.03), 0 24px 60px -28px rgba(0, 0, 0, 0.95);
+  --shadow-float: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 40px 90px -30px rgba(0, 0, 0, 0.95), 0 0 0 1px rgba(0, 0, 0, 0.4);
+  --pane: linear-gradient(160deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.035) 45%, rgba(255, 255, 255, 0.055));
+}
+
+/* ---------------------------------------------------------- Ambient light
+   Two soft lamps that drift slowly, giving the glass something to frost. */
+body::before, body::after {
+  content: ""; position: fixed; z-index: -1; pointer-events: none; border-radius: 50%;
+  filter: blur(10px); will-change: transform;
+}
+body::before {
+  inset: auto; top: -18vh; right: -14vw; width: min(78vw, 900px); height: min(78vw, 900px);
+  background: radial-gradient(closest-side, rgba(255, 255, 255, 0.15), rgba(255, 255, 255, 0.045) 55%, transparent);
+  animation: lamp-a 26s var(--ease) infinite alternate;
+}
+body::after {
+  bottom: -26vh; left: -18vw; width: min(70vw, 760px); height: min(70vw, 760px);
+  background: radial-gradient(closest-side, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.03) 60%, transparent);
+  animation: lamp-b 32s var(--ease) infinite alternate;
+}
+@keyframes lamp-a { to { transform: translate(-8vw, 10vh) scale(1.08); } }
+@keyframes lamp-b { to { transform: translate(10vw, -8vh) scale(1.12); } }
+
+/* ------------------------------------------------------------- Lit edge */
+.glass, .property-card, .ticket, .searchbar, .segnav, .pd-actionbar, .pd-stats, .popover, .modal__panel, .toast, .bk-find, .bk-steps {
+  --edge-r: inherit;
+}
+.glass::after, .property-card::before, .ticket::before, .searchbar::before, .segnav::before, .pd-actionbar::before, .popover::before, .modal__panel::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none; z-index: 5;
+  background: var(--edge);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor; mask-composite: exclude;
+}
+/* Interactive panes keep their pointer sheen: layer it over the edge */
+.glass--interactive::after {
+  background: radial-gradient(420px circle at var(--mx, 50%) var(--my, -40%), rgba(255, 255, 255, 0.1), transparent 45%), var(--edge);
+  opacity: 1;
+}
+
+/* --------------------------------------------------------------- Panes */
+.glass {
+  background: var(--pane);
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: var(--shadow-soft);
+}
+.glass--strong, .glass--dark {
+  background: linear-gradient(160deg, rgba(30, 30, 30, 0.72), rgba(12, 12, 12, 0.62));
+  backdrop-filter: var(--blur-strong); -webkit-backdrop-filter: var(--blur-strong);
+}
+
+.site-header {
+  background: linear-gradient(180deg, rgba(10, 10, 10, 0.62), rgba(10, 10, 10, 0.42));
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.04);
+}
+.site-header.is-scrolled { background: linear-gradient(180deg, rgba(10, 10, 10, 0.78), rgba(10, 10, 10, 0.6)); box-shadow: 0 20px 50px -30px rgba(0, 0, 0, 0.9); }
+
+.segnav {
+  position: relative;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.03));
+  border-color: transparent;
+  backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 10px 30px -18px rgba(0, 0, 0, 0.9);
+}
+
+.searchbar {
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.035));
+  border-color: transparent;
+  backdrop-filter: var(--blur-strong); -webkit-backdrop-filter: var(--blur-strong);
+  box-shadow: var(--shadow-soft);
+}
+.searchbar:focus-within { background: linear-gradient(160deg, rgba(255, 255, 255, 0.15), rgba(255, 255, 255, 0.05)); border-color: transparent; }
+
+.cat-pill, .when-pill > button, .icon-btn, .chip span {
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.085), rgba(255, 255, 255, 0.025));
+  backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+.popover {
+  background: linear-gradient(160deg, rgba(34, 34, 34, 0.82), rgba(14, 14, 14, 0.9));
+  border-color: transparent;
+}
+.modal__panel { background: linear-gradient(160deg, rgba(34, 34, 34, 0.8), rgba(12, 12, 12, 0.9)); backdrop-filter: var(--blur-strong); -webkit-backdrop-filter: var(--blur-strong); }
+.modal__backdrop { background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(14px) saturate(140%); -webkit-backdrop-filter: blur(14px) saturate(140%); }
+.toast { background: linear-gradient(160deg, rgba(40, 40, 40, 0.8), rgba(16, 16, 16, 0.88)); backdrop-filter: var(--blur-strong); -webkit-backdrop-filter: var(--blur-strong); }
+.pd-actionbar, .pd-stats { background: linear-gradient(160deg, rgba(36, 36, 36, 0.7), rgba(12, 12, 12, 0.78)); border-color: transparent; }
+
+.input, .select, .textarea {
+  background: rgba(255, 255, 255, 0.045);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+.input:focus, .select:focus, .textarea:focus { background: rgba(255, 255, 255, 0.07); }
+
+/* ------------------------------------------------- Property + booking cards */
+.property-card, .ticket {
+  background: var(--pane);
+  border-color: transparent;
+  backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
+  box-shadow: var(--shadow-soft);
+}
+.property-card:hover { border-color: transparent; box-shadow: var(--shadow-float); }
+.property-card:hover::before { background: linear-gradient(150deg, rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0.18) 30%, rgba(255, 255, 255, 0.06) 55%, rgba(255, 255, 255, 0.35)); }
+.ticket { position: relative; }
+
+.btn:not(.btn--outline):not(.btn--ghost):not(.btn--danger) {
+  background: linear-gradient(180deg, #ffffff, #e9e9e9);
+  box-shadow: inset 0 1px 0 #fff, inset 0 -1px 0 rgba(0, 0, 0, 0.12), 0 10px 26px -12px rgba(255, 255, 255, 0.35);
+}
+.btn--outline {
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.015));
+  backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
+}
+
+.skeleton { background: linear-gradient(160deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.03)); }
+
+/* --------------------------------------------------------------- Bookings */
+.eyebrow { font-size: 0.75rem; letter-spacing: 0.18em; text-transform: uppercase; color: var(--grey); font-weight: 600; }
+.bk-layout { display: grid; gap: var(--space-6); align-items: start; }
+.bk-main { display: grid; gap: var(--space-4); min-width: 0; }
+.bk-side { display: grid; gap: var(--space-4); }
+.bk-find { display: grid; gap: var(--space-4); padding: var(--space-5); border-radius: var(--r-lg); }
+.bk-find h2 { font-size: clamp(1.6rem, 1.3rem + 1vw, 2rem); }
+.bk-steps.glass { padding: var(--space-5); }
+.ticket__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.ticket__actions .btn { flex: 1 1 auto; }
+.ticket__forget { font-size: 0.8125rem; color: var(--grey); border-bottom-color: transparent; margin-left: auto; }
+.ticket__forget:hover { color: var(--white); }
+@media (min-width: 1000px) {
+  .bk-layout { grid-template-columns: minmax(0, 1fr) 360px; gap: var(--space-7); }
+  .bk-side { position: sticky; top: calc(var(--header-h) + var(--space-5)); }
+  .bk-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* Private booking link on the confirmation page */
+.private-link { display: grid; gap: var(--space-2); padding: var(--space-4); border-radius: var(--r-md); background: rgba(255, 255, 255, 0.04); border: 1px dashed var(--glass-border-strong); }
+.private-link__row { display: flex; gap: var(--space-2); }
+.private-link__row .input { flex: 1; min-width: 0; font-size: 0.8125rem; }
+
+/* Staff sign-in card */
+.auth__card .eyebrow { margin-bottom: var(--space-2); }
+
+@media (prefers-reduced-motion: reduce) {
+  body::before, body::after { animation: none; }
+}
+/* Devices without backdrop-filter get solid, still-legible panes. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass, .property-card, .ticket, .popover, .modal__panel, .searchbar { background: #151515; }
+}

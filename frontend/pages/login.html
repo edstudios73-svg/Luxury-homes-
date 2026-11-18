@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Log in — Aurelia Residence</title>
+  <title>Staff sign-in — Aurelia Residence</title>
   <meta name="description" content="Log in to reserve and manage your Aurelia Residence stays.">
   <meta name="robots" content="noindex, nofollow">
   <link rel="canonical" href="__SITE_URL__/login">
@@ -43,6 +43,7 @@
   <link rel="stylesheet" href="/css/animations.css">
   <link rel="stylesheet" href="/css/pages.css">
   <link rel="stylesheet" href="/css/responsive.css">
+  <link rel="stylesheet" href="/css/glass.css">
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -51,7 +52,7 @@
     <div class="auth__media" aria-hidden="true"><img src="/assets/images/library/1600607687939-ce8a6c25118c.jpg" alt=""><div class="auth__quote"><p>Welcome back.</p></div></div>
     <div class="auth__main">
       <div class="auth__card glass" data-auth-page="login">
-        <div><h1>Log in</h1><p class="lede">Manage your bookings and saved homes.</p></div>
+        <div><p class="eyebrow">Team access</p><h1>Staff sign-in</h1><p class="lede">For the Aurelia Residence team. Guests book without an account: <a class="link" href="/">browse residences</a>.</p></div>
         <form class="form-grid" id="auth-form" novalidate>
           <div class="field"><label for="email">Email</label><input class="input" id="email" name="email" type="email" autocomplete="email" required></div>
           <div class="field"><label for="password">Password</label><div class="password-field"><input class="input" id="password" name="password" type="password" autocomplete="current-password" required minlength="10" maxlength="200"><button class="password-toggle" type="button" data-toggle-password aria-label="Show password"><svg class="icon " aria-hidden="true"><use href="/assets/icons/sprite.svg#eye"></use></svg></button></div></div>
@@ -59,7 +60,6 @@
           <div id="form-message" aria-live="assertive"></div>
           <button class="btn btn--lg btn--block" type="submit">Log in</button>
         </form>
-        <p class="auth__switch">New to Aurelia Residence? <a class="link" href="/register" data-keep-next>Create an account</a></p>
       </div>
     </div>
   </main>

@@ -8,7 +8,7 @@ test('creates a pending reservation with a reference and payment hold', async ()
   const p = await createProperty();
   const u = await createUser();
   const b = await createReservation(u, p, guestInput(p, isoDays(10), isoDays(13)));
-  assert.match(b.reference, /^LH-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+  assert.match(b.reference, /^AR-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
   assert.equal(b.status, 'pending_payment');
   assert.equal(b.nights, 3);
   assert.equal(b.total_amount, 300_000);

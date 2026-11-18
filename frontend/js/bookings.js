@@ -1,6 +1,8 @@
-// Bookings: where guests sign in, start a stay, and manage reservations (pay, cancel, review).
+// Bookings: no account needed. Shows the bookings saved on this device, finds any booking by
+// reference + email, and manages a stay (pay, cancel, review) with its private access key.
 import { api } from './api.js';
-import { getSession, getSettings, initPage } from './app.js';
+import { getSettings, initPage } from './app.js';
+import { captureBookingLink, forgetBooking, guestDetails, keyFor, saveBooking, savedBookings } from './guest-bookings.js';
 import { confirmDialog, emptyState, openModal, statusBadge, toast } from './components.js';
 import { $, clearFieldErrors, dateRangeLabel, esc, formatDateTime, formatWeekday, formData, icon, money, plural, safeUrl, showFieldErrors, todayIso, withLoading } from './utils.js';
 
@@ -17,29 +19,7 @@ const GROUPS = [
 let bookings = [];
 let active = null;
 
-// ------------------------------------------------------------------ Signed out
-async function renderSignedOut() {
-  const s = await getSettings();
-  $('#bk-actions').innerHTML = '<a class="btn btn--outline" href="/">Browse residences</a>';
-  root.innerHTML = `
-    <div class="bk-welcome glass">
-      <div class="bk-welcome__intro">
-        <h2>Sign in to reserve and manage your stays.</h2>
-        <p class="muted">Your account keeps every reservation, payment and receipt in one place.</p>
-        <div class="button-row">
-          <a class="btn btn--lg" href="/login?next=/bookings">Log in</a>
-          <a class="btn btn--outline btn--lg" href="/register?next=/bookings">Create an account</a>
-        </div>
-      </div>
-      <ol class="bk-steps" role="list">
-        <li><span>1</span><div><strong>Choose a residence</strong><p>Pick your dates and guests on any residence page.</p></div></li>
-        <li><span>2</span><div><strong>Reserve instantly</strong><p>Your dates are held for ${esc(s.payment_hold_minutes || 30)} minutes while you pay.</p></div></li>
-        <li><span>3</span><div><strong>Pay and you're confirmed</strong><p>Mobile Money or card, in Ghanaian Cedis.</p></div></li>
-      </ol>
-    </div>`;
-}
-
-// ------------------------------------------------------------------ Signed in
+// ------------------------------------------------------------------ Tickets
 function ticket(b) {
   const img = b.property?.cover_image;
   const deadline = b.can_pay && b.payment_deadline ? new Date(b.payment_deadline) : null;
@@ -68,6 +48,7 @@ function ticket(b) {
         ${b.can_pay ? `<a class="btn" href="/booking?ref=${encodeURIComponent(b.reference)}">Pay ${money(b.total_amount)}</a>` : ''}
         ${['confirmed', 'completed'].includes(b.status) ? `<a class="btn btn--outline" href="/confirmation?ref=${encodeURIComponent(b.reference)}">Confirmation</a>` : ''}
         <button class="btn btn--outline" type="button" data-booking="${esc(b.reference)}">Details</button>
+        <button class="text-btn ticket__forget" type="button" data-forget="${esc(b.reference)}" aria-label="Remove ${esc(b.reference)} from this device">Remove</button>
       </div>
     </div>
   </article>`;
@@ -88,30 +69,65 @@ function renderList() {
     });
 }
 
-async function renderSignedIn(user) {
-  $('#bk-actions').innerHTML = `<a class="btn" href="/">${icon('plus')} New booking</a><button class="btn btn--outline" type="button" id="logout">Log out</button>`;
-  $('#bk-sub span').textContent = `Signed in as ${user.full_name}`;
-  $('#logout').addEventListener('click', async () => { await api.post('/auth/logout').catch(() => {}); location.reload(); });
+async function renderPage() {
+  const settings = await getSettings().catch(() => ({}));
+  $('#bk-actions').innerHTML = `<a class="btn" href="/">${icon('plus')} New booking</a>`;
+  const guest = guestDetails();
   root.innerHTML = `
-    ${user.email_verified ? '' : `<div class="form-message form-message--info bk-verify"><span><strong>Verify your email to reserve.</strong> We sent a link to ${esc(user.email)}.</span> <button class="text-btn" type="button" id="resend">Resend email</button></div>`}
-    <div class="cat-pills" id="bk-pills" role="group" aria-label="Booking status"></div>
-    <div class="bk-list" id="bk-list"></div>`;
-  $('#resend')?.addEventListener('click', async () => {
-    try { await api.post('/auth/resend-verification'); toast('Verification email sent', 'success'); } catch (err) { toast(err.message, 'error'); }
-  });
+    <div class="bk-layout">
+      <section class="bk-main">
+        <div class="cat-pills" id="bk-pills" role="group" aria-label="Booking status"></div>
+        <div class="bk-list" id="bk-list"><div class="loader" role="status"><span class="spinner" aria-hidden="true"></span><span>Loading your bookings…</span></div></div>
+      </section>
+      <aside class="bk-side">
+        <form class="bk-find glass glass--strong" id="find-form" novalidate>
+          <p class="eyebrow">No account needed</p>
+          <h2>Find your booking</h2>
+          <p class="muted small">Booked on another device? Enter your reference and the email you booked with.</p>
+          <div class="field"><label for="f-ref">Booking reference</label><input class="input" id="f-ref" name="reference" placeholder="AR-XXXX-XXXX" autocomplete="off" autocapitalize="characters" required maxlength="20"></div>
+          <div class="field"><label for="f-email">Email</label><input class="input" id="f-email" name="email" type="email" autocomplete="email" required value="${esc(guest.guest_email || '')}"></div>
+          <button class="btn btn--block" type="submit">Find booking</button>
+        </form>
+        <ol class="bk-steps glass" role="list">
+          <li><span>1</span><div><strong>Choose a residence</strong><p>Pick your dates and guests on any residence page.</p></div></li>
+          <li><span>2</span><div><strong>Reserve instantly</strong><p>No sign-up. Your dates are held for ${esc(settings.payment_hold_minutes || 30)} minutes while you pay.</p></div></li>
+          <li><span>3</span><div><strong>Pay and you're confirmed</strong><p>Mobile Money or card, in Ghanaian Cedis.</p></div></li>
+        </ol>
+      </aside>
+    </div>`;
   $('#bk-pills').addEventListener('click', (e) => {
     const b = e.target.closest('[data-group]');
     if (!b) return;
     active = b.dataset.group;
     renderList();
   });
+  const form = $('#find-form');
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    clearFieldErrors(form);
+    withLoading(form.querySelector('[type="submit"]'), async () => {
+      try {
+        const d = formData(form);
+        const { booking, key } = await api.post('/bookings/lookup', { reference: d.reference.trim().toUpperCase(), email: d.email.trim() });
+        saveBooking(booking.reference, key);
+        form.reset();
+        toast('Booking found and saved on this device', 'success');
+        await reload();
+        openBooking(booking.reference);
+      } catch (err) { if (err.details) showFieldErrors(form, err.details); else toast(err.message, 'error'); }
+    });
+  });
   await reload();
 }
 
+const fetchBooking = (ref, key = keyFor(ref)) => api.get(`/bookings/${encodeURIComponent(ref)}?key=${encodeURIComponent(key)}`).then((r) => r.booking);
+
 async function reload() {
-  const res = await api.get('/me/bookings?pageSize=50');
-  bookings = res.items;
-  $('#bk-count').textContent = res.total || '';
+  const saved = savedBookings();
+  const results = await Promise.allSettled(saved.map((s) => fetchBooking(s.ref, s.key)));
+  results.forEach((r, i) => { if (r.status === 'rejected' && r.reason?.status === 404) forgetBooking(saved[i].ref); });
+  bookings = results.filter((r) => r.status === 'fulfilled').map((r) => r.value);
+  $('#bk-count').textContent = bookings.length || '';
   renderList();
 }
 
@@ -119,12 +135,15 @@ async function reload() {
 document.addEventListener('click', (e) => {
   const item = e.target.closest('[data-booking]');
   if (item) openBooking(item.dataset.booking);
+  const forget = e.target.closest('[data-forget]');
+  if (forget) confirmDialog({ title: 'Remove from this device?', text: 'The booking stays active. You can find it again with your reference and email.', confirmLabel: 'Remove' })
+    .then((ok) => { if (ok) { forgetBooking(forget.dataset.forget); reload(); } });
 });
 
 async function openBooking(reference) {
   const m = openModal({ title: `Booking ${reference}`, content: '<div class="loader"><span class="spinner"></span></div>', wide: true });
   try {
-    const { booking: b } = await api.get(`/me/bookings/${encodeURIComponent(reference)}`);
+    const b = await fetchBooking(reference);
     m.el.querySelector('.modal__body').innerHTML = detail(b);
     bindActions(m, b);
   } catch (err) {
@@ -179,7 +198,7 @@ function bindActions(m, b) {
     });
     if (reason === null) return;
     try {
-      const res = await api.post(`/me/bookings/${encodeURIComponent(b.reference)}/cancel`, { reason });
+      const res = await api.post(`/bookings/${encodeURIComponent(b.reference)}/cancel`, { reason, key: keyFor(b.reference) });
       toast(res.refund_amount ? `Booking cancelled. Refund of ${money(res.refund_amount)} requested.` : 'Booking cancelled.', 'success');
       m.close();
       reload();
@@ -205,7 +224,7 @@ function openReview(b) {
     withLoading(form.querySelector('[type="submit"]'), async () => {
       try {
         const d = formData(form);
-        await api.post(`/me/bookings/${encodeURIComponent(b.reference)}/review`, { rating: Number(d.rating), comment: d.comment });
+        await api.post(`/bookings/${encodeURIComponent(b.reference)}/review`, { rating: Number(d.rating), comment: d.comment, key: keyFor(b.reference) });
         toast('Thank you. Your review was submitted.', 'success');
         m.close();
         reload();
@@ -215,11 +234,6 @@ function openReview(b) {
 }
 
 // ------------------------------------------------------------------ Start
-const user = await getSession();
-if (!user) await renderSignedOut();
-else if (user.role !== 'customer') location.replace('/admin');
-else {
-  await renderSignedIn(user);
-  const deep = new URLSearchParams(location.search).get('booking');
-  if (deep) openBooking(deep);
-}
+const deep = captureBookingLink();
+await renderPage();
+if (deep && keyFor(deep)) openBooking(deep);

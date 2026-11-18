@@ -1,7 +1,7 @@
-// Login, registration, email verification and password reset pages.
+// Staff login, email verification and password reset pages. Guests never need an account.
 import { api } from './api.js';
 import { getSession, initPage } from './app.js';
-import { $, $$, clearFieldErrors, esc, formData, icon, showFieldErrors, withLoading } from './utils.js';
+import { $, clearFieldErrors, esc, formData, icon, showFieldErrors, withLoading } from './utils.js';
 
 initPage();
 
@@ -13,9 +13,6 @@ function safeNext(fallback) {
   const next = q.get('next') || '';
   return next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\') ? next : fallback;
 }
-
-// Carry ?next= between login and register links.
-$$('[data-keep-next]').forEach((a) => { if (q.get('next')) a.href += `?next=${encodeURIComponent(safeNext('/'))}`; });
 
 // Show / hide password
 document.addEventListener('click', (e) => {
@@ -57,14 +54,6 @@ if (page === 'login') {
   });
 }
 
-if (page === 'register') {
-  bindForm(async (data) => {
-    const { user } = await api.post('/auth/register', data);
-    form.innerHTML = `<div class="form-message form-message--success"><p><strong>Account created.</strong> ${user.email_verified ? 'You can now reserve your stay.' : `We sent a verification link to ${esc(data.email)}. Verify your email to make reservations.`}</p></div>
-      <a class="btn btn--lg btn--block" href="${esc(safeNext('/bookings'))}">Continue</a>`;
-  });
-}
-
 if (page === 'forgot-password') {
   bindForm(async (data) => {
     await api.post('/auth/forgot-password', { email: data.email });
@@ -88,9 +77,9 @@ if (page === 'verify-email') {
     try {
       if (!token) throw new Error('This verification link is incomplete.');
       await api.post('/auth/verify-email', { token });
-      el.innerHTML = `<div class="status-icon status-icon--success">${icon('check')}</div><h1 style="margin-top:var(--space-5)">Email verified</h1><p class="lede">You can now make reservations.</p><div class="button-row" style="margin-top:var(--space-5)"><a class="btn" href="/">Browse residences</a><a class="btn btn--outline" href="/bookings">My bookings</a></div>`;
+      el.innerHTML = `<div class="status-icon status-icon--success">${icon('check')}</div><h1 style="margin-top:var(--space-5)">Email verified</h1><p class="lede">Your email address is confirmed.</p><div class="button-row" style="margin-top:var(--space-5)"><a class="btn" href="/">Browse residences</a><a class="btn btn--outline" href="/bookings">Bookings</a></div>`;
     } catch (err) {
-      el.innerHTML = `<div class="status-icon status-icon--error">${icon('alert')}</div><h1 style="margin-top:var(--space-5)">Link not valid</h1><p class="lede">${esc(err.message)}</p><div class="button-row" style="margin-top:var(--space-5)"><a class="btn" href="/bookings">My bookings</a></div>`;
+      el.innerHTML = `<div class="status-icon status-icon--error">${icon('alert')}</div><h1 style="margin-top:var(--space-5)">Link not valid</h1><p class="lede">${esc(err.message)}</p><div class="button-row" style="margin-top:var(--space-5)"><a class="btn" href="/bookings">Bookings</a></div>`;
     }
   })();
 }

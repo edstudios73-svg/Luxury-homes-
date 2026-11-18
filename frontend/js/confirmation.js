@@ -1,21 +1,23 @@
 // Booking confirmation. Only shows "confirmed" when the server says the booking is confirmed.
 import { api } from './api.js';
-import { initPage, requireLogin } from './app.js';
-import { statusBadge } from './components.js';
+import { initPage } from './app.js';
+import { statusBadge, toast } from './components.js';
+import { bookingLink, captureBookingLink, keyFor } from './guest-bookings.js';
 import { $, esc, formatWeekday, icon, money, plural } from './utils.js';
 
 initPage();
 
 async function load() {
-  await requireLogin();
-  const ref = new URLSearchParams(location.search).get('ref');
+  const ref = captureBookingLink() || new URLSearchParams(location.search).get('ref');
+  const key = ref && keyFor(ref);
   const card = $('#confirmation-card');
   if (!ref) {
-    card.innerHTML = '<h1>No booking selected</h1><div class="button-row"><a class="btn" href="/bookings">My bookings</a></div>';
+    card.innerHTML = '<h1>No booking selected</h1><div class="button-row"><a class="btn" href="/bookings">Bookings</a></div>';
     return;
   }
   try {
-    const { booking: b } = await api.get(`/bookings/${encodeURIComponent(ref)}`);
+    if (!key) throw new Error('This booking is not saved on this device. Open Bookings and find it with your reference and email.');
+    const { booking: b } = await api.get(`/bookings/${encodeURIComponent(ref)}?key=${encodeURIComponent(key)}`);
     const confirmed = b.status === 'confirmed' || b.status === 'completed';
     card.innerHTML = `
       <div class="status-icon ${confirmed ? 'status-icon--success' : ''}">${icon(confirmed ? 'check' : 'clock')}</div>
@@ -37,14 +39,22 @@ async function load() {
         <dt>Amount paid</dt><dd><strong>${money(b.amount_paid, true)}</strong></dd>
         <dt>Payment</dt><dd>${esc(b.payment_status)}</dd>
       </dl>
+      <div class="private-link">
+        <p class="small muted">Your private booking link. Anyone with it can view and manage this booking, so keep it to yourself.</p>
+        <div class="private-link__row"><input class="input" id="private-link" readonly value="${esc(bookingLink(b.reference, key))}" aria-label="Private booking link"><button class="btn btn--outline btn--sm" type="button" id="copy-link">Copy</button></div>
+      </div>
       <div class="button-row">
         ${!confirmed && b.can_pay ? `<a class="btn" href="/booking?ref=${encodeURIComponent(b.reference)}">Complete payment</a>` : ''}
-        <a class="btn ${confirmed ? '' : 'btn--outline'}" href="/bookings?booking=${encodeURIComponent(b.reference)}">Manage booking</a>
+        <a class="btn ${confirmed ? '' : 'btn--outline'}" href="/bookings?ref=${encodeURIComponent(b.reference)}">Manage booking</a>
         <button class="btn btn--outline" type="button" id="print-btn">Print</button>
       </div>`;
     $('#print-btn').addEventListener('click', () => window.print());
+    $('#copy-link').addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText($('#private-link').value); toast('Link copied', 'success'); }
+      catch { $('#private-link').select(); }
+    });
   } catch (err) {
-    card.innerHTML = `<h1>Booking not found</h1><p class="muted">${esc(err.message)}</p><div class="button-row"><a class="btn" href="/bookings">My bookings</a></div>`;
+    card.innerHTML = `<h1>Booking not found</h1><p class="muted">${esc(err.message)}</p><div class="button-row"><a class="btn" href="/bookings">Bookings</a></div>`;
   }
 }
 load();

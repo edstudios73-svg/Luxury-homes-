@@ -27,7 +27,6 @@ const PAGES = {
   '/': 'index.html',
   '/properties': 'index.html',
   '/login': 'login.html',
-  '/register': 'register.html',
   '/forgot-password': 'forgot-password.html',
   '/reset-password': 'reset-password.html',
   '/verify-email': 'verify-email.html',

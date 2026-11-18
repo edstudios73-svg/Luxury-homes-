@@ -6,7 +6,7 @@ export const brand = `<a class="brand" href="/" aria-label="Aurelia Residence, h
   <span class="brand__mark" aria-hidden="true">A</span>
   <span class="brand__name">Aurelia<em>Residence</em></span></a>`;
 
-const BOOKING_PATHS = ['/bookings', '/booking', '/confirmation', '/payment-callback', '/payment-sandbox', '/login', '/register', '/forgot-password', '/reset-password', '/verify-email'];
+const BOOKING_PATHS = ['/bookings', '/booking', '/confirmation', '/payment-callback', '/payment-sandbox'];
 
 export function renderHeader(el) {
   const path = location.pathname;

@@ -7,7 +7,7 @@ import { createShell, statCard } from './dashboard-shell.js';
 import { $, $$, CATEGORY_LABELS, clearFieldErrors, dateRangeLabel, debounce, esc, formatDate, formatDateTime, formData, icon, money, plural, safeUrl, showFieldErrors, todayIso, withLoading } from './utils.js';
 
 const user = await requireLogin();
-if (user.role === 'customer') { location.replace('/dashboard'); await new Promise(() => {}); }
+if (user.role === 'customer') { location.replace('/bookings'); await new Promise(() => {}); }
 const can = (perm) => user.permissions.includes(perm);
 
 const ALL_ITEMS = [
@@ -15,7 +15,7 @@ const ALL_ITEMS = [
   { id: 'bookings', label: 'Bookings', icon: 'calendar', perm: 'bookings.manage' },
   { id: 'properties', label: 'Properties', icon: 'building', perm: 'properties.manage' },
   { id: 'refunds', label: 'Refunds', icon: 'refresh', perm: 'refunds.process' },
-  { id: 'customers', label: 'Customers', icon: 'users', perm: 'customers.manage' },
+  { id: 'customers', label: 'Guests', icon: 'users', perm: 'customers.manage' },
   { id: 'reviews', label: 'Reviews', icon: 'star', perm: 'content.manage', section: 'Content' },
   { id: 'messages', label: 'Messages', icon: 'message', perm: 'content.manage' },
   { id: 'payments', label: 'Payments', icon: 'card', perm: 'reports.view', section: 'Finance' },
@@ -157,8 +157,7 @@ async function openAdminBooking(reference) {
           <dt>Name</dt><dd>${esc(b.guest_name)}</dd>
           <dt>Email</dt><dd><a class="link" href="mailto:${esc(b.guest_email)}">${esc(b.guest_email)}</a></dd>
           <dt>Phone</dt><dd><a class="link" href="tel:${esc(b.guest_phone)}">${esc(b.guest_phone)}</a></dd>
-          <dt>Account</dt><dd>${esc(customer.full_name)}</dd>
-          <dt>History</dt><dd>${plural(customer.bookings, 'booking')}, ${plural(customer.stays || 0, 'stay')}</dd>
+          <dt>History</dt><dd>${customer ? `${plural(customer.bookings, 'booking')}, ${plural(customer.stays || 0, 'stay')}` : '—'}</dd>
         </dl></div>
       </div>
       <div><h4 style="margin-bottom:var(--space-3)">Payment</h4>
@@ -575,7 +574,7 @@ async function reports({ view, arg }) {
 // ======================================================================== Customers
 async function customers({ view, arg }) {
   const p = hashParams(arg);
-  view.innerHTML = `<div>${head('Customers', 'Registered guest accounts.')}
+  view.innerHTML = `<div>${head('Guests', 'Everyone who has booked, grouped by email. Guests book without an account.')}
     <form class="toolbar" id="cust-filters"><input class="input" type="search" name="q" placeholder="Name, email or phone" value="${esc(p.get('q') || '')}" aria-label="Search customers"></form>
     <div id="cust-table"><div class="loader"><span class="spinner"></span></div></div></div>`;
   const form = $('#cust-filters');
@@ -583,29 +582,23 @@ async function customers({ view, arg }) {
   form.q.addEventListener('input', debounce(apply, 450));
   form.addEventListener('submit', (e) => { e.preventDefault(); apply(); });
   const res = await api.get(`/admin/customers${toQuery({ q: p.get('q'), page: p.get('page') })}`);
-  $('#cust-table').innerHTML = res.items.length ? `<div class="table-wrap"><table class="table table--cards"><thead><tr><th>Customer</th><th>Phone</th><th>Joined</th><th>Status</th><th class="num">Bookings</th><th class="num">Lifetime value</th></tr></thead><tbody>
-    ${res.items.map((c) => `<tr class="is-clickable" data-customer="${c.id}" tabindex="0">${td('Customer', `<strong>${esc(c.full_name)}</strong><br><span class="small muted">${esc(c.email)}${c.email_verified_at ? '' : ' (unverified)'}</span>`)}
-      ${td('Phone', esc(c.phone || '—'))}${td('Joined', formatDate(c.created_at))}${td('Status', statusBadge(c.status))}${td('Bookings', c.bookings, 'num')}${td('Lifetime value', money(c.lifetime_value), 'num')}</tr>`).join('')}
-    </tbody></table></div>${pager(res, (n) => { const x = new URLSearchParams(p); x.set('page', n); return `#customers/${x}`; })}` : emptyState({ title: 'No customers found', text: p.get('q') ? 'Try another search.' : 'Customers appear here when they create an account.' });
+  $('#cust-table').innerHTML = res.items.length ? `<div class="table-wrap"><table class="table table--cards"><thead><tr><th>Guest</th><th>Phone</th><th>Last booking</th><th class="num">Stays</th><th class="num">Bookings</th><th class="num">Lifetime value</th></tr></thead><tbody>
+    ${res.items.map((c) => `<tr class="is-clickable" data-customer="${esc(c.email)}" tabindex="0">${td('Guest', `<strong>${esc(c.full_name)}</strong><br><span class="small muted">${esc(c.email)}</span>`)}
+      ${td('Phone', esc(c.phone || '—'))}${td('Last booking', formatDate(c.last_booking_at))}${td('Stays', c.stays || 0, 'num')}${td('Bookings', c.bookings, 'num')}${td('Lifetime value', money(c.lifetime_value), 'num')}</tr>`).join('')}
+    </tbody></table></div>${pager(res, (n) => { const x = new URLSearchParams(p); x.set('page', n); return `#customers/${x}`; })}` : emptyState({ title: 'No customers found', text: p.get('q') ? 'Try another search.' : 'Guests appear here after their first reservation.' });
   if (p.get('q')) form.q.focus();
   $('#cust-table').addEventListener('click', (e) => { const r = e.target.closest('[data-customer]'); if (r) openCustomer(r.dataset.customer); });
   $('#cust-table').addEventListener('keydown', (e) => { const r = e.target.closest('[data-customer]'); if (r && e.key === 'Enter') openCustomer(r.dataset.customer); });
 }
 
-async function openCustomer(id) {
-  const m = openModal({ title: 'Customer', wide: true, content: '<div class="loader"><span class="spinner"></span></div>' });
+async function openCustomer(email) {
+  const m = openModal({ title: 'Guest', wide: true, content: '<div class="loader"><span class="spinner"></span></div>' });
   const body = m.el.querySelector('.modal__body');
-  const { customer: c, bookings: rows } = await api.get(`/admin/customers/${id}`);
+  const { customer: c, bookings: rows } = await api.get(`/admin/customers/${encodeURIComponent(email)}`);
   m.el.querySelector('.modal__title').textContent = c.full_name;
   body.innerHTML = `<div style="display:grid;gap:var(--space-5)">
-    <dl class="kv"><dt>Email</dt><dd><a class="link" href="mailto:${esc(c.email)}">${esc(c.email)}</a></dd><dt>Phone</dt><dd>${esc(c.phone || '—')}</dd><dt>Email verified</dt><dd>${c.email_verified_at ? formatDate(c.email_verified_at) : 'No'}</dd><dt>Joined</dt><dd>${formatDate(c.created_at)}</dd><dt>Last login</dt><dd>${c.last_login_at ? formatDateTime(c.last_login_at) : '—'}</dd><dt>Status</dt><dd>${statusBadge(c.status)}</dd></dl>
-    <div><h4 style="margin-bottom:var(--space-3)">Booking history</h4>${rows.length ? bookingTable(rows) : '<p class="muted">No bookings.</p>'}</div>
-    <div class="modal__actions" style="justify-content:flex-start">${c.status === 'active' ? '<button class="btn btn--danger" type="button" data-cust-status="suspended">Suspend account</button>' : '<button class="btn" type="button" data-cust-status="active">Reactivate account</button>'}</div></div>`;
-  body.querySelector('[data-cust-status]').addEventListener('click', async (e) => {
-    const status = e.currentTarget.dataset.custStatus;
-    if (status === 'suspended' && !(await confirmDialog({ title: 'Suspend this account?', text: 'The customer will be signed out and cannot log in until reactivated. Existing bookings are not changed.', confirmLabel: 'Suspend', danger: true }))) return;
-    try { await api.post(`/admin/customers/${c.id}/status`, { status }); toast('Account updated', 'success'); m.close(); shell.route(); } catch (err) { toast(err.message, 'error'); }
-  });
+    <dl class="kv"><dt>Email</dt><dd><a class="link" href="mailto:${esc(c.email)}">${esc(c.email)}</a></dd><dt>Phone</dt><dd>${esc(c.phone || '—')}</dd><dt>First booking</dt><dd>${formatDate(c.created_at)}</dd><dt>Last booking</dt><dd>${formatDateTime(c.last_booking_at)}</dd><dt>Stays</dt><dd>${c.stays || 0}</dd><dt>Lifetime value</dt><dd>${money(c.lifetime_value, true)}</dd></dl>
+    <div><h4 style="margin-bottom:var(--space-3)">Booking history</h4>${rows.length ? bookingTable(rows) : '<p class="muted">No bookings.</p>'}</div></div>`;
 }
 
 // ======================================================================== Reviews & messages

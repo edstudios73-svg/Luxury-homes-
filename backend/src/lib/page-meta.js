@@ -50,8 +50,10 @@ export async function propertyPageHtml(slug, siteUrl = config.appUrl) {
   const title = `${p.name}, ${p.area} — Aurelia Residence`;
   const description = `${p.summary || `${kind} in ${p.area}, ${p.city}.`} ${p.bedrooms} bedroom${p.bedrooms === 1 ? '' : 's'}, sleeps ${p.max_guests}. From ${price} per night. Book instantly.`.trim();
   const url = `${siteUrl}/properties/${p.slug}`;
-  const image = p.cover_url ? absolute(p.cover_url, siteUrl) : `${siteUrl}/assets/images/og-image.jpg`;
-  const alt = p.cover_alt || p.name;
+  const card = path.join(config.frontendRoot, 'assets', 'og', `${p.slug}.jpg`);
+  const hasCard = fs.existsSync(card);
+  const image = hasCard ? `${siteUrl}/assets/og/${p.slug}.jpg` : p.cover_url ? absolute(p.cover_url, siteUrl) : `${siteUrl}/assets/images/og-image.jpg`;
+  const alt = hasCard ? `${p.name}, ${p.area} — from ${price} per night at Aurelia Residence` : p.cover_alt || p.name;
 
   let out = html.replace(/<title>[^<]*<\/title>/, `<title>${escAttr(title)}</title>`);
   out = setMeta(out, 'name', 'description', description);
@@ -62,8 +64,8 @@ export async function propertyPageHtml(slug, siteUrl = config.appUrl) {
     ['name', 'twitter:image', image], ['name', 'twitter:image:alt', alt],
   ]) out = setMeta(out, attr, key, value);
   out = out.replace(/<link rel="canonical" href="[^"]*">/, `<link rel="canonical" href="${escAttr(url)}">`);
-  // Cover photos may not be 1200×630, so drop the fixed dimensions/type for residence previews.
-  out = out.replace(/\s*<meta property="og:image:(width|height|type)" content="[^"]*">/g, '');
+  // Branded cards are 1200×630 JPEGs; raw cover photos are not, so drop the fixed dimensions for those.
+  if (!hasCard) out = out.replace(/\s*<meta property="og:image:(width|height|type)" content="[^"]*">/g, '');
 
   const jsonLd = {
     '@context': 'https://schema.org',

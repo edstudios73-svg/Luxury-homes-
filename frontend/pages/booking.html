@@ -30,7 +30,8 @@
   <meta name="twitter:description" content="Complete your reservation with Aurelia Residence.">
   <meta name="twitter:image" content="__SITE_URL__/assets/images/og-image.jpg">
   <meta name="twitter:image:alt" content="Aurelia Residence — a modern house with glass walls lit at dusk">
-  <link rel="icon" href="/assets/icons/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" href="/assets/icons/favicon-32.png" type="image/png" sizes="32x32">
   <link rel="icon" href="/assets/icons/icon-192.png" type="image/png" sizes="192x192">
   <link rel="apple-touch-icon" href="/assets/icons/apple-touch-icon.png">
   <link rel="manifest" href="/site.webmanifest">
@@ -46,6 +47,7 @@
   <link rel="stylesheet" href="/css/responsive.css">
   <link rel="stylesheet" href="/css/glass.css">
   <link rel="stylesheet" href="/css/compact.css">
+  <link rel="stylesheet" href="/css/checkout.css">
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -53,15 +55,15 @@
   <main id="main">
 
     <div class="container page-top">
-      <ol class="progress-steps" aria-label="Booking progress">
-        <li data-step="details" aria-current="step">Your details</li>
-        <li data-step="reserved">Reservation</li>
-        <li data-step="payment">Payment</li>
-        <li data-step="confirmed">Confirmed</li>
+      <ol class="steps" aria-label="Booking progress">
+        <li data-step="details" aria-current="step"><span class="steps__dot">1</span><span class="steps__label">Details</span></li>
+        <li data-step="reserved"><span class="steps__dot">2</span><span class="steps__label">Reserve</span></li>
+        <li data-step="payment"><span class="steps__dot">3</span><span class="steps__label">Pay</span></li>
+        <li data-step="confirmed"><span class="steps__dot">4</span><span class="steps__label">Confirmed</span></li>
       </ol>
-      <div class="checkout" id="checkout">
+      <div class="checkout checkout--pass" id="checkout">
         <div id="checkout-main"><div class="loader" role="status"><span class="spinner" aria-hidden="true"></span><span>Loading your stay…</span></div></div>
-        <aside class="checkout__summary glass" id="checkout-summary" aria-label="Stay summary"></aside>
+        <aside class="stay-pass" id="checkout-summary" aria-label="Stay summary"></aside>
       </div>
     </div>
   </main>

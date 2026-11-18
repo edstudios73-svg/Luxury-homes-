@@ -111,3 +111,4 @@ html { font-size: 87.5%; }                    /* 14px phones */
 }
 @media (min-width: 900px) { .brand__logo { height: 34px; } }
 .pd-hero__loc { white-space: nowrap; }
+.catalogue--search { padding-top: calc(var(--header-h) + 1.25rem); }

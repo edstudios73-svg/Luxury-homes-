@@ -101,6 +101,6 @@ fs.writeFileSync(path.join(out, 'site.webmanifest'), JSON.stringify({
     { src: '/assets/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
   ],
 }, null, 2));
-fs.copyFileSync(path.join(src, 'assets', 'icons', 'favicon.svg'), path.join(out, 'favicon.svg'));
+fs.copyFileSync(path.join(src, 'assets', 'icons', 'favicon.ico'), path.join(out, 'favicon.ico'));
 fs.writeFileSync(path.join(out, 'robots.txt'), 'User-agent: *\nDisallow: /admin\nDisallow: /bookings\nDisallow: /api/\n');
 console.log(`Built static site into ${path.relative(root, out)}/ (${Object.keys(pages).length} pages, version ${version}, ${cssBundles.size} CSS bundles)`);

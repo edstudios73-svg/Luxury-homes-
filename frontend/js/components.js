@@ -1,14 +1,25 @@
 // Reusable UI components: property cards, skeletons, toasts, modals, badges, empty states.
 import { esc, icon, money, plural, safeUrl } from './utils.js';
 
-/**
- * <img> with a lighter 720px variant for phones when one exists (library photos have /sm/ copies).
- */
+// Site photos (/assets/images/library|residences/...) ship as WebP plus a 720px phone copy in sm/.
+const SITE_PHOTO = /^(\/assets\/images\/(?:library|residences\/[\w-]+)\/)([\w.-]+)\.jpg$/;
+
+/** WebP source for a site photo (about 40% lighter); other URLs pass through unchanged. */
+export function photoUrl(url, { small = false } = {}) {
+  const safe = safeUrl(url);
+  const m = safe.match(SITE_PHOTO);
+  return m ? `${m[1]}${small ? 'sm/' : ''}${m[2]}.webp` : safe;
+}
+
+/** srcset attribute (phone + full size) for a site photo, or '' for other images. */
+export function photoSrcset(url, sizes = '100vw') {
+  const safe = safeUrl(url);
+  return SITE_PHOTO.test(safe) ? ` srcset="${esc(photoUrl(safe, { small: true }))} 720w, ${esc(photoUrl(safe))} 1400w" sizes="${sizes}"` : '';
+}
+
+/** <img> using the WebP and phone-sized variants when they exist. */
 export function responsiveImg(img, { eager = false, sizes = '100vw', cls = '' } = {}) {
-  const url = safeUrl(img.url);
-  const m = url.match(/^(\/assets\/images\/(?:library|residences\/[\w-]+)\/)([\w.-]+\.jpg)$/);
-  const srcset = m ? ` srcset="${esc(`${m[1]}sm/${m[2]}`)} 720w, ${esc(url)} 1400w" sizes="${sizes}"` : '';
-  return `<img class="${cls}" src="${esc(url)}"${srcset} alt="${esc(img.alt)}" loading="${eager ? 'eager' : 'lazy'}" ${eager ? 'fetchpriority="high"' : ''} decoding="async" width="800" height="580">`;
+  return `<img class="${cls}" src="${esc(photoUrl(img.url))}"${photoSrcset(img.url, sizes)} alt="${esc(img.alt)}" loading="${eager ? 'eager' : 'lazy'}" ${eager ? 'fetchpriority="high"' : ''} decoding="async" width="800" height="580">`;
 }
 
 /** Property card: photo, price, name, location, specs and two actions (view, reserve). */

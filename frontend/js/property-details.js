@@ -4,7 +4,7 @@
 import { api, ApiError } from './api.js';
 import { getSettings, initPage, observeReveals } from './app.js';
 import { DateRangePopover, RangeCalendar } from './calendar.js';
-import { emptyState, propertyCard, stars } from './components.js';
+import { emptyState, photoSrcset, photoUrl, propertyCard, stars } from './components.js';
 import { earliestCheckIn } from './search.js';
 import { $, $$, dateRangeLabel, esc, formatWeekday, icon, isIsoDate, money, plural, safeUrl } from './utils.js';
 
@@ -70,7 +70,7 @@ function mosaic(images) {
   const cls = n === 1 ? 'pd-mosaic--1' : n === 2 ? 'pd-mosaic--2' : n === 3 ? 'pd-mosaic--3' : '';
   return `<div class="pd-mosaic ${cls}">${shown.map((img, i) => {
     const more = i === shown.length - 1 && n > 4 ? `<span class="pd-mosaic__more"><span>${n - 3}+</span>Images</span>` : '';
-    return `<button type="button" data-photo="${i}" aria-label="${more ? `View all ${n} photos` : `Open photo ${i + 1} of ${n}`}"><img src="${esc(safeUrl(img.url))}" alt="${esc(img.alt)}" loading="lazy" decoding="async">${more}</button>`;
+    return `<button type="button" data-photo="${i}" aria-label="${more ? `View all ${n} photos` : `Open photo ${i + 1} of ${n}`}"><img src="${esc(photoUrl(img.url))}"${photoSrcset(img.url, i === 0 ? '(min-width: 1000px) 40vw, 100vw' : '(min-width: 1000px) 20vw, 50vw')} alt="${esc(img.alt)}" loading="lazy" decoding="async">${more}</button>`;
   }).join('')}</div>`;
 }
 
@@ -90,7 +90,7 @@ function render(p, related, reviews) {
 
   root.innerHTML = `
     <section class="pd-hero" aria-label="${esc(p.name)}">
-      ${cover ? `<img class="pd-hero__img" src="${esc(safeUrl(cover.url))}" alt="${esc(cover.alt)}" fetchpriority="high">` : ''}
+      ${cover ? `<img class="pd-hero__img" src="${esc(photoUrl(cover.url))}"${photoSrcset(cover.url)} alt="${esc(cover.alt)}" fetchpriority="high" decoding="async">` : ''}
       <div class="pd-hero__bar">
         <button class="round-btn" type="button" id="back-btn" aria-label="Back">${icon('chevron-left')}</button>
         <div class="group">
@@ -272,10 +272,10 @@ function initGallery(images) {
   const thumbs = $('#lightbox-thumbs');
   let index = 0;
   let lastFocus;
-  thumbs.innerHTML = images.map((im, i) => `<button type="button" data-thumb="${i}" aria-label="Photo ${i + 1}"><img src="${esc(safeUrl(im.url))}" alt="" loading="lazy"></button>`).join('');
+  thumbs.innerHTML = images.map((im, i) => `<button type="button" data-thumb="${i}" aria-label="Photo ${i + 1}"><img src="${esc(photoUrl(im.url, { small: true }))}" alt="" loading="lazy" decoding="async"></button>`).join('');
   const show = (i) => {
     index = (i + images.length) % images.length;
-    img.src = safeUrl(images[index].url);
+    img.src = photoUrl(images[index].url);
     img.alt = images[index].alt;
     $('#lightbox-count').textContent = `${index + 1} / ${images.length}`;
     thumbs.querySelectorAll('[data-thumb]').forEach((b, j) => b.setAttribute('aria-current', String(j === index)));

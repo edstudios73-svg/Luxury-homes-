@@ -51,8 +51,10 @@ const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
   'X-Frame-Options': 'DENY',
-  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()',
   'Cross-Origin-Opener-Policy': 'same-origin',
+  'X-Permitted-Cross-Domain-Policies': 'none',
+  'Origin-Agent-Cluster': '?1',
   ...(config.isProduction ? { 'Strict-Transport-Security': 'max-age=31536000; includeSubDomains' } : {}),
 };
 
@@ -60,13 +62,17 @@ const CSP = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: https:",
+  // Photos come from this site or the project's Supabase Storage only.
+  `img-src 'self' data: blob:${config.supabase?.url ? ` ${new URL(config.supabase.url).origin}` : ''}`,
   "font-src 'self'",
   "connect-src 'self'",
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self'",
   "object-src 'none'",
+  "manifest-src 'self'",
+  "worker-src 'none'",
+  ...(config.isProduction ? ['upgrade-insecure-requests'] : []),
 ].join('; ');
 
 function serveFile(res, file, { cache = 'no-cache', status = 200 } = {}) {
@@ -177,7 +183,7 @@ async function handleStatic(req, res, url) {
       return file ? serveFile(res, file, { cache }) : notFoundPage(res);
     }
   }
-  if (pathname === '/favicon.ico' || pathname === '/favicon.svg') return serveFile(res, path.join(config.frontendRoot, 'assets', 'icons', 'favicon.svg'), { cache: 'public, max-age=86400' });
+  if (pathname === '/favicon.ico') return serveFile(res, path.join(config.frontendRoot, 'assets', 'icons', 'favicon.ico'), { cache: 'public, max-age=86400' });
   if (pathname === '/robots.txt') return sendText(res, 200, 'User-agent: *\nDisallow: /admin\nDisallow: /bookings\nDisallow: /api/\n');
   return notFoundPage(res);
 }

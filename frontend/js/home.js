@@ -1,10 +1,10 @@
-// Homepage: the residence catalogue — search, dates, guests, stay-type pills, filters and cards.
+// Homepage: the residence catalogue — one search bar, stay-type pills, filters and cards.
+// Dates and guests are chosen on each residence page (URL parameters still work for shared links).
 import { api, toQuery } from './api.js';
 import { initPage, observeReveals } from './app.js';
-import { DateRangePopover } from './calendar.js';
 import { emptyState, propertyCard, skeletonCards } from './components.js';
-import { destinationField, earliestCheckIn, guestPicker } from './search.js';
-import { $, $$, CATEGORY_LABELS, dateRangeLabel, debounce, esc, icon, isIsoDate, plural } from './utils.js';
+import { destinationField } from './search.js';
+import { $, $$, CATEGORY_LABELS, dateRangeLabel, esc, icon, isIsoDate, plural } from './utils.js';
 
 initPage();
 
@@ -31,39 +31,13 @@ let lastTotal = null; // total for the "All" pill when no filters are active
 const grid = $('#property-grid');
 const form = $('#filters-form');
 
-// ------------------------------------------------------------------ Search, dates, guests
+// ------------------------------------------------------------------ Search
 const destInput = $('#f-destination');
 destInput.value = state.destination;
 destinationField(destInput);
 $('#search-form').addEventListener('submit', (e) => { e.preventDefault(); state.destination = destInput.value.trim(); refresh(); });
 destInput.addEventListener('change', () => { state.destination = destInput.value.trim(); refresh(); });
 destInput.addEventListener('search', () => { if (!destInput.value) { state.destination = ''; refresh(); } });
-
-const datesLabel = $('[data-dates-label]');
-const paintDates = () => {
-  const set = state.check_in && state.check_out;
-  datesLabel.textContent = set ? dateRangeLabel(state.check_in, state.check_out) : 'Any dates';
-  datesLabel.classList.toggle('is-placeholder', !set);
-};
-paintDates();
-const dates = new DateRangePopover({
-  anchor: $('#dates-anchor'),
-  triggers: [$('#dates-btn')],
-  minDate: earliestCheckIn(),
-  start: state.check_in,
-  end: state.check_out,
-  onChange: (s, e) => { state.check_in = s; state.check_out = e; paintDates(); },
-  onDone: (s, e) => { if ((s && e) || (!s && !e)) refresh(); },
-});
-dates.pop.classList.add('popover--right');
-
-const guestsLabel = $('[data-guests-label]');
-const guests = guestPicker({
-  anchor: $('#guests-anchor'), trigger: $('#guests-btn'), valueEl: guestsLabel,
-  initial: state.guests || 1, className: 'popover--right',
-  onChange: (g) => { state.guests = g; debouncedRefresh(); },
-});
-if (!state.guests) guestsLabel.textContent = 'Any guests';
 
 // ------------------------------------------------------------------ Stay-type pills
 function renderPills(total) {
@@ -128,8 +102,8 @@ function renderActive() {
   const chips = [];
   const add = (label, clear) => chips.push({ label, clear });
   if (state.destination) add(`“${state.destination}”`, () => { state.destination = ''; destInput.value = ''; });
-  if (state.check_in && state.check_out) add(dateRangeLabel(state.check_in, state.check_out), () => { state.check_in = null; state.check_out = null; dates.calendar.setRange(null, null); paintDates(); });
-  if (state.guests) add(plural(state.guests, 'guest'), () => { state.guests = null; guests.set(1); guestsLabel.textContent = 'Any guests'; });
+  if (state.check_in && state.check_out) add(dateRangeLabel(state.check_in, state.check_out), () => { state.check_in = null; state.check_out = null; });
+  if (state.guests) add(plural(state.guests, 'guest'), () => { state.guests = null; });
   if (state.category.length > 1) add(state.category.map((c) => CATEGORY_LABELS[c]).join(' and '), () => { state.category = []; });
   if (state.price_min) add(`From GHS ${state.price_min}`, () => { state.price_min = ''; });
   if (state.price_max) add(`Up to GHS ${state.price_max}`, () => { state.price_max = ''; });
@@ -160,7 +134,6 @@ async function load({ append = false } = {}) {
   }
   try {
     const res = await api.get(`/properties${toQuery({ ...q, page, pageSize: PAGE_SIZE })}`);
-    $('#total-count').textContent = res.total;
     lastTotal = state.category.length || state.destination || state.check_in || state.guests ? null : res.total;
     if (categories.length) renderPills(lastTotal ?? categories.reduce((s, c) => s + c.count, 0));
     const html = res.items.map((p, i) => propertyCard(p, { eager: !append && i < 3 })).join('');
@@ -183,16 +156,8 @@ async function load({ append = false } = {}) {
 }
 
 function refresh() { page = 1; load(); }
-const debouncedRefresh = debounce(refresh, 350);
 
-// "Accra and Kumasi, Ghana" — from the live inventory, never invented.
-async function loadPlace() {
-  const dests = await api.get('/destinations').catch(() => []);
-  const cities = [...new Set(dests.map((d) => d.city))];
-  if (cities.length) $('#place span').textContent = `${cities.length > 1 ? `${cities.slice(0, -1).join(', ')} and ${cities.at(-1)}` : cities[0]}, Ghana`;
-}
-
-// Listings load first; category pills, amenities and the location line fill in alongside.
+// Listings load first; category pills and amenities fill in alongside.
 writeForm();
 refresh();
 api.get('/categories').then((cats) => {
@@ -200,4 +165,3 @@ api.get('/categories').then((cats) => {
   renderPills(lastTotal ?? cats.reduce((s, c) => s + c.count, 0));
 }).catch(() => {});
 loadAmenities().then(writeForm);
-loadPlace();

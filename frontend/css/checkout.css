@@ -1,0 +1,104 @@
+/* =====================================================================
+   Checkout — the "stay pass". A boarding-pass style summary (photo,
+   big serif dates, perforated tear line), numbered steps joined by a
+   rule, a frosted details form and a countdown ring for the payment hold.
+   ===================================================================== */
+
+/* --------------------------------------------------------------- Steps */
+.steps { list-style: none; padding: 0; margin: 0 auto 1.6rem; display: grid; grid-template-columns: repeat(4, 1fr); max-width: 520px; position: relative; }
+.steps::before { content: ""; position: absolute; top: 15px; left: 12.5%; right: 12.5%; height: 1px; background: linear-gradient(90deg, rgba(255, 255, 255, 0.35), rgba(255, 255, 255, 0.08)); }
+.steps li { position: relative; display: grid; justify-items: center; gap: 6px; color: var(--grey-dim); font-size: 0.6875rem; letter-spacing: 0.08em; text-transform: uppercase; font-weight: 600; }
+.steps__dot { position: relative; z-index: 1; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; font-size: 0.75rem; letter-spacing: 0; color: var(--grey); background: #0d0d0d; border: 1px solid var(--glass-border); transition: all var(--dur-2) var(--ease); }
+.steps__dot .icon { width: 14px; height: 14px; }
+.steps li.is-done { color: var(--grey); }
+.steps li.is-done .steps__dot { color: var(--champagne); border-color: rgba(201, 179, 138, 0.55); }
+.steps li[aria-current="step"] { color: var(--white); }
+.steps li[aria-current="step"] .steps__dot { background: var(--white); color: var(--black); border-color: var(--white); box-shadow: 0 0 0 5px rgba(255, 255, 255, 0.08), 0 8px 24px -8px rgba(255, 255, 255, 0.5); }
+
+/* ------------------------------------------------------------- Layout */
+.checkout--pass { display: grid; gap: 1.4rem; padding-bottom: var(--space-8); }
+.checkout--pass > #checkout-main { display: grid; gap: 1.1rem; align-content: start; min-width: 0; }
+.checkout--pass .stay-pass { order: -1; }   /* phones: the pass comes first, like a ticket */
+@media (min-width: 960px) {
+  .checkout--pass { grid-template-columns: minmax(0, 1fr) 380px; gap: 2.5rem; align-items: start; }
+  .checkout--pass .stay-pass { order: 0; position: sticky; top: calc(var(--header-h) + 1.2rem); }
+}
+
+.checkout-head { display: grid; gap: 0.4rem; }
+.checkout-head h1 { font-size: clamp(1.7rem, 1.3rem + 1.8vw, 2.5rem); line-height: 1.05; }
+.checkout-head .muted { font-size: 0.9375rem; }
+
+.checkout-form { padding: 1.25rem; border-radius: var(--r-lg); gap: 1rem; }
+@media (min-width: 640px) { .checkout-form { padding: 1.6rem; } }
+.checkout-form .btn--lg .icon { width: 17px; height: 17px; }
+
+.trust-row { list-style: none; padding: 0.2rem 0 0; margin: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4rem 1.1rem; color: var(--grey); font-size: 0.75rem; }
+.trust-row li { display: inline-flex; align-items: center; gap: 6px; }
+.trust-row .icon { width: 14px; height: 14px; color: var(--champagne); }
+
+/* ----------------------------------------------------------- Stay pass */
+.stay-pass {
+  position: relative; display: grid; border-radius: 22px; overflow: hidden; isolation: isolate;
+  background: linear-gradient(165deg, rgba(38, 38, 38, 0.72), rgba(12, 12, 12, 0.86));
+  backdrop-filter: var(--blur-strong); -webkit-backdrop-filter: var(--blur-strong);
+  box-shadow: var(--shadow-float);
+}
+.stay-pass::after { content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none; z-index: 5; background: var(--edge); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
+
+.stay-pass__media { position: relative; aspect-ratio: 16 / 9; background: var(--charcoal-2); }
+.stay-pass__media img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.stay-pass__media::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0, 0, 0, 0.1) 30%, rgba(8, 8, 8, 0.92)); }
+.stay-pass__title { position: absolute; z-index: 1; left: 1.1rem; right: 1.1rem; bottom: 0.9rem; display: grid; gap: 2px; }
+.stay-pass__title .eyebrow { color: var(--champagne); font-size: 0.625rem; }
+.stay-pass__title h2 { font-size: 1.6rem; line-height: 1.05; }
+.stay-pass__title p { display: flex; align-items: center; gap: 5px; color: rgba(245, 245, 245, 0.8); font-size: 0.8125rem; }
+.stay-pass__title .icon { width: 14px; height: 14px; }
+
+.stay-pass__dates { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 0.6rem; padding: 1.1rem 1.1rem 0.6rem; }
+.stay-pass__dates > div:not(.stay-pass__nights) { display: grid; gap: 2px; }
+.stay-pass__dates > div:last-child { text-align: right; justify-items: end; }
+.stay-pass__dates .eyebrow { font-size: 0.5625rem; }
+.stay-pass__dates strong { font-family: var(--font-display); font-weight: 400; font-size: 2.6rem; line-height: 0.95; letter-spacing: -0.02em; display: flex; align-items: baseline; gap: 6px; }
+.stay-pass__dates strong small { font-family: var(--font-sans); font-size: 0.6875rem; font-weight: 700; letter-spacing: 0.14em; color: var(--champagne); }
+.stay-pass__dates span:last-child { font-size: 0.75rem; color: var(--grey); }
+.stay-pass__nights { display: flex; align-items: center; gap: 6px; color: var(--grey); font-size: 0.6875rem; white-space: nowrap; }
+.stay-pass__nights i { width: 16px; height: 1px; background: var(--glass-border-strong); }
+.stay-pass__nights i:last-child { position: relative; }
+.stay-pass__nights i:last-child::after { content: ""; position: absolute; right: -1px; top: -3px; width: 6px; height: 6px; border-top: 1px solid var(--glass-border-strong); border-right: 1px solid var(--glass-border-strong); transform: rotate(45deg); }
+
+.stay-pass__guests { display: flex; justify-content: space-between; gap: 1rem; padding: 0.3rem 1.1rem 1rem; font-size: 0.8125rem; color: var(--soft-white); }
+.stay-pass__guests, .stay-pass__guests span { align-items: center; }
+.stay-pass__guests span { display: inline-flex; gap: 5px; color: var(--grey); }
+.stay-pass__guests .icon { width: 15px; height: 15px; vertical-align: -3px; }
+
+/* Perforated tear line with ticket notches */
+.stay-pass__tear { position: relative; height: 22px; margin: 0 -1px; }
+.stay-pass__tear::before { content: ""; position: absolute; left: 18px; right: 18px; top: 50%; border-top: 1.5px dashed rgba(255, 255, 255, 0.18); }
+.stay-pass__tear::after {
+  content: ""; position: absolute; inset: 0;
+  background: radial-gradient(circle at 0 50%, var(--black) 10px, transparent 10.5px), radial-gradient(circle at 100% 50%, var(--black) 10px, transparent 10.5px);
+}
+
+.stay-pass__price { padding: 0.8rem 1.1rem 0.4rem; font-size: 0.875rem; gap: 0.55rem; }
+.stay-pass__price .total { font-size: 1rem; }
+.stay-pass__price .total span:last-child { font-family: var(--font-display); font-size: 1.5rem; font-weight: 400; }
+.stay-pass__foot { display: flex; align-items: center; gap: 6px; padding: 0.6rem 1.1rem 1.1rem; font-size: 0.6875rem; color: var(--grey); }
+.stay-pass__foot .icon { width: 14px; height: 14px; color: var(--champagne); }
+
+/* ------------------------------------------------------ Reserved: hold */
+.reserved-card { display: grid; gap: 1.1rem; }
+.hold-ring { position: relative; width: 132px; height: 132px; margin: 0.2rem auto 0; }
+.hold-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.hold-ring circle { fill: none; stroke-width: 4; }
+.hold-ring__track { stroke: rgba(255, 255, 255, 0.08); }
+.hold-ring__bar { stroke: var(--white); stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: 0; transition: stroke-dashoffset 1s linear, stroke 0.4s var(--ease); filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.35)); }
+.hold-ring__bar.is-low { stroke: var(--warning); filter: drop-shadow(0 0 6px rgba(232, 210, 164, 0.45)); }
+.hold-ring > div { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
+.hold-ring strong { font-family: var(--font-display); font-weight: 400; font-size: 2rem; line-height: 1; font-variant-numeric: tabular-nums; }
+.hold-ring span { font-size: 0.6875rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--grey); margin-top: 4px; }
+
+.ref-stub { display: grid; justify-items: center; gap: 4px; padding: 0.8rem; border-radius: var(--r-md); border: 1px dashed var(--glass-border-strong); background: rgba(255, 255, 255, 0.03); }
+.ref-stub strong { font-size: 1.35rem; letter-spacing: 0.12em; font-variant-numeric: tabular-nums; }
+
+@media (prefers-reduced-motion: reduce) { .hold-ring__bar { transition: none; } }
+.stay-pass__guests .stay-pass__who { color: var(--soft-white); }

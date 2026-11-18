@@ -3,7 +3,7 @@
 import { api } from './api.js';
 import { getSettings, initPage } from './app.js';
 import { captureBookingLink, forgetBooking, guestDetails, keyFor, saveBooking, savedBookings } from './guest-bookings.js';
-import { confirmDialog, emptyState, openModal, statusBadge, toast } from './components.js';
+import { confirmDialog, emptyState, openModal, photoUrl, statusBadge, toast } from './components.js';
 import { $, clearFieldErrors, dateRangeLabel, esc, formatDateTime, formatWeekday, formData, icon, money, plural, safeUrl, showFieldErrors, todayIso, withLoading } from './utils.js';
 
 initPage();
@@ -25,7 +25,7 @@ function ticket(b) {
   const deadline = b.can_pay && b.payment_deadline ? new Date(b.payment_deadline) : null;
   return `<article class="ticket">
     <div class="ticket__media">
-      ${img ? `<img src="${esc(safeUrl(img.url))}" alt="" loading="lazy">` : ''}
+      ${img ? `<img src="${esc(photoUrl(img.url, { small: true }))}" alt="" loading="lazy" decoding="async">` : ''}
       <span class="ticket__status">${statusBadge(b.status, b.status_label)}</span>
     </div>
     <div class="ticket__body">
@@ -156,7 +156,7 @@ function detail(b) {
   const q = b.price_breakdown;
   return `<div style="display:grid;gap:var(--space-5)">
     <div class="summary-property">
-      ${p.cover_image ? `<img src="${esc(safeUrl(p.cover_image.url))}" alt="">` : '<span></span>'}
+      ${p.cover_image ? `<img src="${esc(photoUrl(p.cover_image.url, { small: true }))}" alt="">` : '<span></span>'}
       <div><h3>${esc(p.name)}</h3><p class="small muted">${esc(p.area)}, ${esc(p.city)}</p><p style="margin-top:6px">${statusBadge(b.status, b.status_label)}</p></div>
     </div>
     <dl class="kv">

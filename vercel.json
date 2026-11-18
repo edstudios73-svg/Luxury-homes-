@@ -13,7 +13,7 @@
     },
     {
       "source": "/checkout/:reference",
-      "destination": "/checkout.html"
+      "destination": "/checkout"
     },
     {
       "source": "/residences",

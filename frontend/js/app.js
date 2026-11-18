@@ -1,7 +1,7 @@
-// Shared page bootstrap: layout, session state, saved properties, motion and interactions.
+// Shared page bootstrap: header, session state, sharing, motion and interactions.
 import { api } from './api.js';
 import { toast } from './components.js';
-import { renderFooter, renderHeader, updateAccountLinks, updateHeaderCta } from './navigation.js';
+import { renderHeader } from './navigation.js';
 
 let sessionPromise;
 /** Current user (or null). Cached per page load. */
@@ -15,47 +15,6 @@ export function getSettings() {
   settingsPromise ??= api.get('/settings').catch(() => ({}));
   return settingsPromise;
 }
-
-// ------------------------------------------------------------ Saved properties
-let savedIds = null;
-async function loadSaved() {
-  const user = await getSession();
-  if (!user) return new Set();
-  savedIds ??= new Set(await api.get('/me/saved/ids').catch(() => []));
-  return savedIds;
-}
-
-/** Sync heart buttons inside root with the user's saved list. */
-export async function applySaved(root = document) {
-  const ids = await loadSaved();
-  root.querySelectorAll('[data-save]').forEach((btn) => btn.setAttribute('aria-pressed', String(ids.has(Number(btn.dataset.save)))));
-}
-
-document.addEventListener('click', async (e) => {
-  const btn = e.target.closest('[data-save]');
-  if (!btn) return;
-  e.preventDefault();
-  const user = await getSession();
-  if (!user) {
-    location.href = `/login?next=${encodeURIComponent(location.pathname + location.search)}`;
-    return;
-  }
-  const id = Number(btn.dataset.save);
-  const saving = btn.getAttribute('aria-pressed') !== 'true';
-  btn.setAttribute('aria-pressed', String(saving));
-  try {
-    if (saving) await api.post(`/me/saved/${id}`);
-    else await api.delete(`/me/saved/${id}`);
-    const ids = await loadSaved();
-    saving ? ids.add(id) : ids.delete(id);
-    document.querySelectorAll(`[data-save="${id}"]`).forEach((b) => b.setAttribute('aria-pressed', String(saving)));
-    toast(saving ? 'Saved to your list' : 'Removed from your saved list', 'success', 2500);
-    document.dispatchEvent(new CustomEvent('saved:change', { detail: { id, saved: saving } }));
-  } catch (err) {
-    btn.setAttribute('aria-pressed', String(!saving));
-    toast(err.message, 'error');
-  }
-});
 
 // ------------------------------------------------------------ Share
 document.addEventListener('click', async (e) => {
@@ -120,15 +79,9 @@ if (!supportsViewTransitions && !reduceMotion) {
 }
 
 // ------------------------------------------------------------ Bootstrap
-export async function initPage({ footer = true } = {}) {
+export function initPage() {
   const header = document.querySelector('[data-site-header]');
   if (header) renderHeader(header);
-  const footerEl = document.querySelector('[data-site-footer]');
-  getSession().then(updateAccountLinks);
-  getSettings().then((s) => {
-    updateHeaderCta(s);
-    if (footer && footerEl) renderFooter(footerEl, s);
-  });
   observeReveals();
 }
 

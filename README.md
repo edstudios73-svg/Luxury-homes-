@@ -9,10 +9,11 @@ bookings from their account. Staff run everything from a private administration 
 
 ```
 frontend/
-  pages/            HTML pages (served at clean URLs: / (residence catalogue, also /properties), /properties/<slug>, /booking, /dashboard, /admin …)
+  pages/            HTML pages. Public site has two sections: / (residence catalogue) and /bookings (sign in,
+                    manage, pay); plus /properties/<slug>, the /booking checkout, auth and legal pages, /admin
   css/              reset · variables (design tokens) · global · components · animations · pages · dashboard · responsive
-  js/               app, navigation, api, utils, components, calendar, search, home (catalogue), property-details,
-                    booking, payment, confirmation, authentication, info, dashboard-shell, dashboard, admin
+  js/               app, navigation, api, utils, components, calendar, search, home, property-details, bookings,
+                    booking (checkout), payment, confirmation, authentication, info, dashboard-shell, admin
   assets/           fonts (self-hosted), icons (SVG sprite), images
 backend/
   src/server.js     HTTP server, static files, security headers, CSRF and routing

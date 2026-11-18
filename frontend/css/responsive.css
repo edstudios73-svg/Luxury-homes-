@@ -3,7 +3,6 @@
 @media (min-width: 640px) {
   .form-row--2 { grid-template-columns: 1fr 1fr; }
   .property-grid { grid-template-columns: repeat(2, 1fr); }
-  .footer-grid { grid-template-columns: 1fr 1fr; }
   .calendar__months { grid-template-columns: repeat(2, auto); }
 }
 
@@ -14,20 +13,14 @@
   .gallery__item:first-child { grid-row: span 2; aspect-ratio: auto; }
   .gallery__item:nth-child(n + 6) { display: none; }
   .gallery__item:not(:first-child) { display: block; }
-  .bottom-nav { display: none; }
-  body.has-bottom-nav { padding-bottom: 0; }
-  .header-actions .header-cta { display: inline-flex; }
 }
 @media (max-width: 899.98px) {
   .gallery { grid-auto-flow: column; grid-auto-columns: 88%; overflow-x: auto; scroll-snap-type: x mandatory; border-radius: var(--r-md); }
   .gallery__item { scroll-snap-align: start; aspect-ratio: 4 / 3; border-radius: var(--r-md); }
-  .header-actions .header-menu { display: none; }
 }
 
 @media (min-width: 1100px) {
-  .nav { display: block; }
   .property-grid { grid-template-columns: repeat(3, 1fr); }
-  .footer-grid { grid-template-columns: 1.6fr 1fr 1fr 1.2fr; }
 }
 
 @media (min-width: 1600px) {
@@ -37,7 +30,7 @@
 
 @media (max-width: 639.98px) {
   .calendar { --cell: calc((100vw - 2 * var(--gutter) - 2 * var(--space-5) - 4px) / 7); }
-  .popover { position: fixed; left: var(--space-3) !important; right: var(--space-3); top: auto !important; bottom: calc(var(--space-3) + 88px); max-height: 74vh; overflow: auto; z-index: 60; }
+  .popover { position: fixed; left: var(--space-3) !important; right: var(--space-3); top: auto !important; bottom: var(--space-3); max-height: 80vh; overflow: auto; z-index: 60; }
   .modal__panel { padding: var(--space-5); }
   .btn--lg { min-height: 52px; }
   .catalogue__head { align-items: flex-start; flex-direction: column; }

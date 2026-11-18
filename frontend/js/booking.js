@@ -155,7 +155,7 @@ function renderReserved(booking) {
       <div id="pay-message" aria-live="assertive"></div>
       <button class="btn btn--lg btn--block" type="button" id="pay-btn">${icon('card')} Pay ${money(booking.total_amount)} securely</button>
       <p class="small muted">You will be redirected to our payment provider to pay with Mobile Money or card. We confirm your booking only after the provider verifies the payment.</p>
-      <p class="small"><a class="link" href="/dashboard?booking=${encodeURIComponent(booking.reference)}">View in my bookings</a></p>
+      <p class="small"><a class="link" href="/bookings?booking=${encodeURIComponent(booking.reference)}">View in my bookings</a></p>
     </div>`;
   startCountdown(new Date(booking.payment_deadline));
   $('#pay-btn').addEventListener('click', (e) => withLoading(e.currentTarget, async () => {
@@ -199,7 +199,7 @@ async function resume(ref) {
     const { booking } = await api.get(`/bookings/${encodeURIComponent(ref)}`);
     renderReserved(booking);
   } catch (err) {
-    main.innerHTML = emptyState({ title: 'Booking not found', text: err.message, action: '<a class="btn" href="/dashboard">Go to my bookings</a>' });
+    main.innerHTML = emptyState({ title: 'Booking not found', text: err.message, action: '<a class="btn" href="/bookings">Go to my bookings</a>' });
     summary.hidden = true;
   }
 }

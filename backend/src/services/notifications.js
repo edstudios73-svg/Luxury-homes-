@@ -49,7 +49,7 @@ export function bookingEmail(kind, bookingId) {
     { bookingId },
   );
   if (!b) return;
-  const link = `${config.appUrl}/dashboard?booking=${encodeURIComponent(b.reference)}`;
+  const link = `${config.appUrl}/bookings?booking=${encodeURIComponent(b.reference)}`;
   const stay = `${b.property_name}, ${b.area}, ${b.city}\nCheck-in: ${b.check_in} from ${b.check_in_time}\nCheck-out: ${b.check_out} by ${b.check_out_time}\nGuests: ${b.guests}`;
   const templates = {
     reserved: {

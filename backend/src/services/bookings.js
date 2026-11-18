@@ -79,7 +79,7 @@ export function createReservation(user, property, input) {
     type: 'booking_reserved',
     title: `Reservation ${booking.reference} created`,
     body: `Your dates at ${property.name} are held until ${booking.hold_expires_at} UTC. Complete payment to confirm.`,
-    link: `/dashboard?booking=${booking.reference}`,
+    link: `/bookings?booking=${booking.reference}`,
   });
   bookingEmail('reserved', booking.id);
   audit(user.id, 'booking.create', 'booking', booking.id, { reference: booking.reference });
@@ -212,7 +212,7 @@ export function cancelBooking(b, actor, { reason = '', refundAmount = null, bySt
     type: 'booking_cancelled',
     title: `Booking ${b.reference} cancelled`,
     body: refund > 0 ? `A refund of GHS ${(refund / 100).toFixed(2)} has been requested and will be processed by our team.` : 'Your booking has been cancelled.',
-    link: `/dashboard?booking=${b.reference}`,
+    link: `/bookings?booking=${b.reference}`,
   });
   bookingEmail('cancelled', b.id);
   audit(actor.id, 'booking.cancel', 'booking', b.id, { refund, byStaff });
@@ -237,7 +237,7 @@ export function confirmBooking(bookingId) {
     type: 'booking_confirmed',
     title: `Booking ${b.reference} confirmed`,
     body: `Your payment was verified. See you on ${b.check_in}.`,
-    link: `/dashboard?booking=${b.reference}`,
+    link: `/bookings?booking=${b.reference}`,
   });
   bookingEmail('confirmed', bookingId);
   return true;
@@ -256,7 +256,7 @@ export function expireUnpaidHolds() {
       type: 'booking_expired',
       title: `Reservation ${b.reference} expired`,
       body: 'The payment deadline passed and the dates were released.',
-      link: `/dashboard?booking=${b.reference}`,
+      link: `/bookings?booking=${b.reference}`,
     });
     bookingEmail('expired', b.id);
   }
@@ -271,7 +271,7 @@ export function completeFinishedStays() {
       type: 'booking_completed',
       title: 'Thank you for staying with us',
       body: `Your stay ${b.reference} is complete. You can now leave a review from your dashboard.`,
-      link: `/dashboard?booking=${b.reference}`,
+      link: `/bookings?booking=${b.reference}`,
     });
   }
   return done;

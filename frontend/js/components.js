@@ -1,21 +1,10 @@
 // Reusable UI components: property cards, skeletons, toasts, modals, badges, empty states.
 import { esc, icon, money, plural, safeUrl } from './utils.js';
 
-/**
- * Property card. `contacts` (company settings) enables Call / Email / WhatsApp actions;
- * without configured contact details the card offers View details / Reserve instead.
- */
-export function propertyCard(p, { saved = false, eager = false, contacts = null } = {}) {
+/** Property card: photo, price, name, location, specs and two actions (view, reserve). */
+export function propertyCard(p, { eager = false } = {}) {
   const img = p.cover_image;
   const url = `/properties/${encodeURIComponent(p.slug)}`;
-  const c = contacts || {};
-  const message = `Hello, I'm interested in ${p.name} (${location.origin}${url}).`;
-  const actions = [
-    c.contact_phone && `<a class="btn btn--outline" href="tel:${esc(c.contact_phone)}">${icon('phone')} Call</a>`,
-    c.contact_email && `<a class="btn btn--outline" href="mailto:${esc(c.contact_email)}?subject=${encodeURIComponent(p.name)}&body=${encodeURIComponent(message)}">${icon('mail')} Email</a>`,
-    c.whatsapp_number && `<a class="btn" href="https://wa.me/${esc(String(c.whatsapp_number).replace(/\D/g, ''))}?text=${encodeURIComponent(message)}" target="_blank" rel="noopener">${icon('whatsapp')} WhatsApp</a>`,
-  ].filter(Boolean);
-  const fallback = [`<a class="btn btn--outline" href="${url}">View details</a>`, `<a class="btn" href="${url}#book">Reserve</a>`];
   return `
   <article class="property-card" data-property-id="${p.id}">
     <div class="property-card__media">
@@ -24,7 +13,7 @@ export function propertyCard(p, { saved = false, eager = false, contacts = null 
         ${p.is_demo ? '<span class="tag tag--demo" title="Demonstration data, not a real listing">Demo listing</span>' : `<span class="tag">${esc(p.category_label)}</span>`}
         ${p.featured ? '<span class="tag tag--light">Signature</span>' : ''}
       </div>
-      <button class="save-btn" type="button" data-save="${p.id}" aria-pressed="${saved}" aria-label="${saved ? 'Remove from saved' : 'Save'} ${esc(p.name)}">${icon('heart')}</button>
+      <button class="save-btn" type="button" data-share="${url}" data-title="${esc(p.name)}" aria-label="Share ${esc(p.name)}">${icon('share')}</button>
     </div>
     <div class="property-card__body">
       <p class="property-card__price"><strong>${money(p.nightly_rate)}</strong><span class="per">/ night</span><span class="mini-pill">Instant book</span></p>
@@ -36,12 +25,10 @@ export function propertyCard(p, { saved = false, eager = false, contacts = null 
         <span>${icon('bath')} ${plural(p.bathrooms, 'Bath')}</span>
         <span>${icon('users')} ${p.max_guests} guests</span>
       </div>
-      <div class="property-card__owner">
-        <span class="avatar" aria-hidden="true">A</span><span>Aurelia Residence</span>
-        <svg class="icon verified" aria-label="Managed by Aurelia Residence" role="img"><use href="/assets/icons/sprite.svg#verified"></use></svg>
-        <button class="share-btn" type="button" data-share="${url}" data-title="${esc(p.name)}" aria-label="Share ${esc(p.name)}">${icon('share')}</button>
+      <div class="property-card__actions">
+        <a class="btn btn--outline" href="${url}">View residence</a>
+        <a class="btn" href="${url}#book">Reserve</a>
       </div>
-      <div class="property-card__actions">${(actions.length ? actions : fallback).join('')}</div>
     </div>
   </article>`;
 }

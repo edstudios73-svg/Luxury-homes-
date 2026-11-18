@@ -11,7 +11,7 @@ async function load() {
   const ref = new URLSearchParams(location.search).get('ref');
   const card = $('#confirmation-card');
   if (!ref) {
-    card.innerHTML = '<h1>No booking selected</h1><div class="button-row"><a class="btn" href="/dashboard">My bookings</a></div>';
+    card.innerHTML = '<h1>No booking selected</h1><div class="button-row"><a class="btn" href="/bookings">My bookings</a></div>';
     return;
   }
   try {
@@ -39,12 +39,12 @@ async function load() {
       </dl>
       <div class="button-row">
         ${!confirmed && b.can_pay ? `<a class="btn" href="/booking?ref=${encodeURIComponent(b.reference)}">Complete payment</a>` : ''}
-        <a class="btn ${confirmed ? '' : 'btn--outline'}" href="/dashboard?booking=${encodeURIComponent(b.reference)}">Manage booking</a>
+        <a class="btn ${confirmed ? '' : 'btn--outline'}" href="/bookings?booking=${encodeURIComponent(b.reference)}">Manage booking</a>
         <button class="btn btn--outline" type="button" id="print-btn">Print</button>
       </div>`;
     $('#print-btn').addEventListener('click', () => window.print());
   } catch (err) {
-    card.innerHTML = `<h1>Booking not found</h1><p class="muted">${esc(err.message)}</p><div class="button-row"><a class="btn" href="/dashboard">My bookings</a></div>`;
+    card.innerHTML = `<h1>Booking not found</h1><p class="muted">${esc(err.message)}</p><div class="button-row"><a class="btn" href="/bookings">My bookings</a></div>`;
   }
 }
 load();

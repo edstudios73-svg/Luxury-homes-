@@ -3,7 +3,7 @@ import { api } from './api.js';
 import { getSession, initPage } from './app.js';
 import { $, $$, clearFieldErrors, esc, formData, icon, showFieldErrors, withLoading } from './utils.js';
 
-initPage({ footer: false });
+initPage();
 
 const page = $('[data-auth-page]')?.dataset.authPage;
 const q = new URLSearchParams(location.search);
@@ -47,7 +47,7 @@ function bindForm(handler) {
   });
 }
 
-const destinationFor = (user) => safeNext(user.role === 'customer' ? '/dashboard' : '/admin');
+const destinationFor = (user) => safeNext(user.role === 'customer' ? '/bookings' : '/admin');
 
 if (page === 'login') {
   getSession().then((u) => { if (u) location.replace(destinationFor(u)); });
@@ -61,7 +61,7 @@ if (page === 'register') {
   bindForm(async (data) => {
     await api.post('/auth/register', data);
     form.innerHTML = `<div class="form-message form-message--success"><p><strong>Account created.</strong> We sent a verification link to ${esc(data.email)}. Verify your email to make reservations.</p></div>
-      <a class="btn btn--lg btn--block" href="${esc(safeNext('/dashboard'))}">Continue</a>`;
+      <a class="btn btn--lg btn--block" href="${esc(safeNext('/bookings'))}">Continue</a>`;
   });
 }
 
@@ -88,9 +88,9 @@ if (page === 'verify-email') {
     try {
       if (!token) throw new Error('This verification link is incomplete.');
       await api.post('/auth/verify-email', { token });
-      el.innerHTML = `<div class="status-icon status-icon--success">${icon('check')}</div><h1 style="margin-top:var(--space-5)">Email verified</h1><p class="lede">You can now make reservations.</p><div class="button-row" style="margin-top:var(--space-5)"><a class="btn" href="/properties">Explore properties</a><a class="btn btn--outline" href="/dashboard">My account</a></div>`;
+      el.innerHTML = `<div class="status-icon status-icon--success">${icon('check')}</div><h1 style="margin-top:var(--space-5)">Email verified</h1><p class="lede">You can now make reservations.</p><div class="button-row" style="margin-top:var(--space-5)"><a class="btn" href="/">Browse residences</a><a class="btn btn--outline" href="/bookings">My bookings</a></div>`;
     } catch (err) {
-      el.innerHTML = `<div class="status-icon status-icon--error">${icon('alert')}</div><h1 style="margin-top:var(--space-5)">Link not valid</h1><p class="lede">${esc(err.message)}</p><div class="button-row" style="margin-top:var(--space-5)"><a class="btn" href="/dashboard">Go to my account</a></div>`;
+      el.innerHTML = `<div class="status-icon status-icon--error">${icon('alert')}</div><h1 style="margin-top:var(--space-5)">Link not valid</h1><p class="lede">${esc(err.message)}</p><div class="button-row" style="margin-top:var(--space-5)"><a class="btn" href="/bookings">My bookings</a></div>`;
     }
   })();
 }

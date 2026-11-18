@@ -104,7 +104,7 @@ export async function verifyPayment(reference) {
           type: 'payment_refund_due',
           title: `Payment received for ${booking.reference}`,
           body: 'Your payment arrived after the reservation expired and the dates are no longer available. A full refund has been requested.',
-          link: `/dashboard?booking=${booking.reference}`,
+          link: `/bookings?booking=${booking.reference}`,
         });
       }
     } else if (result.status === 'failed' || result.status === 'abandoned') {
@@ -193,7 +193,7 @@ export async function processRefund(refundId, actor, action, notes = '') {
     type: 'refund_processed',
     title: `Refund for ${booking.reference}`,
     body: `A refund of GHS ${(refund.amount / 100).toFixed(2)} has been ${status === 'completed' ? 'issued' : 'submitted to the payment provider'}.`,
-    link: `/dashboard?booking=${booking.reference}`,
+    link: `/bookings?booking=${booking.reference}`,
   });
   sendEmailLater({ to: booking.guest_email, subject: `Refund for booking ${booking.reference}`, text: `A refund of GHS ${(refund.amount / 100).toFixed(2)} for booking ${booking.reference} has been ${status === 'completed' ? 'issued' : 'submitted to the payment provider'}. Depending on your bank or wallet it may take a few business days to appear.\n\nAurelia Residence` });
   audit(actor.id, `refund.${action}`, 'refund', refundId, { status });

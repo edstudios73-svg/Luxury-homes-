@@ -27,8 +27,6 @@ const PAGES_DIR = path.join(config.frontendRoot, 'pages');
 const PAGES = {
   '/': 'index.html',
   '/properties': 'index.html',
-  '/about': 'about.html',
-  '/contact': 'contact.html',
   '/login': 'login.html',
   '/register': 'register.html',
   '/forgot-password': 'forgot-password.html',
@@ -37,7 +35,7 @@ const PAGES = {
   '/booking': 'booking.html',
   '/confirmation': 'confirmation.html',
   '/payment-callback': 'payment-callback.html',
-  '/dashboard': 'customer-dashboard.html',
+  '/bookings': 'bookings.html',
   '/admin': 'admin-dashboard.html',
   '/privacy': 'privacy.html',
   '/terms': 'terms.html',
@@ -150,10 +148,13 @@ function handleStatic(req, res, url) {
   try { pathname = decodeURIComponent(url.pathname); } catch { return notFoundPage(res); }
 
   // Protected pages: resolve the session server-side before serving.
-  if (pathname === '/admin' || pathname === '/dashboard') {
+  // Old account links now live under Bookings.
+  if (pathname === '/dashboard') return redirect(res, `/bookings${url.search}`);
+  // The admin page is resolved server-side before it is served.
+  if (pathname === '/admin') {
     const user = loadUser(req);
     if (!user) return redirect(res, `/login?next=${encodeURIComponent(pathname + url.search)}`);
-    if (pathname === '/admin' && user.role === 'customer') return redirect(res, '/dashboard');
+    if (user.role === 'customer') return redirect(res, '/bookings');
   }
 
   const clean = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
@@ -172,7 +173,7 @@ function handleStatic(req, res, url) {
     }
   }
   if (pathname === '/favicon.ico' || pathname === '/favicon.svg') return serveFile(res, path.join(config.frontendRoot, 'assets', 'icons', 'favicon.svg'), { cache: 'public, max-age=86400' });
-  if (pathname === '/robots.txt') return sendText(res, 200, 'User-agent: *\nDisallow: /admin\nDisallow: /dashboard\nDisallow: /api/\n');
+  if (pathname === '/robots.txt') return sendText(res, 200, 'User-agent: *\nDisallow: /admin\nDisallow: /bookings\nDisallow: /api/\n');
   return notFoundPage(res);
 }
 

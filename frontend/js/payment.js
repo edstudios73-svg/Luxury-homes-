@@ -11,7 +11,7 @@ const reference = q.get('reference') || q.get('tx_ref') || q.get('trxref');
 async function callback() {
   const card = $('#status-card');
   if (!reference) {
-    card.innerHTML = `<h1>No payment to confirm</h1><p class="muted">Open your bookings to see the status of your reservations.</p><div class="button-row"><a class="btn" href="/dashboard">My bookings</a></div>`;
+    card.innerHTML = `<h1>No payment to confirm</h1><p class="muted">Open your bookings to see the status of your reservations.</p><div class="button-row"><a class="btn" href="/bookings">My bookings</a></div>`;
     return;
   }
   await requireLogin();
@@ -48,7 +48,7 @@ function showError(message, bookingRef, canRetry = false) {
     <p class="muted">${esc(message)}</p>
     <div class="button-row">
       ${canRetry && bookingRef ? `<a class="btn" href="/booking?ref=${encodeURIComponent(bookingRef)}">Try payment again</a>` : ''}
-      <a class="btn btn--outline" href="/dashboard${bookingRef ? `?booking=${encodeURIComponent(bookingRef)}` : ''}">My bookings</a>
+      <a class="btn btn--outline" href="/bookings${bookingRef ? `?booking=${encodeURIComponent(bookingRef)}` : ''}">My bookings</a>
     </div>`;
 }
 

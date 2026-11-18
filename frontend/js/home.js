@@ -1,6 +1,6 @@
 // Homepage: the residence catalogue — search, dates, guests, stay-type pills, filters and cards.
 import { api, toQuery } from './api.js';
-import { applySaved, getSettings, initPage, observeReveals } from './app.js';
+import { initPage, observeReveals } from './app.js';
 import { DateRangePopover } from './calendar.js';
 import { emptyState, propertyCard, skeletonCards } from './components.js';
 import { destinationField, earliestCheckIn, guestPicker } from './search.js';
@@ -25,7 +25,6 @@ const state = {
 };
 let page = 1;
 let amenityNames = {};
-let contacts = null;
 let categories = [];
 
 const grid = $('#property-grid');
@@ -162,7 +161,7 @@ async function load({ append = false } = {}) {
     const res = await api.get(`/properties${toQuery({ ...q, page, pageSize: PAGE_SIZE })}`);
     $('#total-count').textContent = res.total;
     renderPills(state.category.length || state.destination || state.check_in || state.guests ? categories.reduce((s, c) => s + c.count, 0) : res.total);
-    const html = res.items.map((p, i) => propertyCard(p, { contacts, eager: !append && i < 3 })).join('');
+    const html = res.items.map((p, i) => propertyCard(p, { eager: !append && i < 3 })).join('');
     if (append) grid.insertAdjacentHTML('beforeend', html);
     else grid.innerHTML = html || emptyState({
       title: 'No residences match this search',
@@ -173,7 +172,6 @@ async function load({ append = false } = {}) {
       ? `<button class="btn btn--outline" type="button" id="load-more">Show more residences</button><span>${grid.querySelectorAll('.property-card').length} of ${res.total}</span>`
       : '';
     $('#load-more')?.addEventListener('click', (e) => { e.currentTarget.disabled = true; page += 1; load({ append: true }); });
-    applySaved(grid);
   } catch (err) {
     grid.innerHTML = emptyState({ title: 'Residences could not be loaded', text: err.message, action: '<a class="btn btn--outline" href="/">Try again</a>' });
   } finally {
@@ -192,9 +190,7 @@ async function loadPlace() {
   if (cities.length) $('#place span').textContent = `${cities.length > 1 ? `${cities.slice(0, -1).join(', ')} and ${cities.at(-1)}` : cities[0]}, Ghana`;
 }
 
-const [settings, cats] = await Promise.all([getSettings(), api.get('/categories').catch(() => []), loadAmenities(), loadPlace()]);
-const hasContacts = settings.contact_phone || settings.contact_email || settings.whatsapp_number;
-contacts = hasContacts ? settings : null;
+const [cats] = await Promise.all([api.get('/categories').catch(() => []), loadAmenities(), loadPlace()]);
 categories = cats;
 writeForm();
 refresh();

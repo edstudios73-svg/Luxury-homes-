@@ -2,7 +2,7 @@
 // photo mosaic + fullscreen viewer, amenities, rates, availability, rules, and booking
 // (bottom sheet on phones, sticky panel on desktop).
 import { api, ApiError } from './api.js';
-import { applySaved, getSettings, initPage, observeReveals } from './app.js';
+import { getSettings, initPage, observeReveals } from './app.js';
 import { DateRangePopover, RangeCalendar } from './calendar.js';
 import { emptyState, propertyCard, stars } from './components.js';
 import { earliestCheckIn } from './search.js';
@@ -60,7 +60,7 @@ function enquireLink(p) {
   const msg = `Hello, I'd like to ask about ${p.name} (${location.origin}/properties/${p.slug}).`;
   if (settings.whatsapp_number) return { href: `https://wa.me/${settings.whatsapp_number.replace(/\D/g, '')}?text=${encodeURIComponent(msg)}`, external: true };
   if (settings.contact_email) return { href: `mailto:${settings.contact_email}?subject=${encodeURIComponent(p.name)}&body=${encodeURIComponent(msg)}`, external: false };
-  return { href: `/contact?subject=${encodeURIComponent(`Enquiry: ${p.name}`)}`, external: false };
+  return null;
 }
 
 function mosaic(images) {
@@ -78,7 +78,6 @@ function render(p, related, reviews) {
   const images = p.images;
   const cover = images[0];
   const enquire = enquireLink(p);
-  const hasContacts = settings.contact_phone || settings.contact_email || settings.whatsapp_number;
   const sections = [
     ['overview', 'Overview'],
     p.amenities.length && ['amenities', 'Amenities'],
@@ -95,14 +94,12 @@ function render(p, related, reviews) {
       <div class="pd-hero__bar">
         <button class="round-btn" type="button" id="back-btn" aria-label="Back">${icon('chevron-left')}</button>
         <div class="group">
-          <button class="round-btn" type="button" data-save="${p.id}" aria-pressed="false" aria-label="Save ${esc(p.name)}">${icon('heart')}</button>
           <button class="round-btn" type="button" data-share="/properties/${esc(p.slug)}" data-title="${esc(p.name)}" aria-label="Share">${icon('share')}</button>
         </div>
       </div>
       <div class="pd-hero__tags">
         ${p.is_demo ? '<span class="tag tag--demo" title="Demonstration data, not a real listing">Demo listing</span>' : `<span class="tag">${esc(p.category_label)}</span>`}
         <span class="desktop-only" style="display:flex;gap:var(--space-2)">
-          <button class="tag" type="button" data-save="${p.id}" aria-pressed="false">${icon('heart')} Save</button>
           <button class="tag" type="button" data-share="/properties/${esc(p.slug)}" data-title="${esc(p.name)}">${icon('share')} Share</button>
         </span>
       </div>
@@ -209,12 +206,12 @@ function render(p, related, reviews) {
 
     ${related.length ? `<section class="pd-related" aria-labelledby="related-title">
       <h2 id="related-title">You may also like</h2>
-      <div class="property-grid reveal-stagger">${related.map((r) => propertyCard(r, { contacts: hasContacts ? settings : null })).join('')}</div>
+      <div class="property-grid reveal-stagger">${related.map((r) => propertyCard(r)).join('')}</div>
     </section>` : ''}
 
     <div class="pd-actionbar" id="pd-actionbar">
       <div class="pd-actionbar__price"><strong data-bar-price></strong><small data-bar-note>Add dates for the total</small></div>
-      <a class="btn btn--outline" href="${esc(enquire.href)}" ${enquire.external ? 'target="_blank" rel="noopener"' : ''}>Enquire</a>
+      ${enquire ? `<a class="btn btn--outline" href="${esc(enquire.href)}" ${enquire.external ? 'target="_blank" rel="noopener"' : ''}>Enquire</a>` : ''}
       <button class="btn" type="button" id="open-sheet">Reserve</button>
     </div>`;
 
@@ -226,7 +223,6 @@ function render(p, related, reviews) {
   initTabs();
   initGallery(images);
   initBooking(p);
-  applySaved(root);
   observeReveals();
 }
 

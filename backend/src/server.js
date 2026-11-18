@@ -25,7 +25,7 @@ api.get('/api/health', () => ({ ok: true, time: new Date().toISOString() }));
 const PAGES_DIR = path.join(config.frontendRoot, 'pages');
 const PAGES = {
   '/': 'index.html',
-  '/properties': 'index.html',
+  '/residences': 'residences.html',
   '/login': 'login.html',
   '/forgot-password': 'forgot-password.html',
   '/reset-password': 'reset-password.html',
@@ -158,6 +158,7 @@ async function handleStatic(req, res, url) {
 
   // Protected pages: resolve the session server-side before serving.
   // Old account links now live under Bookings.
+  if (pathname === '/properties') return redirect(res, '/residences');
   if (pathname === '/dashboard') return redirect(res, `/bookings${url.search}`);
   // The admin page is resolved server-side before it is served.
   if (pathname === '/admin') {

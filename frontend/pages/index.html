@@ -6,7 +6,7 @@
   <title>Aurelia Residence — Luxury stays in Accra</title>
   <meta name="description" content="Penthouses, suites and villas in Osu, East Legon and East Trassaco. Book instantly from GHS 600 a night, pay with Mobile Money or card. No account needed.">
   <meta name="robots" content="index, follow, max-image-preview:large">
-  <link rel="canonical" href="__SITE_URL__">
+  <link rel="canonical" href="__SITE_URL__/">
   <meta name="theme-color" content="#050505">
   <meta name="color-scheme" content="dark">
   <meta name="application-name" content="Aurelia Residence">
@@ -18,24 +18,26 @@
   <meta property="og:locale" content="en_GH">
   <meta property="og:title" content="Aurelia Residence — Luxury stays in Accra">
   <meta property="og:description" content="Penthouses, suites and villas in Osu, East Legon and East Trassaco. Book instantly from GHS 600 a night, pay with Mobile Money or card. No account needed.">
-  <meta property="og:url" content="__SITE_URL__">
+  <meta property="og:url" content="__SITE_URL__/">
   <meta property="og:image" content="__SITE_URL__/assets/images/og-image.jpg">
   <meta property="og:image:secure_url" content="__SITE_URL__/assets/images/og-image.jpg">
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Aurelia Residence — a modern house with glass walls lit at dusk">
+  <meta property="og:image:alt" content="Aurelia Residence — penthouses, suites and villas in Accra">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Aurelia Residence — Luxury stays in Accra">
   <meta name="twitter:description" content="Penthouses, suites and villas in Osu, East Legon and East Trassaco. Book instantly from GHS 600 a night, pay with Mobile Money or card. No account needed.">
   <meta name="twitter:image" content="__SITE_URL__/assets/images/og-image.jpg">
-  <meta name="twitter:image:alt" content="Aurelia Residence — a modern house with glass walls lit at dusk">
+  <meta name="twitter:image:alt" content="Aurelia Residence — penthouses, suites and villas in Accra">
   <link rel="icon" href="/favicon.ico" sizes="48x48">
   <link rel="icon" href="/assets/icons/favicon-32.png" type="image/png" sizes="32x32">
   <link rel="icon" href="/assets/icons/icon-192.png" type="image/png" sizes="192x192">
   <link rel="apple-touch-icon" href="/assets/icons/apple-touch-icon.png">
   <link rel="manifest" href="/site.webmanifest">
+  <link rel="preload" href="/assets/images/residences/the-platinum-penthouse/13.webp" as="image" type="image/webp" fetchpriority="high">
   <link rel="preload" href="/assets/brand/logo-160.webp" as="image" type="image/webp">
+  <link rel="prefetch" href="/residences">
   <link rel="preload" href="/assets/fonts/bodoni-moda.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/assets/fonts/manrope.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/css/reset.css">
@@ -47,60 +49,47 @@
   <link rel="stylesheet" href="/css/responsive.css">
   <link rel="stylesheet" href="/css/glass.css">
   <link rel="stylesheet" href="/css/compact.css">
+  <link rel="stylesheet" href="/css/landing.css">
 </head>
-<body>
-  <a class="skip-link" href="#results">Skip to residences</a>
-  <header data-site-header></header>
-  <main id="main" class="catalogue catalogue--search container">
-    <h1 class="visually-hidden">Luxury residences in Accra, Ghana</h1>
+<body class="landing-page">
+  <a class="skip-link" href="#explore">Skip to residences</a>
+  <main id="main" class="landing">
+    <header class="landing__top">
+      <a class="landing__logo" href="/" aria-label="Aurelia Residence"><img src="/assets/brand/logo-160.webp" alt="" width="378" height="160"></a>
+      <nav class="landing__nav" aria-label="Main">
+        <a href="/residences">Residences</a>
+        <a href="/bookings"><svg class="icon" aria-hidden="true"><use href="/assets/icons/sprite.svg#calendar"></use></svg><span>Bookings</span></a>
+      </nav>
+    </header>
 
-    <form class="searchbar" id="search-form" role="search" aria-label="Search residences" data-suggest-anchor>
-      <svg class="icon " aria-hidden="true"><use href="/assets/icons/sprite.svg#search"></use></svg>
-      <label class="visually-hidden" for="f-destination">Search by neighbourhood, city or name</label>
-      <input id="f-destination" name="destination" type="search" placeholder="Search Osu, East Legon, penthouse, villa…" maxlength="80">
-      <button class="filter-btn" type="button" id="open-filters" aria-label="Filters and sorting" aria-controls="filters-drawer"><svg class="icon " aria-hidden="true"><use href="/assets/icons/sprite.svg#filter"></use></svg><span class="filter-count" id="filter-count" hidden></span></button>
-    </form>
+    <figure class="landing__frame">
+      <img class="landing__photo" src="/assets/images/residences/the-platinum-penthouse/13.webp" alt="An Aurelia Residence building in Osu, lit at night" width="732" height="1080" fetchpriority="high" decoding="async">
+      <a class="landing__chip" href="/properties/the-platinum-penthouse" id="hero-chip">
+        <span class="landing__chip-eyebrow">Signature · Osu</span>
+        <strong>The Platinum Penthouse</strong>
+        <span data-chip-price>GHS 900 / night</span>
+      </a>
+      <span class="landing__badge"><svg class="icon" aria-hidden="true"><use href="/assets/icons/sprite.svg#bolt"></use></svg> Instant booking</span>
+    </figure>
 
-    <div class="cat-pills" id="cat-pills" role="group" aria-label="Stay type"></div>
-    <div class="active-filters" id="active-filters"></div>
+    <section class="landing__content" aria-labelledby="landing-title">
+      <p class="eyebrow">Luxury short stays · Accra</p>
+      <h1 id="landing-title">Stay somewhere <em>extraordinary.</em></h1>
+      <p class="landing__lede">Penthouses, suites and villas in Osu, East Legon and East Trassaco. Reserve in minutes, no account needed.</p>
 
-    <section id="results" aria-label="Residences" tabindex="-1" class="listing-results">
-      <div class="property-grid" id="property-grid" aria-live="polite" aria-busy="true"></div>
-      <div class="pagination" id="pagination"></div>
+      <ul class="landing__stats" role="list">
+        <li><strong data-stat="count">4</strong><span>Residences</span></li>
+        <li><strong data-stat="from">GHS 600</strong><span>From / night</span></li>
+        <li><strong>24/7</strong><span>Instant booking</span></li>
+      </ul>
+
+      <a class="slide" href="/residences" id="explore" aria-label="Explore residences" draggable="false">
+        <span class="slide__knob" aria-hidden="true"><svg viewBox="0 0 512 512" aria-hidden="true"><path d="M392 214 L270 120 Q256 109 242 120 L104 226 Q92 236 104 246 L132 246 L132 384 Q132 404 152 404 L360 404" fill="none" stroke="currentColor" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        <span class="slide__text">Slide to explore</span>
+        <span class="slide__chev" aria-hidden="true"><i></i><i></i><i></i></span>
+      </a>
     </section>
-
-    <div class="drawer" id="filters-drawer" hidden>
-      <div class="drawer__backdrop" data-close-drawer></div>
-      <div class="drawer__panel glass" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
-        <div class="drawer__handle" aria-hidden="true"></div>
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:var(--space-6)">
-          <h2 id="drawer-title" style="font-size:var(--step-3)">Filters</h2>
-          <button class="icon-btn" type="button" data-close-drawer aria-label="Close filters"><svg class="icon " aria-hidden="true"><use href="/assets/icons/sprite.svg#close"></use></svg></button>
-        </div>
-        <form class="filter-panel" id="filters-form" novalidate>
-          <div class="filters__group"><h3>Sort by</h3>
-            <select class="select" name="sort" aria-label="Sort by">
-              <option value="recommended">Recommended</option><option value="price_asc">Price: low to high</option><option value="price_desc">Price: high to low</option><option value="guests_desc">Most guests</option><option value="newest">Newest</option>
-            </select></div>
-          <div class="filters__group"><h3>Price per night (GHS)</h3>
-            <div class="filters__range">
-              <div class="field"><label for="f-price-min">Minimum</label><input class="input" id="f-price-min" name="price_min" type="number" min="0" step="50" inputmode="numeric" placeholder="0"></div>
-              <div class="field"><label for="f-price-max">Maximum</label><input class="input" id="f-price-max" name="price_max" type="number" min="0" step="50" inputmode="numeric" placeholder="Any"></div>
-            </div></div>
-          <fieldset class="filters__group" style="border:0;margin:0;padding-inline:0"><legend class="visually-hidden">Bedrooms</legend><h3>Bedrooms</h3>
-            <div class="chips"><label class="chip"><input type="radio" name="bedrooms" value="" checked><span>Any</span></label><label class="chip"><input type="radio" name="bedrooms" value="1" ><span>1+</span></label><label class="chip"><input type="radio" name="bedrooms" value="2" ><span>2+</span></label><label class="chip"><input type="radio" name="bedrooms" value="3" ><span>3+</span></label><label class="chip"><input type="radio" name="bedrooms" value="4" ><span>4+</span></label><label class="chip"><input type="radio" name="bedrooms" value="5" ><span>5+</span></label></div></fieldset>
-          <fieldset class="filters__group" style="border:0;margin:0;padding-inline:0"><legend class="visually-hidden">Bathrooms</legend><h3>Bathrooms</h3>
-            <div class="chips"><label class="chip"><input type="radio" name="bathrooms" value="" checked><span>Any</span></label><label class="chip"><input type="radio" name="bathrooms" value="1" ><span>1+</span></label><label class="chip"><input type="radio" name="bathrooms" value="2" ><span>2+</span></label><label class="chip"><input type="radio" name="bathrooms" value="3" ><span>3+</span></label><label class="chip"><input type="radio" name="bathrooms" value="4" ><span>4+</span></label></div></fieldset>
-          <fieldset class="filters__group" style="border:0;margin:0;padding-inline:0"><legend class="visually-hidden">Amenities</legend><h3>Amenities</h3>
-            <div class="chips" id="amenity-chips"></div></fieldset>
-          <div class="filter-panel__foot">
-            <button class="btn btn--outline" type="button" id="clear-filters">Clear all</button>
-            <button class="btn" type="submit" id="apply-filters">Show residences</button>
-          </div>
-        </form>
-      </div>
-    </div>
   </main>
-  <script type="module" src="/js/home.js"></script>
+  <script type="module" src="/js/landing.js"></script>
 </body>
 </html>

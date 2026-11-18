@@ -71,7 +71,7 @@ async function startNew() {
   const slug = q.get('property');
   const stay = { check_in: q.get('check_in'), check_out: q.get('check_out'), guests: Number(q.get('guests')) || 1 };
   if (!slug || !isIsoDate(stay.check_in) || !isIsoDate(stay.check_out)) {
-    main.innerHTML = emptyState({ title: 'Choose a residence and dates first', text: 'Open any residence, pick your dates and guests, then tap Reserve.', action: '<a class="btn" href="/">Browse residences</a>' });
+    main.innerHTML = emptyState({ title: 'Choose a residence and dates first', text: 'Open any residence, pick your dates and guests, then tap Reserve.', action: '<a class="btn" href="/residences">Browse residences</a>' });
     summary.hidden = true;
     return;
   }

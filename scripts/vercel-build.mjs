@@ -59,6 +59,7 @@ function optimise(html) {
 // Page file → served filename. The development payment sandbox is never published.
 const pages = {
   'index.html': 'index.html',
+  'residences.html': 'residences.html',
   'property-details.html': 'property-details.html',
   'bookings.html': 'bookings.html',
   'booking.html': 'booking.html',

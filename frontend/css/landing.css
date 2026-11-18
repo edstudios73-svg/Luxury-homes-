@@ -1,0 +1,107 @@
+/* =====================================================================
+   Landing page — a full-screen night photograph of the building on phones,
+   a tilted glass-framed photograph beside the headline on larger screens,
+   and a "slide to explore" control that opens the residences.
+   ===================================================================== */
+.landing-page { overflow-x: hidden; }
+.landing { position: relative; min-height: 100svh; display: grid; align-content: end; isolation: isolate; padding: 0 var(--gutter) calc(1.4rem + env(safe-area-inset-bottom)); }
+
+/* ---------------------------------------------------------------- Top bar */
+.landing__top { position: absolute; z-index: 3; top: calc(env(safe-area-inset-top) + 1rem); left: var(--gutter); right: var(--gutter); display: flex; align-items: center; justify-content: space-between; gap: 1rem; animation: fade-in 0.8s var(--ease) both; }
+.landing__logo img { display: block; height: 34px; width: auto; filter: drop-shadow(0 2px 12px rgba(0, 0, 0, 0.5)); }
+.landing__nav { display: flex; gap: 4px; padding: 3px; border-radius: var(--r-pill); background: linear-gradient(160deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.05)); backdrop-filter: var(--blur-strong); -webkit-backdrop-filter: var(--blur-strong); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 10px 30px -14px rgba(0, 0, 0, 0.9); border: 1px solid rgba(255, 255, 255, 0.14); }
+.landing__nav a { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 0.9rem; border-radius: var(--r-pill); font-size: 0.8125rem; color: var(--soft-white); transition: background var(--dur-2) var(--ease), color var(--dur-2) var(--ease); }
+.landing__nav a:hover { background: rgba(255, 255, 255, 0.12); color: var(--white); }
+.landing__nav a:last-child { background: var(--white); color: var(--black); font-weight: 600; }
+.landing__nav .icon { width: 15px; height: 15px; }
+
+/* ------------------------------------------------- Photo (phones: full bleed) */
+.landing__frame { position: absolute; inset: 0; z-index: -1; margin: 0; overflow: hidden; }
+.landing__photo { width: 100%; height: 100%; object-fit: cover; object-position: 50% 28%; transform: scale(1.06); animation: hero-settle 2.4s var(--ease-out) forwards; }
+.landing__frame::after { content: ""; position: absolute; inset: 0; background:
+  linear-gradient(180deg, rgba(5, 5, 5, 0.55) 0%, rgba(5, 5, 5, 0) 18%, rgba(5, 5, 5, 0) 38%, rgba(5, 5, 5, 0.82) 64%, var(--black) 88%); pointer-events: none; }
+.landing__chip, .landing__badge { display: none; }
+
+/* --------------------------------------------------------------- Content */
+.landing__content { display: grid; gap: 0.9rem; max-width: 560px; }
+.landing__content > * { animation: rise-in 0.9s var(--ease-out) both; }
+.landing__content > :nth-child(2) { animation-delay: 0.08s; }
+.landing__content > :nth-child(3) { animation-delay: 0.16s; }
+.landing__content > :nth-child(4) { animation-delay: 0.24s; }
+.landing__content > :nth-child(5) { animation-delay: 0.32s; }
+.landing__content .eyebrow { color: var(--champagne); }
+.landing h1 { font-size: clamp(2.6rem, 1.6rem + 5vw, 4.6rem); line-height: 0.98; letter-spacing: -0.025em; text-shadow: 0 2px 30px rgba(0, 0, 0, 0.5); }
+.landing h1 em { font-style: italic; color: var(--champagne); }
+.landing__lede { color: rgba(245, 245, 245, 0.78); font-size: 1rem; line-height: 1.55; max-width: 44ch; }
+
+.landing__stats { list-style: none; margin: 0.2rem 0 0; padding: 0.75rem 0.4rem; display: grid; grid-template-columns: repeat(3, 1fr); border-radius: var(--r-lg);
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.04)); border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: var(--blur-strong); -webkit-backdrop-filter: var(--blur-strong); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 20px 50px -26px rgba(0, 0, 0, 0.95); }
+.landing__stats li { display: grid; justify-items: center; gap: 1px; text-align: center; }
+.landing__stats li + li { border-left: 1px solid rgba(255, 255, 255, 0.12); }
+.landing__stats strong { font-size: 1.05rem; font-weight: 700; letter-spacing: -0.01em; }
+.landing__stats span { font-size: 0.6875rem; color: var(--grey); }
+
+/* ------------------------------------------------------ Slide to explore */
+.slide { --knob: 54px; position: relative; display: flex; align-items: center; height: calc(var(--knob) + 10px); padding: 5px; margin-top: 0.4rem; border-radius: var(--r-pill);
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.05)); border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: var(--blur-strong); -webkit-backdrop-filter: var(--blur-strong); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 24px 60px -26px rgba(0, 0, 0, 0.95);
+  touch-action: pan-y; user-select: none; -webkit-user-drag: none; -webkit-user-select: none; overflow: hidden; }
+.slide::before { content: ""; position: absolute; left: 5px; top: 5px; bottom: 5px; width: calc(var(--knob) + var(--drag, 0px)); border-radius: var(--r-pill); background: linear-gradient(90deg, rgba(201, 179, 138, 0.25), rgba(201, 179, 138, 0.05)); pointer-events: none; }
+.slide__knob { position: relative; z-index: 1; flex: none; width: var(--knob); height: var(--knob); display: grid; place-items: center; border-radius: 50%; background: linear-gradient(180deg, #fff, #e8e8e8); color: var(--black);
+  box-shadow: 0 0 0 6px rgba(255, 255, 255, 0.06), 0 10px 26px -8px rgba(255, 255, 255, 0.55); transform: translateX(var(--drag, 0px)); cursor: grab; transition: transform 0.45s var(--ease-out); }
+.slide__knob svg { width: 26px; height: 26px; }
+.slide.is-dragging .slide__knob { transition: none; cursor: grabbing; }
+.slide.is-dragging::before { transition: none; }
+.slide::before { transition: width 0.45s var(--ease-out); }
+.slide__text { flex: 1; text-align: center; font-size: 0.9375rem; font-weight: 600; letter-spacing: 0.02em; color: var(--white); opacity: var(--fade, 1); padding-right: 1.5rem; }
+.slide__chev { position: absolute; right: 1.15rem; display: flex; gap: 2px; opacity: var(--fade, 1); }
+.slide__chev i { width: 8px; height: 8px; border-top: 1.5px solid var(--white); border-right: 1.5px solid var(--white); transform: rotate(45deg); animation: chev 1.6s var(--ease) infinite; }
+.slide__chev i:nth-child(2) { animation-delay: 0.15s; }
+.slide__chev i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes chev { 0%, 100% { opacity: 0.25; } 40% { opacity: 1; } }
+.slide:hover .slide__knob { box-shadow: 0 0 0 8px rgba(255, 255, 255, 0.08), 0 10px 30px -6px rgba(255, 255, 255, 0.7); }
+.slide.is-done .slide__knob { transform: translateX(var(--max, 0px)); }
+.slide:focus-visible { outline: 2px solid var(--white); outline-offset: 4px; }
+
+/* ------------------------------------------- Larger screens: framed photo */
+@media (min-width: 900px) {
+  .landing { grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr); align-items: center; align-content: center; gap: 4rem; padding: calc(var(--header-h) + 2rem) max(var(--gutter), calc((100vw - var(--max)) / 2)) 3rem; }
+  .landing__content { grid-column: 1; grid-row: 1; gap: 1.1rem; }
+  .landing h1 { font-size: clamp(3.2rem, 1.6rem + 3.6vw, 5.2rem); text-shadow: none; }
+  .landing__lede { font-size: 1.0625rem; color: var(--grey); }
+  .landing__frame { position: relative; inset: auto; z-index: 1; grid-column: 2; grid-row: 1; justify-self: center; width: min(100%, 430px); aspect-ratio: 732 / 1080; overflow: visible;
+    transform: rotate(-4deg); animation: frame-in 1.2s var(--ease-out) both; }
+  .landing__photo { position: absolute; inset: 0; border-radius: 34px; transform: none; animation: none; box-shadow: 0 50px 120px -40px rgba(0, 0, 0, 1), 0 0 0 1px rgba(255, 255, 255, 0.14); }
+  .landing__frame::after { border-radius: 34px; background: linear-gradient(180deg, transparent 55%, rgba(5, 5, 5, 0.55)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25); }
+  .landing__frame::before { content: ""; position: absolute; inset: -14px; border-radius: 46px; z-index: -1;
+    background: linear-gradient(160deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.03)); border: 1px solid rgba(255, 255, 255, 0.14);
+    backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2); }
+  .landing__chip { display: grid; gap: 2px; position: absolute; z-index: 2; left: -54px; bottom: 54px; padding: 0.85rem 1.1rem; border-radius: 18px; transform: rotate(4deg);
+    background: linear-gradient(160deg, rgba(40, 40, 40, 0.7), rgba(12, 12, 12, 0.78)); border: 1px solid rgba(255, 255, 255, 0.16);
+    backdrop-filter: var(--blur-strong); -webkit-backdrop-filter: var(--blur-strong); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 24px 60px -20px rgba(0, 0, 0, 0.95);
+    transition: transform var(--dur-2) var(--ease); }
+  .landing__chip:hover { transform: rotate(4deg) translateY(-3px); }
+  .landing__chip-eyebrow { font-size: 0.625rem; letter-spacing: 0.16em; text-transform: uppercase; color: var(--champagne); font-weight: 700; }
+  .landing__chip strong { font-family: var(--font-display); font-weight: 400; font-size: 1.25rem; }
+  .landing__chip span:last-child { font-size: 0.8125rem; color: var(--grey); }
+  .landing__badge { display: inline-flex; align-items: center; gap: 6px; position: absolute; z-index: 2; right: -26px; top: 46px; padding: 0.5rem 0.9rem; border-radius: var(--r-pill); font-size: 0.8125rem; font-weight: 600; transform: rotate(4deg);
+    background: var(--white); color: var(--black); box-shadow: 0 16px 40px -14px rgba(255, 255, 255, 0.45); }
+  .landing__badge .icon { width: 15px; height: 15px; }
+  .landing__stats { max-width: 460px; }
+  .slide { max-width: 460px; }
+}
+@keyframes frame-in { from { opacity: 0; transform: rotate(-1deg) translateY(30px) scale(0.97); } to { opacity: 1; transform: rotate(-4deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .landing__photo, .landing__frame, .landing__content > * { animation: none; }
+  .slide__chev i { animation: none; opacity: 0.8; }
+}
+.slide__knob { touch-action: none; }
+@media (min-width: 900px) {
+  /* Fit the framed photo to the viewport height so it never crowds the edges. */
+  .landing__frame { width: min(100%, 430px, calc((100svh - 10rem) * 0.678)); }
+  .landing__badge { right: -14px; }
+  .landing__chip { background: linear-gradient(160deg, rgba(30, 30, 30, 0.88), rgba(10, 10, 10, 0.92)); }
+  .landing__chip strong { color: var(--white); }
+}

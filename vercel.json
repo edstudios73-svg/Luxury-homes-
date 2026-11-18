@@ -12,10 +12,6 @@
       "destination": "/api/index"
     },
     {
-      "source": "/properties",
-      "destination": "/"
-    },
-    {
       "source": "/properties/:slug",
       "destination": "/api/index"
     }
@@ -25,6 +21,11 @@
       "source": "/dashboard",
       "destination": "/bookings",
       "permanent": false
+    },
+    {
+      "source": "/properties",
+      "destination": "/residences",
+      "permanent": true
     }
   ],
   "functions": {

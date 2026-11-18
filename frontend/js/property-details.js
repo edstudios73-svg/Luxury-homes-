@@ -42,7 +42,7 @@ async function load() {
     root.innerHTML = `<div class="container page-top"><h1 class="visually-hidden">Residence unavailable</h1>${emptyState({
       title: missing ? 'This residence is not available' : 'This residence could not be loaded',
       text: missing ? 'It may have been unpublished. Browse our other residences instead.' : err.message,
-      action: '<a class="btn" href="/">Browse residences</a>',
+      action: '<a class="btn" href="/residences">Browse residences</a>',
     })}</div>`;
   }
 }
@@ -217,7 +217,7 @@ function render(p, related, reviews) {
 
   $('#back-btn').addEventListener('click', () => {
     const fromSite = document.referrer && new URL(document.referrer).origin === location.origin;
-    if (fromSite && history.length > 1) history.back(); else location.href = '/';
+    if (fromSite && history.length > 1) history.back(); else location.href = '/residences';
   });
   initAbout();
   initTabs();

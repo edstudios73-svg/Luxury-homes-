@@ -141,14 +141,14 @@ async function load({ append = false } = {}) {
     else grid.innerHTML = html || emptyState({
       title: 'No residences match this search',
       text: state.check_in ? 'Try different dates, fewer filters or another neighbourhood.' : 'Try removing a filter or searching another neighbourhood.',
-      action: '<a class="btn btn--outline" href="/">Show all residences</a>',
+      action: '<a class="btn btn--outline" href="/residences">Show all residences</a>',
     });
     $('#pagination').innerHTML = res.has_more
       ? `<button class="btn btn--outline" type="button" id="load-more">Show more residences</button><span>${grid.querySelectorAll('.property-card').length} of ${res.total}</span>`
       : '';
     $('#load-more')?.addEventListener('click', (e) => { e.currentTarget.disabled = true; page += 1; load({ append: true }); });
   } catch (err) {
-    grid.innerHTML = emptyState({ title: 'Residences could not be loaded', text: err.message, action: '<a class="btn btn--outline" href="/">Try again</a>' });
+    grid.innerHTML = emptyState({ title: 'Residences could not be loaded', text: err.message, action: '<a class="btn btn--outline" href="/residences">Try again</a>' });
   } finally {
     grid.setAttribute('aria-busy', 'false');
     observeReveals();

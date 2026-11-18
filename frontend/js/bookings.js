@@ -65,13 +65,13 @@ function renderList() {
     : emptyState({
       title: bookings.length ? 'Nothing here' : 'No bookings yet',
       text: bookings.length ? 'You have no bookings with this status.' : 'Choose a residence, pick your dates and reserve in a few minutes.',
-      action: '<a class="btn" href="/">Find a residence</a>',
+      action: '<a class="btn" href="/residences">Find a residence</a>',
     });
 }
 
 async function renderPage() {
   const settings = await getSettings().catch(() => ({}));
-  $('#bk-actions').innerHTML = `<a class="btn" href="/">${icon('plus')} New booking</a>`;
+  $('#bk-actions').innerHTML = `<a class="btn" href="/residences">${icon('plus')} New booking</a>`;
   const guest = guestDetails();
   root.innerHTML = `
     <div class="bk-layout">

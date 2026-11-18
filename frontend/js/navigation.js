@@ -1,4 +1,4 @@
-// Site header: the wordmark and a two-item segmented navigation (Home, Bookings).
+// Site header: the logo (→ landing page) and a two-item segmented navigation (Residences, Bookings).
 // The site intentionally has no footer, menu, saved or profile pages.
 import { icon } from './utils.js';
 
@@ -9,13 +9,13 @@ const BOOKING_PATHS = ['/bookings', '/booking', '/confirmation', '/payment-callb
 export function renderHeader(el) {
   const path = location.pathname;
   const inBookings = BOOKING_PATHS.includes(path);
-  const onHome = path === '/' || path === '/properties' || path.startsWith('/properties/');
+  const onResidences = path === '/residences' || path.startsWith('/properties/');
   el.className = 'site-header';
   el.innerHTML = `
     <div class="container">
       ${brand}
       <nav class="segnav" aria-label="Main">
-        <a href="/" ${onHome ? 'aria-current="page"' : ''}>${icon('home')}<span>Home</span></a>
+        <a href="/residences" ${onResidences ? 'aria-current="page"' : ''}>${icon('home')}<span>Residences</span></a>
         <a href="/bookings" ${inBookings ? 'aria-current="page"' : ''}>${icon('calendar')}<span>Bookings</span></a>
       </nav>
     </div>`;

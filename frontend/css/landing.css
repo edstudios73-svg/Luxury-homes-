@@ -17,7 +17,7 @@
 
 /* ------------------------------------------------- Photo (phones: full bleed) */
 .landing__frame { position: absolute; inset: 0; z-index: -1; margin: 0; overflow: hidden; }
-.landing__photo { width: 100%; height: 100%; object-fit: cover; object-position: 50% 28%; transform: scale(1.06); animation: hero-settle 2.4s var(--ease-out) forwards; }
+.landing__photo { width: 100%; height: 100%; object-fit: cover; object-position: 50% 35%; transform: scale(1.06); animation: hero-settle 2.4s var(--ease-out) forwards; }
 .landing__frame::after { content: ""; position: absolute; inset: 0; background:
   linear-gradient(180deg, rgba(5, 5, 5, 0.55) 0%, rgba(5, 5, 5, 0) 18%, rgba(5, 5, 5, 0) 38%, rgba(5, 5, 5, 0.82) 64%, var(--black) 88%); pointer-events: none; }
 .landing__chip, .landing__badge { display: none; }
@@ -70,7 +70,7 @@
   .landing__content { grid-column: 1; grid-row: 1; gap: 1.1rem; }
   .landing h1 { font-size: clamp(3.2rem, 1.6rem + 3.6vw, 5.2rem); text-shadow: none; }
   .landing__lede { font-size: 1.0625rem; color: var(--grey); }
-  .landing__frame { position: relative; inset: auto; z-index: 1; grid-column: 2; grid-row: 1; justify-self: center; width: min(100%, 430px); aspect-ratio: 732 / 1080; overflow: visible;
+  .landing__frame { position: relative; inset: auto; z-index: 1; grid-column: 2; grid-row: 1; justify-self: center; width: min(100%, 430px); aspect-ratio: 736 / 1102; overflow: visible;
     transform: rotate(-4deg); animation: frame-in 1.2s var(--ease-out) both; }
   .landing__photo { position: absolute; inset: 0; border-radius: 34px; transform: none; animation: none; box-shadow: 0 50px 120px -40px rgba(0, 0, 0, 1), 0 0 0 1px rgba(255, 255, 255, 0.14); }
   .landing__frame::after { border-radius: 34px; background: linear-gradient(180deg, transparent 55%, rgba(5, 5, 5, 0.55)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25); }
@@ -100,7 +100,7 @@
 .slide__knob { touch-action: none; }
 @media (min-width: 900px) {
   /* Fit the framed photo to the viewport height so it never crowds the edges. */
-  .landing__frame { width: min(100%, 430px, calc((100svh - 10rem) * 0.678)); }
+  .landing__frame { width: min(100%, 430px, calc((100svh - 10rem) * 0.668)); }
   .landing__badge { right: -14px; }
   .landing__chip { background: linear-gradient(160deg, rgba(30, 30, 30, 0.88), rgba(10, 10, 10, 0.92)); }
   .landing__chip strong { color: var(--white); }

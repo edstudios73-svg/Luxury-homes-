@@ -1,20 +1,6 @@
-// Landing page: live stats from the catalogue and the "slide to explore" control.
+// Landing page: the "slide to explore" control.
 // The slider is a normal link, so a tap, a click or Enter opens the residences; dragging the
 // house knob to the end does the same with a little more ceremony.
-import { api } from './api.js';
-
-const money = (pesewas) => `GHS ${(pesewas / 100).toLocaleString('en-GB', { maximumFractionDigits: 0 })}`;
-
-// Real numbers only: count and starting price of the bookable (non-demo) residences.
-api.get('/properties?pageSize=30').then((res) => {
-  const real = res.items.filter((p) => !p.is_demo);
-  if (!real.length) return;
-  document.querySelector('[data-stat="count"]').textContent = real.length;
-  document.querySelector('[data-stat="from"]').textContent = money(Math.min(...real.map((p) => p.nightly_rate)));
-  const pent = real.find((p) => p.slug === 'the-platinum-penthouse');
-  if (pent) document.querySelector('[data-chip-price]').textContent = `${money(pent.nightly_rate)} / night`;
-}).catch(() => { /* keep the static figures */ });
-
 const slide = document.getElementById('explore');
 const knob = slide.querySelector('.slide__knob');
 let startX = 0;

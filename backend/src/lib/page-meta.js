@@ -4,13 +4,41 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { config } from '../config.js';
 import { one } from '../db/index.js';
-import { CATEGORIES } from '../services/properties.js';
+import { CATALOGUE_PAGE_SIZE, CATEGORIES, defaultCatalogue, findPublishedBySlug, propertyPayload } from '../services/properties.js';
 
 const pagesDir = path.join(config.frontendRoot, 'pages');
 const cache = new Map();
 
 const escAttr = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const absolute = (url, site) => (/^https?:\/\//.test(url) ? url : `${site}${url.startsWith('/') ? '' : '/'}${url}`);
+
+// Site photos ship as WebP with an 800px phone copy (see components.js photoUrl/photoSrcset).
+const SITE_PHOTO = /^(\/assets\/images\/(?:library|residences\/[\w-]+)\/)([\w.-]+)\.jpg$/;
+const CARD_SIZES = '(min-width: 1180px) 25vw, (min-width: 640px) 50vw, 100vw';
+function imagePreload(url, sizes) {
+  const m = SITE_PHOTO.exec(url || '');
+  if (!m) return url ? `  <link rel="preload" as="image" href="${escAttr(url)}" fetchpriority="high">\n` : '';
+  return `  <link rel="preload" as="image" type="image/webp" imagesrcset="${m[1]}sm/${m[2]}.webp 800w, ${m[1]}${m[2]}.webp 1400w" imagesizes="${sizes}" fetchpriority="high">\n`;
+}
+/** Embeds data for the page script as inert JSON (allowed by the CSP; never executed). */
+const dataBlock = (id, data) => `  <script type="application/json" id="${id}">${JSON.stringify(data).replace(/</g, '\\u003c')}</script>\n`;
+
+/**
+ * The residences list with its first page of results already inside, plus preloads for the first
+ * photos, so cards and images appear without waiting for a separate API round trip.
+ */
+export async function residencesPageHtml(siteUrl = config.appUrl) {
+  const html = pageHtml('residences.html', siteUrl);
+  if (!config.databaseUrl) return html;
+  try {
+    const catalogue = await defaultCatalogue();
+    const preloads = catalogue.items.slice(0, 4).map((c) => imagePreload(c.cover_image?.url, CARD_SIZES)).join('');
+    return html.replace('</head>', `${preloads}</head>`).replace('</body>', `${dataBlock('initial-catalogue', { page_size: CATALOGUE_PAGE_SIZE, ...catalogue })}</body>`);
+  } catch (err) {
+    console.error('[page-meta] catalogue', err.message);
+    return html;
+  }
+}
 
 /** Reads a page from frontend/pages and fills in the site URL used by canonical and Open Graph tags. */
 export function pageHtml(file, siteUrl = config.appUrl) {
@@ -83,7 +111,15 @@ export async function propertyPageHtml(slug, siteUrl = config.appUrl) {
     provider: { '@type': 'Organization', name: 'Aurelia Residence', url: siteUrl },
   };
   const ld = `  <script type="application/ld+json">${JSON.stringify(jsonLd).replace(/</g, '\\u003c')}</script>\n`;
-  return out.replace('</head>', `${ld}</head>`);
+  out = out.replace('</head>', `${imagePreload(p.cover_url, '100vw')}${ld}</head>`);
+  // The page script renders straight from this instead of fetching it again.
+  try {
+    const payload = await propertyPayload(await findPublishedBySlug(p.slug));
+    out = out.replace('</body>', `${dataBlock('initial-property', payload)}</body>`);
+  } catch (err) {
+    console.error('[page-meta] property payload', err.message);
+  }
+  return out;
 }
 
 /** Web app manifest for "Add to home screen". */

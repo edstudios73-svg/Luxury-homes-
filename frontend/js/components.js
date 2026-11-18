@@ -14,7 +14,7 @@ export function photoUrl(url, { small = false } = {}) {
 /** srcset attribute (phone + full size) for a site photo, or '' for other images. */
 export function photoSrcset(url, sizes = '100vw') {
   const safe = safeUrl(url);
-  return SITE_PHOTO.test(safe) ? ` srcset="${esc(photoUrl(safe, { small: true }))} 720w, ${esc(photoUrl(safe))} 1400w" sizes="${sizes}"` : '';
+  return SITE_PHOTO.test(safe) ? ` srcset="${esc(photoUrl(safe, { small: true }))} 800w, ${esc(photoUrl(safe))} 1400w" sizes="${sizes}"` : '';
 }
 
 /** <img> using the WebP and phone-sized variants when they exist. */
@@ -29,7 +29,7 @@ export function propertyCard(p, { eager = false } = {}) {
   return `
   <article class="property-card" data-property-id="${p.id}">
     <div class="property-card__media">
-      ${img ? responsiveImg(img, { eager, sizes: '(min-width: 1100px) 33vw, (min-width: 640px) 50vw, 100vw' }) : ''}
+      ${img ? responsiveImg(img, { eager, sizes: '(min-width: 1180px) 25vw, (min-width: 640px) 50vw, 100vw' }) : ''}
       <div class="property-card__tags">
         ${p.is_demo ? '<span class="tag tag--demo" title="Demonstration data, not a real listing">Demo listing</span>' : `<span class="tag">${esc(p.category_label)}</span>`}
         ${p.featured ? '<span class="tag tag--light">Signature</span>' : ''}

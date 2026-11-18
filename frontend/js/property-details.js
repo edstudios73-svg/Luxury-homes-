@@ -25,8 +25,12 @@ let settings = {};
 
 async function load() {
   try {
+    // The server embeds the residence in the page (see propertyPageHtml), so only live data is fetched.
+    let embedded = null;
+    try { embedded = JSON.parse(document.getElementById('initial-property')?.textContent || 'null'); } catch { /* fetch instead */ }
+    if (embedded?.property?.slug !== slug) embedded = null;
     const [{ property: p, related }, avail, reviews, s] = await Promise.all([
-      api.get(`/properties/${encodeURIComponent(slug)}`),
+      embedded || api.get(`/properties/${encodeURIComponent(slug)}`),
       api.get(`/properties/${encodeURIComponent(slug)}/availability?months=6`),
       api.get(`/properties/${encodeURIComponent(slug)}/reviews`).catch(() => ({ count: 0, items: [] })),
       getSettings(),

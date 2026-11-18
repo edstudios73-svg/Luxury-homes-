@@ -12,6 +12,10 @@
       "destination": "/api/index"
     },
     {
+      "source": "/residences",
+      "destination": "/api/index"
+    },
+    {
       "source": "/properties/:slug",
       "destination": "/api/index"
     }
@@ -30,7 +34,7 @@
   ],
   "functions": {
     "api/index.js": {
-      "includeFiles": "{supabase/migrations/**,frontend/pages/property-details.html,frontend/assets/og/**}",
+      "includeFiles": "{supabase/migrations/**,frontend/pages/property-details.html,frontend/pages/residences.html,frontend/assets/og/**}",
       "maxDuration": 30
     }
   },

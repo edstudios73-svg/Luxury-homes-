@@ -28,6 +28,12 @@ let amenityNames = {};
 let categories = [];
 let lastTotal = null; // total for the "All" pill when no filters are active
 
+// The server embeds the unfiltered first page in the HTML (see residencesPageHtml); use it once.
+let initialCatalogue = (() => {
+  try { return JSON.parse(document.getElementById('initial-catalogue')?.textContent || 'null'); } catch { return null; }
+})();
+const isUnfiltered = () => !location.search || location.search === '?';
+
 const grid = $('#property-grid');
 const form = $('#filters-form');
 
@@ -127,16 +133,18 @@ async function load({ append = false } = {}) {
   const q = query();
   history.replaceState(null, '', `${location.pathname}${toQuery(q)}`);
   renderActive();
-  if (!append) {
+  const embedded = !append && page === 1 && isUnfiltered() && initialCatalogue;
+  initialCatalogue = null;
+  if (!append && !embedded) {
     grid.setAttribute('aria-busy', 'true');
     grid.innerHTML = skeletonCards(6);
     $('#pagination').innerHTML = '';
   }
   try {
-    const res = await api.get(`/properties${toQuery({ ...q, page, pageSize: PAGE_SIZE })}`);
+    const res = embedded || await api.get(`/properties${toQuery({ ...q, page, pageSize: PAGE_SIZE })}`);
     lastTotal = state.category.length || state.destination || state.check_in || state.guests ? null : res.total;
     if (categories.length) renderPills(lastTotal ?? categories.reduce((s, c) => s + c.count, 0));
-    const html = res.items.map((p, i) => propertyCard(p, { eager: !append && i < 3 })).join('');
+    const html = res.items.map((p, i) => propertyCard(p, { eager: !append && i < 4 })).join('');
     if (append) grid.insertAdjacentHTML('beforeend', html);
     else grid.innerHTML = html || emptyState({
       title: 'No residences match this search',

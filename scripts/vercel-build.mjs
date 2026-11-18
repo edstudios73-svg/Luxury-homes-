@@ -59,7 +59,6 @@ function optimise(html) {
 // Page file → served filename. The development payment sandbox is never published.
 const pages = {
   'index.html': 'index.html',
-  'residences.html': 'residences.html',
   'property-details.html': 'property-details.html',
   'bookings.html': 'bookings.html',
   'booking.html': 'booking.html',
@@ -86,8 +85,10 @@ for (const [from, to] of Object.entries(pages)) {
 // previews). On Vercel's build machine, point it at the same versioned bundles; the original
 // /css and /js files stay published too, so the page works either way.
 if (process.env.VERCEL) {
-  const file = path.join(src, 'pages', 'property-details.html');
-  fs.writeFileSync(file, optimise(fs.readFileSync(file, 'utf8')));
+  for (const name of ['property-details.html', 'residences.html']) {
+    const file = path.join(src, 'pages', name);
+    fs.writeFileSync(file, optimise(fs.readFileSync(file, 'utf8')));
+  }
 }
 fs.writeFileSync(path.join(out, 'site.webmanifest'), JSON.stringify({
   name: 'Aurelia Residence',

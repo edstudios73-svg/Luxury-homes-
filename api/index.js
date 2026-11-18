@@ -7,7 +7,7 @@ import { seedDemoIfEmpty } from '../backend/src/db/demo.js';
 import { initDb, one, run } from '../backend/src/db/index.js';
 import { readJson, sendJson } from '../backend/src/lib/http.js';
 import { safeEqual } from '../backend/src/lib/security.js';
-import { propertyPageHtml } from '../backend/src/lib/page-meta.js';
+import { propertyPageHtml, residencesPageHtml } from '../backend/src/lib/page-meta.js';
 import { handleApi } from '../backend/src/server.js';
 import { runMaintenance } from '../backend/src/services/jobs.js';
 
@@ -31,6 +31,20 @@ function ensureReady() {
 
 export default async function handler(req, res) {
   const url = new URL(req.url, 'http://localhost');
+
+  // The residences list is rendered here with its first page of results inside, so cards and photos
+  // appear at once. Cached at the edge and served stale while a fresh copy is made in the background.
+  if (url.pathname === '/residences' || url.pathname === '/residences/') {
+    let html;
+    try {
+      await ensureReady();
+      html = await residencesPageHtml(siteUrl(req));
+    } catch {
+      html = await residencesPageHtml(siteUrl(req)).catch(() => '');
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=0, s-maxage=60, stale-while-revalidate=86400' });
+    return res.end(html);
+  }
 
   // Residence pages are rendered here so shared links show that residence's photo, name and price.
   const residence = /^\/properties\/([a-z0-9-]{1,100})\/?$/.exec(url.pathname);

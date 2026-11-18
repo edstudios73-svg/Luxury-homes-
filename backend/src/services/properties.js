@@ -92,8 +92,26 @@ export async function findPublishedBySlug(slug) {
   return await one("SELECT * FROM properties WHERE slug = :slug AND status = 'published'", { slug });
 }
 
+/** GET /properties/:slug payload: the residence plus up to three related cards. */
+export async function propertyPayload(p) {
+  const related = await all(
+    `SELECT p.*, c.cover_url, c.cover_alt FROM ${CARD_FROM} WHERE p.status = 'published' AND p.id <> :id AND (p.category = :c OR p.city = :city)
+     ORDER BY p.pinned DESC, p.featured DESC LIMIT 3`,
+    { id: p.id, c: p.category, city: p.city },
+  );
+  return { property: await toDetail(p), related: await Promise.all(related.map(toCard)) };
+}
+
+export const CATALOGUE_PAGE_SIZE = 9;
+/** The unfiltered first page of the catalogue, shaped exactly like GET /properties. */
+export async function defaultCatalogue() {
+  const filters = { destination: '', guests: null, bedrooms: null, bathrooms: null, priceMin: null, priceMax: null, categories: [], amenities: [], sort: 'recommended' };
+  const result = await searchProperties(filters, { offset: 0, size: CATALOGUE_PAGE_SIZE });
+  return { ...result, page: 1, page_size: CATALOGUE_PAGE_SIZE, has_more: result.items.length < result.total };
+}
+
 const SORTS = {
-  recommended: 'p.featured DESC, p.created_at DESC, p.id',
+  recommended: 'p.pinned DESC, p.featured DESC, p.created_at DESC, p.id',
   price_asc: 'p.nightly_rate ASC',
   price_desc: 'p.nightly_rate DESC',
   newest: 'p.created_at DESC',

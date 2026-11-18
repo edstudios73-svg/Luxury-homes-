@@ -6,7 +6,7 @@ import { config } from './config.js';
 import { closeDb, initDb } from './db/index.js';
 import { clientIp, HttpError, sendJson, sendText } from './lib/http.js';
 import { Router } from './lib/router.js';
-import { pageHtml, propertyPageHtml, webManifest } from './lib/page-meta.js';
+import { pageHtml, propertyPageHtml, residencesPageHtml, webManifest } from './lib/page-meta.js';
 import { rateLimit } from './lib/security.js';
 import { adminRoutes } from './routes/admin.js';
 import { authRoutes, loadUser } from './routes/auth.js';
@@ -168,6 +168,7 @@ async function handleStatic(req, res, url) {
   }
 
   const clean = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
+  if (clean === '/residences') return sendHtml(res, 200, await residencesPageHtml());
   if (PAGES[clean]) return sendHtml(res, 200, pageHtml(PAGES[clean]));
   const residence = /^\/properties\/([a-z0-9-]{1,100})$/.exec(clean);
   if (residence) return sendHtml(res, 200, await propertyPageHtml(residence[1]));

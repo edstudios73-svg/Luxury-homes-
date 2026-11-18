@@ -4,15 +4,15 @@ import { Router } from '../lib/router.js';
 import { rateLimit } from '../lib/security.js';
 import { isIsoDate, pageParams, Validator } from '../lib/validate.js';
 import { quoteStay } from '../services/bookings.js';
-import { availabilityWindow, CARD_FROM, CATEGORIES, findPublishedBySlug, searchProperties, toCard, toDetail } from '../services/properties.js';
+import { availabilityWindow, CARD_FROM, CATEGORIES, findPublishedBySlug, propertyPayload, searchProperties, toCard } from '../services/properties.js';
 import { publicSettings } from '../services/settings.js';
 
 export const publicRoutes = new Router();
 
 // Public catalogue data is cached briefly at the CDN edge (see ctx.cache in server.js), so most
 // visitors never wait on the database. Availability is re-checked whenever a stay is quoted or booked.
-const CACHE_LONG = 's-maxage=300, stale-while-revalidate=3600';
-const CACHE_SHORT = 's-maxage=30, stale-while-revalidate=300';
+const CACHE_LONG = 's-maxage=300, stale-while-revalidate=86400';
+const CACHE_SHORT = 's-maxage=30, stale-while-revalidate=86400';
 
 publicRoutes.get('/settings', async (ctx) => { ctx.cache = CACHE_SHORT; return publicSettings(); });
 
@@ -45,20 +45,19 @@ publicRoutes.get('/properties', async (ctx) => {
 
 publicRoutes.get('/properties/featured', async (ctx) => {
   ctx.cache = CACHE_SHORT;
-  const rows = await all(`SELECT p.*, c.cover_url, c.cover_alt FROM ${CARD_FROM} WHERE p.status = 'published' ORDER BY p.featured DESC, p.created_at DESC LIMIT 6`);
+  const rows = await all(`SELECT p.*, c.cover_url, c.cover_alt FROM ${CARD_FROM} WHERE p.status = 'published' ORDER BY p.pinned DESC, p.featured DESC, p.created_at DESC LIMIT 6`);
   return Promise.all(rows.map(toCard));
 });
 
 publicRoutes.get('/properties/:slug', async (ctx) => {
-  ctx.cache = 's-maxage=60, stale-while-revalidate=600';
+  ctx.cache = 's-maxage=60, stale-while-revalidate=86400';
   const p = await findPublishedBySlug(ctx.params.slug);
   if (!p) throw notFound('This property is not available.');
-  const related = await all(`SELECT p.*, c.cover_url, c.cover_alt FROM ${CARD_FROM} WHERE p.status = 'published' AND p.id <> :id AND (p.category = :c OR p.city = :city) ORDER BY p.featured DESC LIMIT 3`, { id: p.id, c: p.category, city: p.city });
-  return { property: await toDetail(p), related: await Promise.all(related.map(toCard)) };
+  return await propertyPayload(p);
 });
 
 publicRoutes.get('/properties/:slug/availability', async (ctx) => {
-  ctx.cache = 's-maxage=10, stale-while-revalidate=30';
+  ctx.cache = 's-maxage=10, stale-while-revalidate=600'; // display only: reservations re-check availability
   const p = await findPublishedBySlug(ctx.params.slug);
   if (!p) throw notFound('This property is not available.');
   const from = ctx.query.get('from');

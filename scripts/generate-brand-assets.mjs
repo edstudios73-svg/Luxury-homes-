@@ -56,9 +56,9 @@ function siteCard(items) {
     <div class="left">
       <img class="logo" src="${BASE}/assets/brand/logo.png" alt="">
       <div>
-        <p class="eyebrow">Luxury short stays · Accra</p>
+        <p class="eyebrow">Luxury short stays · Accra &amp; Aburi</p>
         <h1 class="serif">Stay somewhere <em>extraordinary.</em></h1>
-        <p class="sub">Penthouses, suites and villas in Osu, East Legon and East Trassaco. Reserve in minutes, no account needed.</p>
+        <p class="sub">Penthouses, suites and villas in Accra and the green hills of Aburi. Reserve in minutes, no account needed.</p>
       </div>
       <div class="row"><span class="pill pill--solid">Book instantly</span><span class="pill">Mobile Money or card</span><span class="pill">GHS pricing</span></div>
     </div>
@@ -83,7 +83,7 @@ function residenceCard(p) {
     <div class="content">
       <img class="logo" src="${BASE}/assets/brand/logo.png" alt="">
       <div>
-        <p class="eyebrow">${esc(p.category_label)} · Accra</p>
+        <p class="eyebrow">${esc(p.category_label)} · ${esc(p.city === 'Accra' ? 'Accra' : p.area)}</p>
         <h1 class="serif">${esc(p.name)}</h1>
         <p class="loc">${esc(p.area)}, ${esc(p.city)}</p>
       </div>
@@ -127,7 +127,7 @@ async function shoot(html, file, { width = 1200, height = 630, type = 'jpeg', tr
 const res = await fetch(`${BASE}/api/properties?pageSize=30`).then((r) => r.json());
 const real = res.items.filter((p) => !p.is_demo && p.cover_image);
 const pick = (slug) => real.find((p) => p.slug === slug);
-const trio = [pick('the-obsidian-villa'), pick('the-platinum-penthouse'), pick('the-ivory-suite')].filter(Boolean);
+const trio = [pick('the-obsidian-villa'), pick('glasshouse-residence'), pick('the-platinum-penthouse')].filter(Boolean);
 while (trio.length < 3 && real[trio.length]) trio.push(real[trio.length]);
 await shoot(siteCard(trio), path.join(assets, 'images', 'og-image.jpg'));
 for (const p of real) await shoot(residenceCard(p), path.join(assets, 'og', `${p.slug}.jpg`));

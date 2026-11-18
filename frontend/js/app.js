@@ -29,53 +29,11 @@ document.addEventListener('click', async (e) => {
   } catch { /* share sheet dismissed */ }
 });
 
-// ------------------------------------------------------------ Motion
-const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-let revealObserver;
-/** Reveal elements with .reveal / .reveal-stagger once, as they scroll into view. */
+// ------------------------------------------------------------ Static layout
+// The site is intentionally static: no scroll reveals, page fades or motion effects.
+// Kept so existing callers work: content marked .reveal is simply shown at once.
 export function observeReveals(root = document) {
-  const items = root.querySelectorAll('.reveal:not(.is-visible), .reveal-stagger:not(.is-visible)');
-  if (reduceMotion || !('IntersectionObserver' in window)) {
-    items.forEach((el) => el.classList.add('is-visible'));
-    return;
-  }
-  revealObserver ??= new IntersectionObserver((entries) => {
-    for (const entry of entries) {
-      if (entry.isIntersecting) {
-        entry.target.classList.add('is-visible');
-        revealObserver.unobserve(entry.target);
-      }
-    }
-  }, { rootMargin: '0px 0px -8% 0px', threshold: 0.08 });
-  items.forEach((el) => revealObserver.observe(el));
-}
-
-// Pointer-follow light on interactive glass (fine pointers only).
-if (window.matchMedia('(pointer: fine)').matches && !reduceMotion) {
-  document.addEventListener('pointermove', (e) => {
-    const el = e.target.closest?.('.glass--interactive');
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    el.style.setProperty('--mx', `${e.clientX - r.left}px`);
-    el.style.setProperty('--my', `${e.clientY - r.top}px`);
-  }, { passive: true });
-}
-
-// Page transitions: browsers with cross-document View Transitions use CSS; others get a quick fade.
-const supportsViewTransitions = 'onpagereveal' in window || CSS.supports?.('view-transition-name', 'none') && 'PageRevealEvent' in window;
-if (!supportsViewTransitions && !reduceMotion) {
-  document.documentElement.classList.add('page-enter');
-  document.addEventListener('click', (e) => {
-    const a = e.target.closest('a[href]');
-    if (!a || e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || a.target === '_blank' || a.hasAttribute('download')) return;
-    const url = new URL(a.href, location.href);
-    if (url.origin !== location.origin || url.pathname.startsWith('/api/') || (url.pathname === location.pathname && url.hash)) return;
-    e.preventDefault();
-    document.body.classList.add('is-leaving');
-    setTimeout(() => { location.href = url.href; }, 200);
-  });
-  window.addEventListener('pageshow', () => document.body.classList.remove('is-leaving'));
+  root.querySelectorAll('.reveal:not(.is-visible), .reveal-stagger:not(.is-visible)').forEach((el) => el.classList.add('is-visible'));
 }
 
 // ------------------------------------------------------------ Bootstrap

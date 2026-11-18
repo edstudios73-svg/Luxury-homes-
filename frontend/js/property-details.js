@@ -70,7 +70,7 @@ function mosaic(images) {
   const cls = n === 1 ? 'pd-mosaic--1' : n === 2 ? 'pd-mosaic--2' : n === 3 ? 'pd-mosaic--3' : '';
   return `<div class="pd-mosaic ${cls}">${shown.map((img, i) => {
     const more = i === shown.length - 1 && n > 4 ? `<span class="pd-mosaic__more"><span>${n - 3}+</span>Images</span>` : '';
-    return `<button type="button" data-photo="${i}" aria-label="${more ? `View all ${n} photos` : `Open photo ${i + 1} of ${n}`}"><img src="${esc(photoUrl(img.url))}"${photoSrcset(img.url, i === 0 ? '(min-width: 1000px) 40vw, 100vw' : '(min-width: 1000px) 20vw, 50vw')} alt="${esc(img.alt)}" loading="lazy" decoding="async">${more}</button>`;
+    return `<button type="button" data-photo="${i}" aria-label="${more ? `View all ${n} photos` : `Open photo ${i + 1} of ${n}`}"><img src="${esc(photoUrl(img.url))}"${photoSrcset(img.url, i === 0 ? '(min-width: 1000px) 40vw, 100vw' : '(min-width: 1000px) 20vw, 50vw')} alt="${esc(img.alt)}" decoding="async">${more}</button>`;
   }).join('')}</div>`;
 }
 
@@ -272,7 +272,7 @@ function initGallery(images) {
   const thumbs = $('#lightbox-thumbs');
   let index = 0;
   let lastFocus;
-  thumbs.innerHTML = images.map((im, i) => `<button type="button" data-thumb="${i}" aria-label="Photo ${i + 1}"><img src="${esc(photoUrl(im.url, { small: true }))}" alt="" loading="lazy" decoding="async"></button>`).join('');
+  thumbs.innerHTML = images.map((im, i) => `<button type="button" data-thumb="${i}" aria-label="Photo ${i + 1}"><img src="${esc(photoUrl(im.url, { small: true }))}" alt="" decoding="async"></button>`).join('');
   const show = (i) => {
     index = (i + images.length) % images.length;
     img.src = photoUrl(images[index].url);

@@ -25,7 +25,7 @@ function ticket(b) {
   const deadline = b.can_pay && b.payment_deadline ? new Date(b.payment_deadline) : null;
   return `<article class="ticket">
     <div class="ticket__media">
-      ${img ? `<img src="${esc(photoUrl(img.url, { small: true }))}" alt="" loading="lazy" decoding="async">` : ''}
+      ${img ? `<img src="${esc(photoUrl(img.url, { small: true }))}" alt="" decoding="async">` : ''}
       <span class="ticket__status">${statusBadge(b.status, b.status_label)}</span>
     </div>
     <div class="ticket__body">
@@ -204,7 +204,7 @@ function bindActions(m, b) {
       reload();
     } catch (err) { toast(err.message, 'error'); }
   });
-  m.el.querySelector('[data-review]')?.addEventListener('click', () => { m.close(); setTimeout(() => openReview(b), 220); });
+  m.el.querySelector('[data-review]')?.addEventListener('click', () => { m.close(); openReview(b); });
 }
 
 function openReview(b) {

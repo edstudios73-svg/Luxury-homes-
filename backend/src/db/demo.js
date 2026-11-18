@@ -10,27 +10,27 @@ const IMG = (id) => `/assets/images/library/${id}.jpg`;
 const DEMO = [
   {
     name: 'Glasshouse Residence', category: 'luxury_home', city: 'Accra', area: 'East Legon', region: 'Greater Accra',
-    bedrooms: 5, bathrooms: 5, living_areas: 3, max_guests: 10, nightly: 8500, weekly: 54000, monthly: 210000, featured: 1,
+    bedrooms: 5, bathrooms: 5, living_areas: 3, max_guests: 10, nightly: 2000, weekly: null, monthly: null, featured: 1,
     summary: 'A five-bedroom glass and timber home with a private pool and garden.',
     images: ['1600585154340-be6161a56a0c', '1600607687939-ce8a6c25118c', '1600607687644-c7171b42498f', '1600566752355-35792bedcfea', '1484154218962-a197022b5858'],
     amenities: ['wifi', 'air_conditioning', 'backup_power', 'water_storage', 'kitchen', 'parking', 'pool', 'security', 'housekeeping', 'smart_tv', 'garden'],
-    fees: [{ label: 'Cleaning fee', amount: 60000, charge_type: 'per_stay' }],
+    fees: [],
   },
   {
     name: 'The Linear House', category: 'modern_house', city: 'Accra', area: 'Airport Residential', region: 'Greater Accra',
-    bedrooms: 4, bathrooms: 4, living_areas: 2, max_guests: 8, nightly: 6200, weekly: 39000, monthly: null, featured: 1,
+    bedrooms: 4, bathrooms: 4, living_areas: 2, max_guests: 8, nightly: 2000, weekly: null, monthly: null, featured: 1,
     summary: 'Clean-lined four-bedroom house with an infinity pool and open-plan living.',
     images: ['1580587771525-78b9dba3b914', '1600210492486-724fe5c67fb0', '1631049307264-da0ec9d70304', '1600566752355-35792bedcfea'],
     amenities: ['wifi', 'air_conditioning', 'backup_power', 'water_storage', 'kitchen', 'parking', 'pool', 'security', 'workspace', 'washer'],
-    fees: [{ label: 'Cleaning fee', amount: 45000, charge_type: 'per_stay' }],
+    fees: [],
   },
   {
     name: 'Cantonments Sky Suite', category: 'luxury_apartment', city: 'Accra', area: 'Cantonments', region: 'Greater Accra',
-    bedrooms: 2, bathrooms: 2, living_areas: 1, max_guests: 4, nightly: 3200, weekly: 20500, monthly: 78000, featured: 1,
+    bedrooms: 2, bathrooms: 2, living_areas: 1, max_guests: 4, nightly: 2000, weekly: null, monthly: null, featured: 1,
     summary: 'High-floor two-bedroom apartment with floor-to-ceiling windows and a city view.',
     images: ['1618221195710-dd6b41faaea6', '1600607687644-c7171b42498f', '1484154218962-a197022b5858', '1600566752355-35792bedcfea'],
     amenities: ['wifi', 'air_conditioning', 'backup_power', 'kitchen', 'parking', 'gym', 'security', 'elevator', 'smart_tv', 'balcony'],
-    fees: [{ label: 'Cleaning fee', amount: 25000, charge_type: 'per_stay' }],
+    fees: [],
   }
 ];
 

@@ -385,7 +385,7 @@ function initPhotos(p) {
   const grid = $('#photo-grid');
   const paint = () => {
     grid.innerHTML = images.length ? images.map((img, i) => `<figure class="photo ${img.is_cover ? 'is-cover' : ''}" data-img="${img.id}">
-      <img src="${esc(safeUrl(img.url))}" alt="${esc(img.alt)}" loading="lazy">
+      <img src="${esc(safeUrl(img.url))}" alt="${esc(img.alt)}">
       ${img.is_cover ? '<span class="tag photo__cover">Cover</span>' : ''}
       <figcaption class="photo__bar">
         <button type="button" data-act="left" aria-label="Move earlier" ${i === 0 ? 'disabled' : ''}>${icon('chevron-left')}</button>

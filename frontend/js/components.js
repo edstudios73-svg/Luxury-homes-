@@ -19,7 +19,7 @@ export function photoSrcset(url, sizes = '100vw') {
 
 /** <img> using the WebP and phone-sized variants when they exist. */
 export function responsiveImg(img, { eager = false, sizes = '100vw', cls = '' } = {}) {
-  return `<img class="${cls}" src="${esc(photoUrl(img.url))}"${photoSrcset(img.url, sizes)} alt="${esc(img.alt)}" loading="${eager ? 'eager' : 'lazy'}" ${eager ? 'fetchpriority="high"' : ''} decoding="async" width="800" height="580">`;
+  return `<img class="${cls}" src="${esc(photoUrl(img.url))}"${photoSrcset(img.url, sizes)} alt="${esc(img.alt)}" loading="eager" ${eager ? 'fetchpriority="high"' : ''} decoding="async" width="800" height="580">`;
 }
 
 /** Property card: photo, price, name, location, specs and two actions (view, reserve). */
@@ -37,7 +37,7 @@ export function propertyCard(p, { eager = false } = {}) {
       <button class="save-btn" type="button" data-share="${url}" data-title="${esc(p.name)}" aria-label="Share ${esc(p.name)}">${icon('share')}</button>
     </div>
     <div class="property-card__body">
-      <p class="property-card__price"><strong>${money(p.nightly_rate)}</strong><span class="per">/ night</span><span class="mini-pill">Instant book</span></p>
+      <p class="property-card__price"><strong>${money(p.nightly_rate)}</strong><span class="per">/ night</span>${p.is_demo ? '' : '<span class="mini-pill">Instant book</span>'}</p>
       <h3 class="property-card__title"><a href="${url}">${esc(p.name)}</a></h3>
       <p class="property-card__loc">${icon('pin')} ${esc(p.area)}, ${esc(p.city)}</p>
       <div class="property-card__specs" aria-label="Property facts">
@@ -92,10 +92,7 @@ export function toast(message, type = 'info', timeout = 4500) {
   el.className = `toast toast--${type}`;
   el.innerHTML = `${icon(type === 'error' ? 'alert' : type === 'success' ? 'check' : 'info')}<span>${esc(message)}</span>`;
   stack.append(el);
-  setTimeout(() => {
-    el.classList.add('is-leaving');
-    el.addEventListener('animationend', () => el.remove(), { once: true });
-  }, timeout);
+  setTimeout(() => el.remove(), timeout);
 }
 
 // ------------------------------------------------------------------ Modal
@@ -121,14 +118,11 @@ export function openModal({ title, content, wide = false, onClose } = {}) {
   (focusables()[1] || focusables()[0])?.focus();
 
   function close() {
-    wrap.classList.add('is-closing');
     document.removeEventListener('keydown', onKey);
-    setTimeout(() => {
-      wrap.remove();
-      if (!document.querySelector('.modal')) document.body.style.overflow = '';
-      previous?.focus?.();
-      onClose?.();
-    }, 200);
+    wrap.remove();
+    if (!document.querySelector('.modal')) document.body.style.overflow = '';
+    previous?.focus?.();
+    onClose?.();
   }
   function onKey(e) {
     if (e.key === 'Escape') close();

@@ -52,3 +52,4 @@ body::before, body::after { filter: none !important; }
 /* Each card is its own layer for smooth scrolling. */
 .property-card { contain: layout paint; }
 .btn--icon .icon, .modal__close .icon { flex-shrink: 0; min-width: 16px; }
+#hold-left.is-long { font-size: 1.85rem; letter-spacing: -0.01em; white-space: nowrap; }

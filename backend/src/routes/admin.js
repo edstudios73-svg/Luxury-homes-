@@ -805,7 +805,7 @@ adminRoutes.put('/settings', can('settings.manage'), async (ctx) => {
     .phone('whatsapp_number', { required: false, label: 'WhatsApp number' })
     .string('office_address', { required: false, max: 300, label: 'Office address' })
     .string('office_hours', { required: false, max: 200, label: 'Office hours' })
-    .int('payment_hold_minutes', { min: 10, max: 1440, label: 'Payment deadline (minutes)' })
+    .int('payment_hold_minutes', { min: 10, max: 10080, label: 'Payment deadline (minutes)' })
     .int('free_cancellation_hours', { min: 0, max: 720, label: 'Free cancellation window (hours)' })
     .int('late_cancellation_refund_percent', { min: 0, max: 100, label: 'Late cancellation refund (%)' });
   const social = {};

@@ -6,6 +6,8 @@ import { captureBookingLink, forgetBooking, guestDetails, keyFor, saveBooking, s
 import { confirmDialog, emptyState, openModal, photoUrl, statusBadge, toast } from './components.js';
 import { $, clearFieldErrors, dateRangeLabel, esc, formatDateTime, formatWeekday, formData, icon, money, plural, safeUrl, showFieldErrors, todayIso, withLoading } from './utils.js';
 
+const holdText = (min) => (min % 60 === 0 && min >= 120 ? `${min / 60} hours` : min === 60 ? '1 hour' : `${min} minutes`);
+
 initPage();
 
 const root = $('#bk-root');
@@ -90,7 +92,7 @@ async function renderPage() {
         </form>
         <ol class="bk-steps glass" role="list">
           <li><span>1</span><div><strong>Choose a residence</strong><p>Pick your dates and guests on any residence page.</p></div></li>
-          <li><span>2</span><div><strong>Reserve instantly</strong><p>No sign-up. Your dates are held for ${esc(settings.payment_hold_minutes || 30)} minutes while you pay.</p></div></li>
+          <li><span>2</span><div><strong>Reserve instantly</strong><p>No sign-up. Your dates are held for ${esc(holdText(settings.payment_hold_minutes || 30))} while you pay.</p></div></li>
           <li><span>3</span><div><strong>Pay and you're confirmed</strong><p>Mobile Money or card, in Ghanaian Cedis.</p></div></li>
         </ol>
       </aside>

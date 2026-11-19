@@ -223,9 +223,11 @@ function startCountdown(deadline, start) {
       $('#pay-message').innerHTML = '<p class="form-message form-message--error">The payment deadline has passed and these dates have been released.</p>';
       return;
     }
-    const m = Math.floor(ms / 60000);
+    const h = Math.floor(ms / 3_600_000);
+    const m = Math.floor((ms % 3_600_000) / 60000);
     const s = Math.floor((ms % 60000) / 1000);
-    el.textContent = `${m}:${String(s).padStart(2, '0')}`;
+    el.textContent = h ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}:${String(s).padStart(2, '0')}`;
+    el.classList.toggle('is-long', h > 0);
   };
   tick();
   countdown = setInterval(tick, 1000);

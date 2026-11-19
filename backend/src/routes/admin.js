@@ -34,7 +34,7 @@ adminRoutes.get('/overview', requireStaff, async () => {
        (SELECT COUNT(*) FROM bookings WHERE status = 'confirmed' AND check_in >= current_date) AS upcoming_stays,
        (SELECT COUNT(*) FROM bookings WHERE status = 'completed') AS completed_bookings,
        (SELECT COUNT(*) FROM bookings WHERE status IN ('pending_payment', 'payment_processing')) AS pending_payments,
-       (SELECT COUNT(*) FROM payments WHERE provider = 'momo_manual' AND status = 'pending') AS awaiting_verification,
+       (SELECT COUNT(*) FROM payments WHERE provider IN ('momo_manual', 'bank_transfer') AND status = 'pending') AS awaiting_verification,
        (SELECT COALESCE(SUM(amount - amount_refunded), 0) FROM payments WHERE status IN ('success', 'partially_refunded', 'refunded')) AS total_revenue,
        (SELECT COUNT(*) FROM refunds WHERE status = 'requested') AS refunds_requested,
        (SELECT COUNT(*) FROM reviews WHERE status = 'pending') AS reviews_pending,

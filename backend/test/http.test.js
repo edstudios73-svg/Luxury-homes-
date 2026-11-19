@@ -187,7 +187,6 @@ test('checkout: session, Mobile Money claim, staff approval, receipt', async () 
   const s = await call('/api/payments/sessions', { method: 'POST', body: { booking_reference: booking.reference, key } });
   assert.equal(s.status, 201);
   assert.match(s.json.reference, /^PS[A-Za-z0-9]{10,}$/);
-  // Re-opening reuses the same session
   assert.equal((await call('/api/payments/sessions', { method: 'POST', body: { booking_reference: booking.reference, key } })).json.reference, s.json.reference);
 
   const view = await call(`/api/payments/sessions/${s.json.reference}`);
@@ -195,30 +194,27 @@ test('checkout: session, Mobile Money claim, staff approval, receipt', async () 
   assert.equal(view.json.amount, booking.total_amount);
   assert.equal(view.json.status, 'open');
   assert.equal(view.json.methods.momo.payee_number, '+233506192590');
+  assert.equal(view.json.methods.bank, null, 'bank transfer hidden until bank details are set');
   assert.equal(view.json.booking.guest_email, undefined, 'no contact details on the checkout');
+  assert.equal(view.json.stay, null, 'address only after confirmation');
   assert.equal((await call('/api/payments/sessions/PSnotarealreference123')).status, 404);
 
-  // Validation, then a claim; the amount cannot be supplied by the client
-  const bad = await call(`/api/payments/sessions/${s.json.reference}/momo`, { method: 'POST', body: { network: 'xx', sender_number: '12', transaction_id: '1' } });
+  // Validation, then a claim: network and number only; the amount cannot be supplied by the client
+  const bad = await call(`/api/payments/sessions/${s.json.reference}/transfer`, { method: 'POST', body: { method: 'momo', network: 'xx', sender_number: '12' } });
   assert.equal(bad.status, 400);
-  assert.ok(bad.json.error.details.network && bad.json.error.details.sender_number && bad.json.error.details.transaction_id);
-  const claim = await call(`/api/payments/sessions/${s.json.reference}/momo`, { method: 'POST', body: { network: 'mtn', sender_number: '024 412 3456', transaction_id: '51249370021', amount: 1 } });
+  assert.ok(bad.json.error.details.network && bad.json.error.details.sender_number);
+  const claim = await call(`/api/payments/sessions/${s.json.reference}/transfer`, { method: 'POST', body: { method: 'momo', network: 'mtn', sender_number: '024 412 3456', amount: 1 } });
   assert.equal(claim.status, 200);
   assert.equal(claim.json.status, 'submitted');
   assert.equal(claim.json.payment.status, 'pending');
-  const pay = await one("SELECT * FROM payments WHERE provider_transaction_id = '51249370021'");
+  const pay = await one("SELECT * FROM payments WHERE booking_id = (SELECT id FROM bookings WHERE reference = :r) AND provider = 'momo_manual'", { r: booking.reference });
   assert.equal(pay.amount, booking.total_amount);
   assert.equal(pay.sender_number, '+233244123456');
   const held = await one('SELECT status, hold_expires_at FROM bookings WHERE reference = :r', { r: booking.reference });
   assert.equal(held.status, 'payment_processing');
   assert.ok(new Date(held.hold_expires_at) > new Date(Date.now() + 11 * 3600_000), 'dates held while staff verify');
-  // No second claim while one is pending; the same transaction ID cannot be reused elsewhere
-  assert.equal((await call(`/api/payments/sessions/${s.json.reference}/momo`, { method: 'POST', body: { network: 'mtn', sender_number: '0244123456', transaction_id: 'OTHER123456' } })).status, 409);
-  const other = await reserve(p.slug, 70, 'kojo@example.com');
-  const s2 = await call('/api/payments/sessions', { method: 'POST', body: { booking_reference: other.booking.reference, key: other.key } });
-  assert.equal((await call(`/api/payments/sessions/${s2.json.reference}/momo`, { method: 'POST', body: { network: 'telecel', sender_number: '0501234567', transaction_id: '51249370021' } })).status, 409);
-  // Nothing is confirmed and no receipt exists until staff verify
-  assert.equal((await call(`/api/payments/sessions/${s.json.reference}/receipt`)).status, 404);
+  assert.equal((await call(`/api/payments/sessions/${s.json.reference}/transfer`, { method: 'POST', body: { method: 'momo', network: 'mtn', sender_number: '0244123456' } })).status, 409, 'one claim at a time');
+  assert.equal((await call(`/api/payments/sessions/${s.json.reference}/receipt`)).status, 404, 'no receipt before verification');
 
   const cookie = await staffCookie('finance@example.com');
   assert.equal((await call(`/api/admin/payments/${pay.id}/approve`, { method: 'POST', body: {} })).status, 401);
@@ -231,20 +227,32 @@ test('checkout: session, Mobile Money claim, staff approval, receipt', async () 
   assert.equal(receipt.status, 200);
   assert.equal(receipt.json.status, 'paid');
   assert.match(receipt.json.payment.receipt_number, /^RCT-\d{4}-\d{6}$/);
+  assert.ok(receipt.json.stay && receipt.json.stay.check_in_time, 'booking confirmation details after payment');
 });
 
-test('checkout: a rejected Mobile Money claim lets the guest try again', async () => {
+test('checkout: a rejected claim lets the guest try again; bank transfer once details are set', async () => {
   const p = await createProperty({ slug: 'checkout-reject' });
   const { booking, key } = await reserve(p.slug, 80, 'esi.r@example.com');
   const s = await call('/api/payments/sessions', { method: 'POST', body: { booking_reference: booking.reference, key } });
-  await call(`/api/payments/sessions/${s.json.reference}/momo`, { method: 'POST', body: { network: 'at', sender_number: '0261234567', transaction_id: 'FAKE000001' } });
-  const pay = await one("SELECT id FROM payments WHERE provider_transaction_id = 'FAKE000001'");
+  await call(`/api/payments/sessions/${s.json.reference}/transfer`, { method: 'POST', body: { method: 'momo', network: 'at', sender_number: '0261234567' } });
+  const pay = await one("SELECT id FROM payments WHERE booking_id = (SELECT id FROM bookings WHERE reference = :r)", { r: booking.reference });
   const cookie = await staffCookie('finance2@example.com');
   assert.equal((await call(`/api/admin/payments/${pay.id}/reject`, { method: 'POST', cookie, body: { reason: 'Not in wallet' } })).status, 200);
   assert.equal((await one('SELECT status FROM bookings WHERE reference = :r', { r: booking.reference })).status, 'pending_payment');
   const view = await call(`/api/payments/sessions/${s.json.reference}`);
   assert.equal(view.json.status, 'open');
   assert.equal(view.json.payment.status, 'failed');
-  // A corrected claim (even reusing the rejected ID) is accepted
-  assert.equal((await call(`/api/payments/sessions/${s.json.reference}/momo`, { method: 'POST', body: { network: 'at', sender_number: '0261234567', transaction_id: 'REAL000002' } })).status, 200);
+
+  // Bank transfer is refused until the business account is configured, then accepted
+  assert.equal((await call(`/api/payments/sessions/${s.json.reference}/transfer`, { method: 'POST', body: { method: 'bank', bank_name: 'GCB Bank', account_name: 'Esi Ofori' } })).status, 400);
+  await run("INSERT INTO settings (key, value) VALUES ('bank_payee', :v) ON CONFLICT (key) DO UPDATE SET value = excluded.value", { v: JSON.stringify({ bank_name: 'Test Bank', account_name: 'AURELIA RESIDENCE', account_number: '1234567890', branch: 'Accra' }) });
+  const withBank = await call(`/api/payments/sessions/${s.json.reference}`);
+  assert.equal(withBank.json.methods.bank.account_number, '1234567890');
+  const bad = await call(`/api/payments/sessions/${s.json.reference}/transfer`, { method: 'POST', body: { method: 'bank', bank_name: '', account_name: '' } });
+  assert.ok(bad.json.error.details.bank_name && bad.json.error.details.account_name);
+  const ok = await call(`/api/payments/sessions/${s.json.reference}/transfer`, { method: 'POST', body: { method: 'bank', bank_name: 'GCB Bank', account_name: 'Esi Ofori' } });
+  assert.equal(ok.status, 200);
+  const bt = await one("SELECT provider, sender_network, sender_number FROM payments WHERE booking_id = (SELECT id FROM bookings WHERE reference = :r) AND status = 'pending'", { r: booking.reference });
+  assert.deepEqual(bt, { provider: 'bank_transfer', sender_network: 'GCB Bank', sender_number: 'Esi Ofori' });
+  await run("DELETE FROM settings WHERE key = 'bank_payee'");
 });

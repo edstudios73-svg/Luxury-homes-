@@ -1,9 +1,10 @@
-// Checkout (/checkout/<reference>): the fixed amount comes from the server. Mobile Money is sent by
-// the guest straight to the business wallet, then verified by staff; the page follows the status
-// (open → submitted → paid) and shows a printable receipt once the payment is verified.
+// Checkout (/checkout/<reference>): the fixed amount comes from the server. Mobile Money (to the
+// business wallet) or a bank transfer (to the business account) is sent by the guest quoting the
+// booking reference, then verified by staff. The page follows the status (open → submitted → paid)
+// and, once verified, issues a booking confirmation and a separate payment receipt.
 import { ApiError, api } from './api.js';
 import { photoUrl, toast } from './components.js';
-import { printReceipt, receiptActions, receiptHtml } from './receipt.js';
+import { bookingConfirmationHtml, printReceipt, receiptActions, receiptHtml } from './receipt.js';
 import { $, dateRangeLabel, esc, formatDateTime, icon, money, plural, safeUrl, withLoading } from './utils.js';
 
 const reference = decodeURIComponent(location.pathname.split('/').filter(Boolean)[1] || '');
@@ -66,50 +67,96 @@ function bill(v) {
   </aside>`;
 }
 
+// ------------------------------------------------------------------ Steps
+const stepsHtml = (current) => {
+  const steps = ['Reserved', 'Payment', 'Verification', 'Confirmed'];
+  const at = { open: 1, submitted: 2, paid: 3 }[current] ?? 1;
+  return `<ol class="co-steps" aria-label="Progress">${steps.map((s, i) => `<li class="${i < at ? 'done' : i === at ? 'now' : ''}"><b>${i < at ? '✓' : i + 1}</b><span>${s}</span></li>`).join('')}</ol>`;
+};
+
 // ------------------------------------------------------------------ Open: choose method and pay
+const MANUAL = ['momo_manual', 'bank_transfer'];
+
 function payPanel(v) {
-  const momo = v.methods.momo;
-  const failed = v.payment?.status === 'failed' && v.payment.provider === 'momo_manual';
+  const failed = v.payment?.status === 'failed' && MANUAL.includes(v.payment.provider);
+  const first = v.methods.momo ? 'momo' : v.methods.bank ? 'bank' : v.methods.card ? 'card' : 'momo';
+  const tab = (key, label, art, enabled) => `<button type="button" role="tab" class="mcard" data-method="${key}" aria-selected="${key === first}" ${enabled ? '' : 'disabled'}>
+      <span class="mcard__art">${art}</span><span class="mcard__label">${label}</span>${enabled ? '' : '<span class="soon">Soon</span>'}</button>`;
   return `<section class="pay glass" aria-labelledby="pay-title">
-    <header><p class="eyebrow">Payment</p><h1 id="pay-title">How would you like to pay?</h1></header>
-    <div class="methods" role="tablist" aria-label="Payment method">
-      <button type="button" role="tab" aria-selected="true" data-method="momo">${icon('phone')}Mobile Money</button>
-      <button type="button" role="tab" aria-selected="false" data-method="card" ${v.methods.card ? '' : 'disabled'}><img class="invert" src="/assets/brand/pay/card.webp" alt="">Card${v.methods.card ? '' : '<span class="soon">Soon</span>'}</button>
-      <button type="button" role="tab" aria-selected="false" data-method="bank" disabled>${icon('building')}Bank / GhQR<span class="soon">Soon</span></button>
+    <header><p class="eyebrow">Secure payment</p><h1 id="pay-title">Complete your payment</h1>
+      <p class="lede-s">Choose how you'd like to pay ${money(v.amount, true)}. Your booking is confirmed as soon as we verify it.</p></header>
+    ${failed ? `<p class="note note--error">${icon('alert')}<span>We could not verify your last payment. Please check the details and try again, or contact us.</span></p>` : ''}
+    <div class="mcards" role="tablist" aria-label="Payment method">
+      ${tab('momo', 'Mobile Money', '<img src="/assets/brand/pay/mtn-momo.webp" alt=""><img src="/assets/brand/pay/telecel-cash.webp" alt=""><i>AT</i>', Boolean(v.methods.momo))}
+      ${tab('bank', 'Bank transfer', icon('building'), Boolean(v.methods.bank))}
+      ${tab('card', 'Card', '<img class="invert" src="/assets/brand/pay/card.webp" alt="">', Boolean(v.methods.card))}
     </div>
-    <div id="method-body">${momo ? momoBody(v, failed) : '<p class="note">Mobile Money is not available right now. Please contact us to complete your booking.</p>'}</div>
+    <div id="method-body">${bodyFor(first, v)}</div>
   </section>`;
 }
 
-function momoBody(v, failed) {
+const bodyFor = (method, v) => (method === 'bank' ? bankBody(v) : method === 'card' ? cardBody(v) : momoBody(v));
+
+const copyRow = (label, value, copy = value) => `<div class="copyrow"><div><span>${label}</span><strong>${esc(value)}</strong></div><button type="button" data-copy="${esc(copy)}">Copy</button></div>`;
+
+const referenceBox = (v) => `<div class="refbox"><div><span>Payment reference</span><strong>${esc(v.booking.reference)}</strong>
+  <small>Write this in the reference or note when you send the money, so we can match it to your booking.</small></div>
+  <button type="button" data-copy="${esc(v.booking.reference)}">Copy</button></div>`;
+
+function momoBody(v) {
   const m = v.methods.momo;
+  if (!m) return '<p class="note">Mobile Money is not available right now. Please contact us to complete your booking.</p>';
   const payeeLogo = /telecel/i.test(m.payee_network) ? '/assets/brand/pay/telecel-cash.webp' : /mtn/i.test(m.payee_network) ? '/assets/brand/pay/mtn-momo.webp' : null;
-  return `<form id="momo-form" class="pay" style="padding:0;background:none;box-shadow:none" novalidate>
-    ${failed ? `<p class="note note--error">${icon('alert')}<span>We could not verify your last payment (transaction ID ${esc(v.payment.transaction_id)}). Please check it and try again, or contact us.</span></p>` : ''}
-    <p class="step-h"><b>1</b>Send exactly ${money(v.amount, true)} to</p>
+  return `<form id="pay-form" class="pay-form" data-method="momo" novalidate>
+    <p class="step-h"><b>1</b>Send ${money(v.amount, true)} to our Mobile Money wallet</p>
     <div class="payee">
       <div class="payee__head">${payeeLogo ? `<img src="${payeeLogo}" alt="">` : ''}<div><span>${esc(m.payee_network || 'Mobile Money')}</span><strong>${esc(m.payee_name)}</strong></div></div>
-      <div class="copyrow"><div><span>Number</span><br><strong>${esc(localPhone(m.payee_number))}</strong></div><button type="button" data-copy="${esc(localPhone(m.payee_number).replace(/\s/g, ''))}">Copy</button></div>
-      <div class="copyrow"><div><span>Amount</span><br><strong>${money(v.amount, true)}</strong></div><button type="button" data-copy="${(v.amount / 100).toFixed(2)}">Copy</button></div>
-      <div class="copyrow"><div><span>Reference</span><br><strong>${esc(v.booking.reference)}</strong></div><button type="button" data-copy="${esc(v.booking.reference)}">Copy</button></div>
+      ${copyRow('Wallet number', localPhone(m.payee_number), localPhone(m.payee_number).replace(/\s/g, ''))}
+      ${copyRow('Amount', money(v.amount, true), (v.amount / 100).toFixed(2))}
     </div>
-    <p class="lede-s">Use your MoMo app or USSD menu. Any network works: MTN, Telecel and AT wallets can all send to this number.</p>
-    <p class="step-h"><b>2</b>Tell us how you paid</p>
-    <fieldset class="nets" style="border:0;padding:0;margin:0"><legend class="visually-hidden">Network you paid from</legend>
+    ${referenceBox(v)}
+    <p class="lede-s">Use your MoMo app or USSD menu. MTN, Telecel and AT wallets can all send to this number.</p>
+    <p class="step-h"><b>2</b>Confirm the number you paid from</p>
+    <fieldset class="nets"><legend class="visually-hidden">Network you paid from</legend>
       ${NETS.map((n) => `<label class="net"><input type="radio" name="network" value="${n.code}" required>${n.logo ? `<img src="${n.logo}" alt="">` : '<i>AT</i>'}${esc(n.name)}</label>`).join('')}
     </fieldset>
     <p class="field-error" data-error-for="network" hidden></p>
-    <div class="field"><label for="sender">Number you paid from</label><input class="input" id="sender" name="sender_number" type="tel" inputmode="tel" autocomplete="tel" placeholder="024 123 4567" required></div>
-    <div class="field"><label for="txn">Transaction ID</label><input class="input" id="txn" name="transaction_id" autocomplete="off" autocapitalize="characters" placeholder="From your Mobile Money SMS" required maxlength="40"><p class="field-hint">You'll find it in the confirmation SMS from your network.</p></div>
-    <p class="note">${icon('shield')}<span>Enter your PIN <b>only on your own phone</b>. We will never ask for it. Your booking is confirmed once we see the money in our wallet.</span></p>
+    <div class="field"><label for="sender">Mobile Money number you paid from</label><input class="input" id="sender" name="sender_number" type="tel" inputmode="tel" autocomplete="tel" placeholder="024 123 4567" required></div>
+    <p class="note">${icon('shield')}<span>Enter your PIN <b>only on your own phone</b>. We will never ask for it.</span></p>
     <div id="pay-error" aria-live="assertive"></div>
     <button class="btn btn--lg btn--block" type="submit">I've sent ${money(v.amount, true)}</button>
-    <div class="foot"><span>${icon('shield')} Verified by our team</span><span>${icon('receipt')} Receipt by email</span></div>
+    ${trustFoot()}
+  </form>`;
+}
+
+function bankBody(v) {
+  const b = v.methods.bank;
+  if (!b) return '<p class="note">Bank transfer is coming soon. Please pay by Mobile Money for now.</p>';
+  return `<form id="pay-form" class="pay-form" data-method="bank" novalidate>
+    <p class="step-h"><b>1</b>Transfer ${money(v.amount, true)} to our bank account</p>
+    <div class="payee">
+      <div class="payee__head"><span class="bank-ico">${icon('building')}</span><div><span>${esc(b.bank_name)}</span><strong>${esc(b.account_name)}</strong></div></div>
+      ${copyRow('Account number', b.account_number)}
+      ${b.branch ? copyRow('Branch', b.branch) : ''}
+      ${b.swift ? copyRow('SWIFT / sort code', b.swift) : ''}
+      ${copyRow('Amount', money(v.amount, true), (v.amount / 100).toFixed(2))}
+    </div>
+    ${referenceBox(v)}
+    <p class="lede-s">Pay from your banking app, internet banking or at any branch. GhIPSS instant transfers usually arrive within minutes.</p>
+    <p class="step-h"><b>2</b>Confirm the account you paid from</p>
+    <div class="form-row form-row--2">
+      <div class="field"><label for="bank_name">Your bank</label><input class="input" id="bank_name" name="bank_name" autocomplete="off" placeholder="e.g. GCB Bank" required maxlength="80"></div>
+      <div class="field"><label for="account_name">Name on the account</label><input class="input" id="account_name" name="account_name" autocomplete="name" placeholder="As it appears on the account" required maxlength="120"></div>
+    </div>
+    <div id="pay-error" aria-live="assertive"></div>
+    <button class="btn btn--lg btn--block" type="submit">I've transferred ${money(v.amount, true)}</button>
+    ${trustFoot()}
   </form>`;
 }
 
 function cardBody(v) {
-  return `<div class="pay" style="padding:0;background:none;box-shadow:none">
+  if (!v.methods.card) return '<p class="note">Card payments are coming soon. Please pay by Mobile Money for now.</p>';
+  return `<div class="pay-form">
     <p class="lede-s">You'll enter your card on our payment provider's secure page. Card details never touch our servers.</p>
     <div id="pay-error" aria-live="assertive"></div>
     <button class="btn btn--lg btn--block" type="button" id="card-pay">Pay ${money(v.amount, true)} by card</button>
@@ -117,16 +164,30 @@ function cardBody(v) {
   </div>`;
 }
 
+const trustFoot = () => `<div class="foot"><span>${icon('shield')} Verified by our team</span><span>${icon('receipt')} Receipt on screen and by email</span></div>`;
+
 function bindOpen(v) {
-  root.addEventListener('click', onCopy);
-  $('.methods').addEventListener('click', (e) => {
+  $('.mcards').addEventListener('click', (e) => {
     const b = e.target.closest('[data-method]');
     if (!b || b.disabled) return;
-    document.querySelectorAll('[data-method]').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
-    $('#method-body').innerHTML = b.dataset.method === 'card' ? cardBody(v) : momoBody(v, false);
+    document.querySelectorAll('[data-method].mcard').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
+    $('#method-body').innerHTML = bodyFor(b.dataset.method, v);
     bindForms(v);
   });
   bindForms(v);
+}
+
+function showErrors(form, err) {
+  if (err.details) {
+    for (const [k, msg] of Object.entries(err.details)) {
+      const input = form.querySelector(`[name="${k}"]`);
+      input?.setAttribute('aria-invalid', 'true');
+      let el = form.querySelector(`[data-error-for="${k}"]`);
+      if (!el && input) { el = document.createElement('p'); el.className = 'field-error'; el.dataset.errorFor = k; input.closest('.field')?.append(el); }
+      if (el) { el.textContent = msg; el.hidden = false; }
+    }
+  }
+  $('#pay-error').innerHTML = `<p class="note note--error">${icon('alert')}<span>${esc(err.message)}</span></p>`;
 }
 
 function bindForms(v) {
@@ -139,30 +200,19 @@ function bindForms(v) {
       await new Promise(() => {});
     } catch (err) { $('#pay-error').innerHTML = `<p class="note note--error">${icon('alert')}<span>${esc(err.message)}</span></p>`; }
   }));
-  const form = $('#momo-form');
+  const form = $('#pay-form');
   if (!form) return;
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     form.querySelectorAll('.field-error').forEach((x) => { x.hidden = true; x.textContent = ''; });
     form.querySelectorAll('[aria-invalid]').forEach((x) => x.removeAttribute('aria-invalid'));
-    const data = Object.fromEntries(new FormData(form));
+    const data = { ...Object.fromEntries(new FormData(form)), method: form.dataset.method };
     withLoading(form.querySelector('[type="submit"]'), async () => {
       try {
-        view = await api.post(`/payments/sessions/${encodeURIComponent(v.reference)}/momo`, data);
+        view = await api.post(`/payments/sessions/${encodeURIComponent(v.reference)}/transfer`, data);
         render();
         window.scrollTo({ top: 0 });
-      } catch (err) {
-        if (err.details) {
-          for (const [k, msg] of Object.entries(err.details)) {
-            const input = form.querySelector(`[name="${k}"]`);
-            input?.setAttribute('aria-invalid', 'true');
-            let el = form.querySelector(`[data-error-for="${k}"]`);
-            if (!el && input) { el = document.createElement('p'); el.className = 'field-error'; el.dataset.errorFor = k; input.closest('.field')?.append(el); }
-            if (el) { el.textContent = msg; el.hidden = false; }
-          }
-        }
-        $('#pay-error').innerHTML = `<p class="note note--error">${icon('alert')}<span>${esc(err.message)}</span></p>`;
-      }
+      } catch (err) { showErrors(form, err); }
     });
   });
 }
@@ -176,53 +226,73 @@ async function onCopy(e) {
 // ------------------------------------------------------------------ Submitted: staff verifying
 function waitPanel(v) {
   const p = v.payment || {};
+  const bank = p.provider === 'bank_transfer';
+  const from = bank ? `Bank transfer · ${esc(p.network || '')}` : `${esc(netName(p.network))} · ${esc(p.sender || '')}`;
   return `<section class="pay glass wait" aria-labelledby="wait-title">
-    <div class="ring-phone"><span>${icon('phone')}</span></div>
-    <div><p class="eyebrow">${esc(netName(p.network))} · ${esc(p.sender || '')}</p>
+    <div class="ring-phone"><span>${icon(bank ? 'building' : 'phone')}</span></div>
+    <div><p class="eyebrow">${from}</p>
       <h1 id="wait-title" style="margin-top:.25rem">We're verifying your payment</h1>
-      <p class="lede-s" style="margin-top:.35rem">We're checking our wallet for ${money(v.amount, true)} with transaction ID <b style="color:#fff">${esc(p.transaction_id || '')}</b>. Your dates stay held meanwhile. This page updates by itself.</p></div>
+      <p class="lede-s" style="margin-top:.35rem">We're checking our ${bank ? 'account' : 'wallet'} for ${money(v.amount, true)} with reference <b style="color:#fff">${esc(v.booking.reference)}</b>. Your dates stay held meanwhile, and this page updates by itself.</p></div>
     <ol class="track">
       <li class="done"><b>✓</b>Reservation held</li>
       <li class="done"><b>✓</b>Payment details received</li>
-      <li class="now"><b>3</b>Verifying in our wallet…</li>
-      <li><b>4</b>Booking confirmed and receipt sent</li>
+      <li class="now"><b>3</b>Verifying in our ${bank ? 'account' : 'wallet'}…</li>
+      <li><b>4</b>Booking confirmed, documents issued</li>
     </ol>
     <a class="btn btn--outline btn--sm" href="/bookings">View in Bookings</a>
   </section>`;
 }
 
-// ------------------------------------------------------------------ Paid: receipt
-function receipt(v) {
+// ------------------------------------------------------------------ Paid: booking confirmation + receipt
+function paidView(v) {
   const p = v.payment || {};
   const b = v.booking;
-  return `<div class="ok-head"><div class="ok-ring">${icon('check')}</div><p class="eyebrow">Payment verified</p><h1>You're booked.</h1><p>A confirmation has been sent to your email.</p></div>
-  ${receiptHtml({
-    status: 'paid', receiptNumber: p.receipt_number, bookingReference: b.reference, issuedAt: b.created_at, guestName: b.guest_name,
-    guests: b.guests, property: v.property, checkIn: b.check_in, checkOut: b.check_out, nights: b.nights, total: p.amount || v.amount,
-    paid: p.amount || v.amount, breakdown: b.price_breakdown,
-    payment: { network: p.network, sender: p.sender, transactionId: p.transaction_id, verifiedAt: p.verified_at, provider: p.provider },
-  })}
-  ${receiptActions('<a class="btn btn--outline" href="/bookings">Manage booking</a>')}`;
+  const common = { bookingReference: b.reference, guestName: b.guest_name, guests: b.guests, property: v.property, checkIn: b.check_in, checkOut: b.check_out, nights: b.nights };
+  return `<div class="ok-head"><div class="ok-ring">${icon('check')}</div><p class="eyebrow">Payment verified</p><h1>You're booked.</h1><p>Your booking confirmation and payment receipt are below.</p></div>
+  <div class="doc-tabs" role="tablist" aria-label="Documents">
+    <button type="button" role="tab" aria-selected="true" data-doc="booking">Booking confirmation</button>
+    <button type="button" role="tab" aria-selected="false" data-doc="receipt">Payment receipt</button>
+  </div>
+  <section class="doc-block" data-doc-panel="booking">
+    ${bookingConfirmationHtml({ ...common, confirmedAt: b.confirmed_at, stay: v.stay })}
+    ${receiptActions('<a class="btn btn--outline" href="/bookings">Manage booking</a>')}
+  </section>
+  <section class="doc-block" data-doc-panel="receipt" hidden>
+    ${receiptHtml({
+      ...common, status: 'paid', receiptNumber: p.receipt_number, issuedAt: b.created_at, total: p.amount || v.amount,
+      paid: p.amount || v.amount, breakdown: b.price_breakdown,
+      payment: { network: p.network, sender: p.sender, verifiedAt: p.verified_at, provider: p.provider },
+    })}
+    ${receiptActions('<a class="btn btn--outline" href="/bookings">Manage booking</a>')}
+  </section>`;
 }
 
 function closed(v) {
   return `<section class="pay glass"><header><p class="eyebrow">Payment</p><h1>${v.status === 'cancelled' ? 'This booking was cancelled' : 'This payment link has expired'}</h1></header>
-    <p class="lede-s">The dates were released because payment was not completed in time. If they are still free you can reserve again.</p>
-    <a class="btn btn--lg btn--block" href="/properties/${esc(v.property.slug)}">Check availability again</a></section>`;
+    <p class="lede-s">The reservation was released because payment was not completed in time. You can reserve again in a minute.</p>
+    <a class="btn btn--lg btn--block" href="/properties/${esc(v.property.slug)}">Reserve again</a></section>`;
 }
 
 // ------------------------------------------------------------------ Render + live status
 function render() {
   clearInterval(poll);
   const v = view;
+  root.onclick = onCopy;
   if (v.status === 'paid') {
     document.querySelector('.co').classList.add('co--single');
-    root.innerHTML = receipt(v);
-    root.querySelector('[data-print-receipt]').addEventListener('click', printReceipt);
+    root.innerHTML = `${stepsHtml('paid')}${paidView(v)}`;
+    root.querySelector('.doc-tabs').addEventListener('click', (e) => {
+      const t = e.target.closest('[data-doc]');
+      if (!t) return;
+      root.querySelectorAll('[data-doc]').forEach((x) => x.setAttribute('aria-selected', String(x === t)));
+      root.querySelectorAll('[data-doc-panel]').forEach((x) => { x.hidden = x.dataset.docPanel !== t.dataset.doc; });
+    });
+    root.querySelectorAll('[data-print-receipt]').forEach((btn) => btn.addEventListener('click', () => printReceipt(btn)));
     return;
   }
+  document.querySelector('.co').classList.remove('co--single');
   const panel = v.status === 'open' ? payPanel(v) : v.status === 'submitted' ? waitPanel(v) : closed(v);
-  root.innerHTML = `<div class="co-grid">${bill(v)}${panel}</div>`;
+  root.innerHTML = `${stepsHtml(v.status)}<div class="co-grid">${bill(v)}${panel}</div>`;
   const left = root.querySelector('[data-left]');
   if (left) countdown(left, v.expires_at);
   if (v.status === 'open') bindOpen(v);

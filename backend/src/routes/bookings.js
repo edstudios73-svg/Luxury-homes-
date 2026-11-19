@@ -10,7 +10,7 @@ import { bookingAccessToken, rateLimit, safeEqual } from '../lib/security.js';
 import { Validator } from '../lib/validate.js';
 import { getProvider } from '../payments/index.js';
 import { cancelBooking, createReservation, findAccessibleBooking, serializeBooking } from '../services/bookings.js';
-import { openSession, receiptFor, sessionView, submitMomoTransfer } from '../services/checkout.js';
+import { openSession, receiptFor, sessionView, submitMomoTransfer, submitTransfer } from '../services/checkout.js';
 import { handleWebhook, initializePayment, verifyPayment } from '../services/payments.js';
 import { findPublishedBySlug } from '../services/properties.js';
 
@@ -117,6 +117,12 @@ bookingRoutes.get('/payments/sessions/:reference', async (ctx) => {
 bookingRoutes.post('/payments/sessions/:reference/momo', async (ctx) => {
   rateLimit(`paymomo:${ctx.ip}`, 10, 3600_000);
   return await submitMomoTransfer(ctx.params.reference, await readJson(ctx.req));
+});
+
+// Mobile Money or bank transfer sent directly to the business: the guest gives the payer details.
+bookingRoutes.post('/payments/sessions/:reference/transfer', async (ctx) => {
+  rateLimit(`paymomo:${ctx.ip}`, 10, 3600_000);
+  return await submitTransfer(ctx.params.reference, await readJson(ctx.req));
 });
 
 // Card (or any connected gateway): starts the provider's hosted payment page.

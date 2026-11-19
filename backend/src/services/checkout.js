@@ -19,6 +19,8 @@ import { sendEmailLater } from './notifications.js';
 import { getAllSettings, getSetting } from './settings.js';
 
 export const NETWORKS = { mtn: 'MTN MoMo', telecel: 'Telecel Cash', at: 'AT Money' };
+export const MANUAL_PROVIDERS = ['momo_manual', 'bank_transfer'];
+const MANUAL_SQL = "('momo_manual', 'bank_transfer')";
 const VERIFICATION_HOURS = 12;
 
 const cedis = (p) => `GHS ${(p / 100).toLocaleString('en-GH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -38,6 +40,12 @@ export function normaliseGhanaPhone(input) {
 async function payee() {
   const p = await getSetting('momo_payee', null);
   return p?.number ? p : null;
+}
+
+/** The business bank account for direct transfers, once the owner has provided it. */
+async function bankPayee() {
+  const b = await getSetting('bank_payee', null);
+  return b?.account_number && b?.bank_name && b?.account_name ? b : null;
 }
 
 function cardAvailable() {
@@ -103,6 +111,10 @@ export async function sessionView(reference) {
   );
   const settings = await getAllSettings();
   const wallet = await payee();
+  const bank = await bankPayee();
+  const stay = status === 'paid'
+    ? await one('SELECT address_line, check_in_time, check_out_time, region FROM properties WHERE id = :id', { id: b.property_id })
+    : null;
   return {
     reference: s.reference,
     status,
@@ -113,51 +125,67 @@ export async function sessionView(reference) {
     booking: {
       reference: b.reference, status: b.status, check_in: b.check_in, check_out: b.check_out, nights: b.nights,
       guests: b.guests, guest_name: b.guest_name, created_at: b.created_at, price_breakdown: JSON.parse(b.price_breakdown),
+      confirmed_at: b.confirmed_at,
     },
+    // Shown on the booking confirmation once the stay is paid and confirmed.
+    stay: stay ? { address: stay.address_line, check_in_time: stay.check_in_time, check_out_time: stay.check_out_time, region: stay.region } : null,
     property: { id: p.id, name: p.name, slug: p.slug, area: p.area, city: p.city, reference: `AUR-${String(p.id).padStart(3, '0')}`, cover_url: p.cover_url },
     business: { name: settings.company_name || 'Aurelia Residence', phone: settings.contact_phone || '', email: settings.contact_email || '' },
     methods: {
       momo: wallet ? { payee_name: wallet.name, payee_number: wallet.number, payee_network: wallet.network || '' } : null,
+      bank: bank ? { bank_name: bank.bank_name, account_name: bank.account_name, account_number: bank.account_number, branch: bank.branch || '', swift: bank.swift || '' } : null,
       card: cardAvailable(),
     },
     payment: claim ? {
-      status: claim.status, network: claim.sender_network, sender: mask(claim.sender_number), transaction_id: claim.provider_transaction_id,
+      status: claim.status, network: claim.sender_network, sender: claim.provider === 'bank_transfer' ? claim.sender_number : mask(claim.sender_number),
       receipt_number: claim.receipt_number, amount: claim.amount, verified_at: claim.verified_at, submitted_at: claim.created_at, provider: claim.provider,
     } : null,
   };
 }
 
-/** The guest says they sent the money: record the claim and hold the dates while staff check it. */
-export async function submitMomoTransfer(reference, input) {
+/**
+ * The guest says they sent the money (Mobile Money to the wallet, or a bank transfer to the account):
+ * record the claim and hold the dates while staff check it. Guests quote the booking reference in the
+ * transfer, so staff match on reference, amount and the payer's number or account name.
+ */
+export async function submitTransfer(reference, input) {
   const s = await sessionRow(reference);
   if (!s) throw notFound('This payment link is not valid.');
-  const network = String(input.network || '');
-  const sender = normaliseGhanaPhone(input.sender_number);
-  const txn = String(input.transaction_id || '').trim().replace(/\s+/g, '');
+  const method = input.method === 'bank' ? 'bank' : 'momo';
   const errors = {};
-  if (!NETWORKS[network]) errors.network = 'Choose the network you paid from.';
-  if (!sender) errors.sender_number = 'Enter the Ghana mobile number you paid from, for example 024 123 4567.';
-  if (!/^[A-Za-z0-9.\-]{6,40}$/.test(txn)) errors.transaction_id = 'Enter the transaction ID from your Mobile Money SMS (6–40 letters or numbers).';
+  let network;
+  let sender;
+  if (method === 'momo') {
+    network = String(input.network || '');
+    sender = normaliseGhanaPhone(input.sender_number);
+    if (!NETWORKS[network]) errors.network = 'Choose the network you paid from.';
+    if (!sender) errors.sender_number = 'Enter the Ghana mobile number you paid from, for example 024 123 4567.';
+    if (!(await payee())) throw badRequest('Mobile Money is not available right now. Please contact us.');
+  } else {
+    network = String(input.bank_name || '').trim().slice(0, 80);
+    sender = String(input.account_name || '').trim().replace(/\s+/g, ' ').slice(0, 120);
+    if (network.length < 2) errors.bank_name = 'Enter the bank you paid from.';
+    if (sender.length < 2) errors.account_name = 'Enter the name on the account you paid from.';
+    if (!(await bankPayee())) throw badRequest('Bank transfer is not available right now. Please contact us.');
+  }
   if (Object.keys(errors).length) throw badRequest('Please check the highlighted fields.', errors);
-  if (!(await payee())) throw badRequest('Mobile Money is not available right now. Please contact us.');
+  const provider = method === 'bank' ? 'bank_transfer' : 'momo_manual';
 
   let paymentId;
   await transaction(async () => {
     const b = await one('SELECT * FROM bookings WHERE id = :id FOR UPDATE', { id: s.booking_id });
     if (!['pending_payment', 'payment_processing'].includes(b.status)) throw badRequest('This reservation can no longer be paid.');
     if (holdDeadline(b) <= new Date()) throw conflict('The payment deadline for this reservation has passed. Please make a new reservation.', 'HOLD_EXPIRED');
-    const waiting = await one("SELECT 1 AS x FROM payments WHERE booking_id = :b AND provider = 'momo_manual' AND status = 'pending'", { b: b.id });
+    const waiting = await one(`SELECT 1 AS x FROM payments WHERE booking_id = :b AND provider IN ${MANUAL_SQL} AND status = 'pending'`, { b: b.id });
     if (waiting) throw conflict('We are already checking a payment for this booking. You will be notified once it is verified.', 'ALREADY_SUBMITTED');
-    const used = await one("SELECT 1 AS x FROM payments WHERE provider = 'momo_manual' AND lower(provider_transaction_id) = lower(:t) AND status <> 'failed'", { t: txn });
-    if (used) throw conflict('This transaction ID has already been used.', 'DUPLICATE_TRANSACTION');
-    const ref = `MM-${b.reference}-${randomToken(4).replace(/[^A-Za-z0-9]/g, 'x')}`;
+    const ref = `${method === 'bank' ? 'BT' : 'MM'}-${b.reference}-${randomToken(4).replace(/[^A-Za-z0-9]/g, 'x')}`;
     const row = await one(
-      `INSERT INTO payments (booking_id, session_id, provider, reference, provider_transaction_id, amount, currency, channel, status, sender_network, sender_number)
-       VALUES (:b, :s, 'momo_manual', :ref, :txn, :amount, :currency, 'mobile_money', 'pending', :network, :sender) RETURNING id`,
-      { b: b.id, s: s.id, ref, txn, amount: s.amount, currency: s.currency, network, sender },
+      `INSERT INTO payments (booking_id, session_id, provider, reference, amount, currency, channel, status, sender_network, sender_number)
+       VALUES (:b, :s, :provider, :ref, :amount, :currency, :channel, 'pending', :network, :sender) RETURNING id`,
+      { b: b.id, s: s.id, provider, ref, amount: s.amount, currency: s.currency, channel: method === 'bank' ? 'bank_transfer' : 'mobile_money', network, sender },
     );
     paymentId = row.id;
-    // Keep the dates while the wallet is checked.
+    // Keep the dates while the wallet or account is checked.
     await run(
       `UPDATE bookings SET status = 'payment_processing', hold_expires_at = GREATEST(hold_expires_at, now() + interval '${VERIFICATION_HOURS} hours'), updated_at = now()
        WHERE id = :id`,
@@ -165,17 +193,21 @@ export async function submitMomoTransfer(reference, input) {
     );
     await run("UPDATE payment_sessions SET status = 'submitted', updated_at = now() WHERE id = :id", { id: s.id });
   });
-  audit(null, 'payment.momo_submitted', 'payment', paymentId, { network });
+  audit(null, `payment.${provider}_submitted`, 'payment', paymentId, { network });
   const staff = (await getAllSettings()).contact_email;
   if (staff) {
+    const booking = await one('SELECT reference FROM bookings WHERE id = :id', { id: s.booking_id });
     sendEmailLater({
       to: staff,
-      subject: `Verify Mobile Money payment — ${cedis(s.amount)}`,
-      text: `A guest reports a Mobile Money payment of ${cedis(s.amount)} from ${NETWORKS[network]} ${sender}, transaction ID ${txn}.\n\nCheck your wallet, then approve or reject it in Admin → Payments.\n${config.appUrl}/admin#payments`,
+      subject: `Verify ${method === 'bank' ? 'bank transfer' : 'Mobile Money payment'} — ${cedis(s.amount)}`,
+      text: `A guest reports a ${method === 'bank' ? `bank transfer from ${sender} (${network})` : `Mobile Money payment from ${NETWORKS[network]} ${sender}`} of ${cedis(s.amount)}, reference ${booking.reference}.\n\nCheck your ${method === 'bank' ? 'account' : 'wallet'}, then approve or reject it in Admin → Payments.\n${config.appUrl}/admin#payments`,
     });
   }
   return await sessionView(reference);
 }
+
+/** Kept for the original Mobile Money route. */
+export const submitMomoTransfer = (reference, input) => submitTransfer(reference, { ...input, method: 'momo' });
 
 async function nextReceiptNumber() {
   const { n } = await one("SELECT nextval('receipt_number_seq') AS n");
@@ -186,7 +218,7 @@ async function nextReceiptNumber() {
 export async function approveMomoTransfer(paymentId, actor, notes = '') {
   let bookingId;
   await transaction(async () => {
-    const pay = await one("SELECT * FROM payments WHERE id = :id AND provider = 'momo_manual' FOR UPDATE", { id: paymentId });
+    const pay = await one(`SELECT * FROM payments WHERE id = :id AND provider IN ${MANUAL_SQL} FOR UPDATE`, { id: paymentId });
     if (!pay) throw notFound('Payment not found.');
     if (pay.status !== 'pending') throw badRequest(`This payment is already ${pay.status}.`);
     bookingId = pay.booking_id;
@@ -205,7 +237,7 @@ export async function approveMomoTransfer(paymentId, actor, notes = '') {
 
 /** Staff could not find the money: the claim fails and the guest may try again while the hold lasts. */
 export async function rejectMomoTransfer(paymentId, actor, reason) {
-  const pay = await one("SELECT * FROM payments WHERE id = :id AND provider = 'momo_manual'", { id: paymentId });
+  const pay = await one(`SELECT * FROM payments WHERE id = :id AND provider IN ${MANUAL_SQL}`, { id: paymentId });
   if (!pay) throw notFound('Payment not found.');
   if (pay.status !== 'pending') throw badRequest(`This payment is already ${pay.status}.`);
   const hold = Number((await getSetting('payment_hold_minutes', 30)) || 30);
@@ -224,7 +256,7 @@ export async function rejectMomoTransfer(paymentId, actor, reason) {
   sendEmailLater({
     to: b.guest_email,
     subject: `We could not verify your payment for ${b.reference}`,
-    text: `Hello ${b.guest_name},\n\nWe could not find a Mobile Money payment matching transaction ID ${pay.provider_transaction_id}. Reason: ${reason}\n\nYour dates are held for another ${hold} minutes. Please check the transaction and try again from your booking page, or contact us.\n\nAurelia Residence`,
+    text: `Hello ${b.guest_name},\n\nWe could not find your ${pay.provider === 'bank_transfer' ? 'bank transfer' : 'Mobile Money payment'} for booking ${b.reference}. Reason: ${reason}\n\nYour dates are held for another ${hold} minutes. Please check the transaction and try again from your booking page, or contact us.\n\nAurelia Residence`,
   });
   audit(actor.id, 'payment.momo_rejected', 'payment', paymentId, { reason });
 }
@@ -232,10 +264,10 @@ export async function rejectMomoTransfer(paymentId, actor, reason) {
 /** Payments waiting for staff to check the wallet, oldest first. */
 export async function pendingMomoTransfers() {
   return await all(
-    `SELECT p.id, p.reference, p.amount, p.currency, p.sender_network, p.sender_number, p.provider_transaction_id, p.created_at,
+    `SELECT p.id, p.reference, p.provider, p.amount, p.currency, p.sender_network, p.sender_number, p.created_at,
             b.reference AS booking_reference, b.guest_name, b.guest_phone, b.check_in, b.check_out, b.hold_expires_at, pr.name AS property_name
      FROM payments p JOIN bookings b ON b.id = p.booking_id JOIN properties pr ON pr.id = b.property_id
-     WHERE p.provider = 'momo_manual' AND p.status = 'pending' ORDER BY p.created_at`,
+     WHERE p.provider IN ${MANUAL_SQL} AND p.status = 'pending' ORDER BY p.created_at`,
   );
 }
 

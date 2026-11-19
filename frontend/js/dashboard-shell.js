@@ -46,7 +46,15 @@ export function createShell({ items, user, views, fallback }) {
     location.href = '/';
   });
 
+  let routeSeq = 0;
   async function route() {
+    // Only the latest navigation may draw: a slower, earlier section must not overwrite it.
+    const token = ++routeSeq;
+    const live = () => token === routeSeq;
+    const guarded = new Proxy(view, {
+      set(target, key, value) { if (live()) target[key] = value; return true; },
+      get(target, key) { const v = target[key]; return typeof v === 'function' ? v.bind(target) : v; },
+    });
     const [id, ...rest] = location.hash.replace(/^#/, '').split('/');
     const name = views[id] ? id : fallback;
     const arg = rest.length ? decodeURIComponent(rest.join('/')) : null;
@@ -57,9 +65,11 @@ export function createShell({ items, user, views, fallback }) {
     setOpen(false);
     view.innerHTML = '<div class="loader" role="status"><span class="spinner" aria-hidden="true"></span><span>Loading…</span></div>';
     try {
-      await views[name]({ view, arg });
+      await views[name]({ view: guarded, arg });
+      if (!live()) return;
       view.firstElementChild?.classList.add('view');
     } catch (err) {
+      if (!live()) return;
       view.innerHTML = `<div class="empty"><h3>This section could not be loaded</h3><p>${esc(err.message)}</p><button class="btn btn--outline" type="button" data-reload>Reload</button></div>`;
     }
     if (document.activeElement === document.body || sidebar.contains(document.activeElement)) view.focus({ preventScroll: true });

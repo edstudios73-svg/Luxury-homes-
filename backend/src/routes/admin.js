@@ -7,7 +7,7 @@ import { isIsoDate, pageParams, slugify, Validator } from '../lib/validate.js';
 import { PERMISSIONS, requirePermission, requireStaff } from '../services/auth.js';
 import { cancelBooking, serializeBooking, STATUS_LABELS } from '../services/bookings.js';
 import { sendEmailLater } from '../services/notifications.js';
-import { approveMomoTransfer, pendingMomoTransfers, rejectMomoTransfer } from '../services/checkout.js';
+import { acceptBooking, approveMomoTransfer, documentsReference, pendingMomoTransfers, rejectMomoTransfer, STAFF_METHOD_CODES } from '../services/checkout.js';
 import { processRefund } from '../services/payments.js';
 import { amenitiesFor, CATEGORIES, feesFor, imagesFor } from '../services/properties.js';
 import { getAllSettings, setSetting } from '../services/settings.js';
@@ -38,7 +38,11 @@ adminRoutes.get('/overview', requireStaff, async () => {
        (SELECT COALESCE(SUM(amount - amount_refunded), 0) FROM payments WHERE status IN ('success', 'partially_refunded', 'refunded')) AS total_revenue,
        (SELECT COUNT(*) FROM refunds WHERE status = 'requested') AS refunds_requested,
        (SELECT COUNT(*) FROM reviews WHERE status = 'pending') AS reviews_pending,
-       (SELECT COUNT(*) FROM contact_messages WHERE status = 'new') AS messages_new`,
+       (SELECT COUNT(*) FROM contact_messages WHERE status = 'new') AS messages_new,
+       (SELECT COALESCE(SUM(amount - amount_refunded), 0) FROM payments WHERE status IN ('success', 'partially_refunded', 'refunded') AND verified_at >= date_trunc('month', now())) AS month_revenue,
+       (SELECT COUNT(*) FROM bookings WHERE created_at >= date_trunc('month', now())) AS month_bookings,
+       (SELECT COUNT(*) FROM bookings WHERE status = 'confirmed' AND check_in = current_date) AS arrivals_today,
+       (SELECT COUNT(*) FROM invoices WHERE status = 'issued') AS invoices_open`,
   );
   const arrivals = await all(
     `SELECT b.reference, b.check_in, b.check_out, b.guests, b.guest_name, b.guest_phone, p.name AS property_name
@@ -362,7 +366,7 @@ adminRoutes.get('/bookings/:reference', can('bookings.manage'), async (ctx) => {
   if (!b) throw notFound('Booking not found.');
   const customer = await one(`${GUEST_SQL} WHERE lower(b.guest_email) = lower(:email) GROUP BY lower(b.guest_email)`, { email: b.guest_email });
   const refunds = await all('SELECT * FROM refunds WHERE booking_id = :id ORDER BY id DESC', { id: b.id });
-  return { booking: await serializeBooking(b, { includePrivate: true }), customer, refunds };
+  return { booking: await serializeBooking(b, { includePrivate: true }), customer, refunds, documents_reference: await documentsReference(b.id) };
 });
 
 adminRoutes.post('/bookings/:reference/cancel', can('bookings.manage'), async (ctx) => {
@@ -376,6 +380,119 @@ adminRoutes.post('/bookings/:reference/cancel', can('bookings.manage'), async (c
   if (data.refund_amount_ghs != null && !ctx.user.permissions.includes('refunds.process')) throw forbidden('You need refund permission to set a refund amount.');
   const result = await cancelBooking(b, ctx.user, { reason: data.reason, refundAmount: data.refund_amount_ghs, byStaff: true });
   return { ...result, booking: await serializeBooking(await one('SELECT * FROM bookings WHERE id = :id', { id: b.id }), { includePrivate: true }) };
+});
+
+// Accept a booking: the money is in (a transfer claim, or paid another way). Confirms it, records the
+// payment with a receipt number and emails the guest their confirmation and receipt.
+adminRoutes.post('/bookings/:reference/accept', can('bookings.manage'), async (ctx) => {
+  const body = await readJson(ctx.req);
+  const method = typeof body.method === 'string' ? body.method : '';
+  if (method && !STAFF_METHOD_CODES.includes(method)) throw badRequest('Choose how the guest paid.', { method: 'Choose how the guest paid.' });
+  const res = await acceptBooking(ctx.params.reference, ctx.user, {
+    method,
+    received_from: typeof body.received_from === 'string' ? body.received_from : '',
+    notes: typeof body.notes === 'string' ? body.notes.trim().slice(0, 200) : '',
+  });
+  return { ok: true, ...res, documents_url: `${config.appUrl}/checkout/${res.checkout_reference}` };
+});
+
+// ------------------------------------------------------------------ Invoices
+async function nextInvoiceNumber() {
+  const { n } = await one("SELECT nextval('invoice_number_seq') AS n");
+  return `INV-${new Date().getFullYear()}-${String(n).padStart(4, '0')}`;
+}
+
+function invoiceInput(body) {
+  const data = new Validator(body)
+    .string('client_name', { min: 2, max: 120, label: 'Client name' })
+    .string('client_email', { required: false, max: 254, label: 'Email', pattern: /^$|^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/ })
+    .string('client_phone', { required: false, max: 30, label: 'Phone' })
+    .string('notes', { required: false, max: 2000, label: 'Notes' })
+    .date('issue_date', { required: false, label: 'Issue date' })
+    .date('due_date', { required: false, label: 'Due date' })
+    .oneOf('status', ['draft', 'issued', 'paid', 'void'], { required: false, label: 'Status' })
+    .done();
+  const raw = Array.isArray(body.items) ? body.items.slice(0, 50) : [];
+  const items = raw.map((it) => ({
+    description: String(it?.description ?? '').trim().slice(0, 200),
+    quantity: Math.max(0, Math.min(10_000, Number(it?.quantity) || 0)),
+    unit_amount: Math.round(Math.max(0, Math.min(10_000_000, Number(it?.unit_ghs) || 0)) * 100),
+  })).filter((it) => it.description && it.quantity > 0);
+  if (!items.length) throw badRequest('Add at least one line with a description and quantity.', { items: 'Add at least one line.' });
+  const total = items.reduce((s, it) => s + Math.round(it.quantity * it.unit_amount), 0);
+  return { ...data, items, total };
+}
+
+const invoiceRow = (r) => (r ? { ...r, items: typeof r.items === 'string' ? JSON.parse(r.items) : r.items } : r);
+
+adminRoutes.get('/invoices', can('bookings.manage'), async (ctx) => {
+  const q = (ctx.query.get('q') || '').trim();
+  const rows = await all(
+    `SELECT i.*, b.reference AS booking_reference FROM invoices i LEFT JOIN bookings b ON b.id = i.booking_id
+     ${q ? 'WHERE i.number ILIKE :s OR i.client_name ILIKE :s OR i.client_email ILIKE :s OR b.reference ILIKE :s' : ''}
+     ORDER BY i.created_at DESC LIMIT 200`,
+    q ? { s: `%${q}%` } : {},
+  );
+  return rows.map(invoiceRow);
+});
+
+adminRoutes.get('/invoices/:id', can('bookings.manage'), async (ctx) => {
+  const r = await one('SELECT i.*, b.reference AS booking_reference FROM invoices i LEFT JOIN bookings b ON b.id = i.booking_id WHERE i.id = :id', { id: Number(ctx.params.id) || 0 });
+  if (!r) throw notFound('Invoice not found.');
+  return invoiceRow(r);
+});
+
+adminRoutes.post('/invoices', can('bookings.manage'), async (ctx) => {
+  const body = await readJson(ctx.req);
+  const d = invoiceInput(body);
+  let bookingId = null;
+  if (typeof body.booking_reference === 'string' && body.booking_reference.trim()) {
+    const b = await one('SELECT id FROM bookings WHERE reference = :r', { r: body.booking_reference.trim() });
+    if (!b) throw badRequest('That booking reference was not found.', { booking_reference: 'Booking not found.' });
+    bookingId = b.id;
+  }
+  const row = await one(
+    `INSERT INTO invoices (number, booking_id, client_name, client_email, client_phone, items, total, notes, status, issue_date, due_date, paid_at, created_by)
+     VALUES (:number, :booking, :name, :email, :phone, (:items)::jsonb, :total, :notes, :status, COALESCE((:issue)::date, current_date), :due,
+             CASE WHEN :status = 'paid' THEN now() END, :u) RETURNING id`,
+    {
+      number: await nextInvoiceNumber(), booking: bookingId, name: d.client_name, email: d.client_email || '', phone: d.client_phone || '',
+      items: JSON.stringify(d.items), total: d.total, notes: d.notes || '', status: d.status || 'issued', issue: d.issue_date, due: d.due_date, u: ctx.user.id,
+    },
+  );
+  audit(ctx.user.id, 'invoice.create', 'invoice', row.id, { total: d.total });
+  ctx.status = 201;
+  return invoiceRow(await one('SELECT * FROM invoices WHERE id = :id', { id: row.id }));
+});
+
+adminRoutes.put('/invoices/:id', can('bookings.manage'), async (ctx) => {
+  const id = Number(ctx.params.id) || 0;
+  if (!(await one('SELECT 1 AS x FROM invoices WHERE id = :id', { id }))) throw notFound('Invoice not found.');
+  const d = invoiceInput(await readJson(ctx.req));
+  await run(
+    `UPDATE invoices SET client_name = :name, client_email = :email, client_phone = :phone, items = (:items)::jsonb, total = :total, notes = :notes,
+       status = COALESCE(:status, status), issue_date = COALESCE((:issue)::date, issue_date), due_date = :due,
+       paid_at = CASE WHEN COALESCE(:status, status) = 'paid' THEN COALESCE(paid_at, now()) ELSE NULL END, updated_at = now() WHERE id = :id`,
+    { id, name: d.client_name, email: d.client_email || '', phone: d.client_phone || '', items: JSON.stringify(d.items), total: d.total, notes: d.notes || '', status: d.status, issue: d.issue_date, due: d.due_date },
+  );
+  audit(ctx.user.id, 'invoice.update', 'invoice', id, {});
+  return invoiceRow(await one('SELECT * FROM invoices WHERE id = :id', { id }));
+});
+
+adminRoutes.post('/invoices/:id/email', can('bookings.manage'), async (ctx) => {
+  const inv = invoiceRow(await one('SELECT * FROM invoices WHERE id = :id', { id: Number(ctx.params.id) || 0 }));
+  if (!inv) throw notFound('Invoice not found.');
+  if (!inv.client_email) throw badRequest('Add the client\'s email to the invoice first.');
+  const settings = await getAllSettings();
+  const ghs = (p) => `GHS ${(p / 100).toLocaleString('en-GH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const lines = inv.items.map((it) => `${it.description} — ${it.quantity} × ${ghs(it.unit_amount)} = ${ghs(Math.round(it.quantity * it.unit_amount))}`).join('\n');
+  sendEmailLater({
+    to: inv.client_email,
+    subject: `Invoice ${inv.number} from ${settings.company_name || 'Aurelia Residence'}`,
+    text: `Hello ${inv.client_name},\n\nPlease find your invoice below.\n\nInvoice ${inv.number}\nIssued ${String(inv.issue_date).slice(0, 10)}${inv.due_date ? `, due ${String(inv.due_date).slice(0, 10)}` : ''}\n\n${lines}\n\nTotal: ${ghs(inv.total)}${inv.status === 'paid' ? ' (paid)' : ''}\n${inv.notes ? `\n${inv.notes}\n` : ''}\n${settings.company_name || 'Aurelia Residence'}${settings.contact_phone ? `\n${settings.contact_phone}` : ''}`,
+  });
+  audit(ctx.user.id, 'invoice.email', 'invoice', inv.id, {});
+  return { ok: true };
 });
 
 // ------------------------------------------------------------------- Refunds
@@ -432,8 +549,9 @@ adminRoutes.get('/payments', can('reports.view'), async (ctx) => {
   const total = (await one(`SELECT COUNT(*) AS n FROM payments p JOIN bookings b ON b.id = p.booking_id WHERE ${where}`, params)).n;
   const items = await all(
     `SELECT p.reference, p.provider, p.provider_transaction_id, p.amount, p.amount_refunded, p.currency, p.channel, p.status, p.verified_at, p.created_at,
-       b.reference AS booking_reference, b.guest_name
-     FROM payments p JOIN bookings b ON b.id = p.booking_id WHERE ${where} ORDER BY p.created_at DESC LIMIT :size OFFSET :offset`,
+       p.receipt_number, p.sender_network, p.sender_number, b.reference AS booking_reference, b.guest_name, pr.name AS property_name,
+       (SELECT ps.reference FROM payment_sessions ps WHERE ps.booking_id = b.id ORDER BY ps.id DESC LIMIT 1) AS documents_reference
+     FROM payments p JOIN bookings b ON b.id = p.booking_id JOIN properties pr ON pr.id = b.property_id WHERE ${where} ORDER BY p.created_at DESC LIMIT :size OFFSET :offset`,
     { ...params, size, offset },
   );
   return { total, page, page_size: size, items };

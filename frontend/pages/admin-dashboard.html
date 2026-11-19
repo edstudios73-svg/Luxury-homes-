@@ -48,28 +48,29 @@
   <link rel="stylesheet" href="/css/responsive.css">
   <link rel="stylesheet" href="/css/glass.css">
   <link rel="stylesheet" href="/css/compact.css">
+  <link rel="stylesheet" href="/css/pay.css">
   <link rel="stylesheet" href="/css/static.css">
+  <link rel="stylesheet" href="/css/admin.css">
 </head>
-<body>
+<body class="adm">
   <a class="skip-link" href="#view">Skip to content</a>
-  <div class="app-shell">
-    <aside class="sidebar" id="sidebar" aria-label="Dashboard navigation">
-      <a class="brand" href="/" aria-label="Aurelia Residence website"><img class="brand__logo" src="/assets/brand/logo-160.webp" alt="Aurelia Residence" width="378" height="160" decoding="async" fetchpriority="high"></a>
-      <nav class="sidebar__nav" id="sidebar-nav"></nav>
-      <div class="sidebar__user" id="sidebar-user"></div>
+  <div class="adm-shell">
+    <aside class="adm-rail" aria-label="Administration">
+      <a class="adm-brand" href="#home" aria-label="Admin home"><img src="/assets/brand/logo-160.webp" alt="Aurelia Residence" width="378" height="160" decoding="async" fetchpriority="high"></a>
+      <nav class="adm-nav" id="adm-nav"></nav>
+      <div class="adm-rail__foot"><a class="adm-link" href="/" target="_blank" rel="noopener"><svg class="icon" aria-hidden="true"><use href="/assets/icons/sprite.svg#arrow-up-right"></use></svg><span>Website</span></a><button class="adm-link" type="button" data-logout><svg class="icon" aria-hidden="true"><use href="/assets/icons/sprite.svg#logout"></use></svg><span>Log out</span></button></div>
     </aside>
-    <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
-    <div>
-      <div class="app-mobilebar">
-        <a class="brand" href="/" aria-label="Aurelia Residence website"><img class="brand__logo" src="/assets/brand/logo-160.webp" alt="Aurelia Residence" width="378" height="160" decoding="async" fetchpriority="high"></a>
-        <button class="btn btn--ghost btn--icon" type="button" id="sidebar-toggle" aria-controls="sidebar" aria-expanded="false" aria-label="Open navigation"><svg class="icon " aria-hidden="true"><use href="/assets/icons/sprite.svg#menu"></use></svg></button>
-      </div>
-      <main class="app-main" id="view" tabindex="-1" aria-live="polite">
+    <div class="adm-body">
+      <header class="adm-top">
+        <a class="adm-brand" href="#home" aria-label="Admin home"><img src="/assets/brand/logo-160.webp" alt="Aurelia Residence" width="378" height="160" decoding="async" fetchpriority="high"></a>
+        <span class="adm-top__tag">Admin</span>
+      </header>
+      <main class="adm-main" id="view" tabindex="-1" aria-live="polite">
         <div class="loader" role="status"><span class="spinner" aria-hidden="true"></span><span>Loading…</span></div>
       </main>
     </div>
+    <nav class="adm-tabs" id="adm-tabs" aria-label="Sections"></nav>
   </div>
-  
   <script type="module" src="/js/admin.js"></script>
 </body>
 </html>

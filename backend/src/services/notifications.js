@@ -52,6 +52,9 @@ export async function bookingEmail(kind, bookingId) {
   );
   if (!b) return;
   const link = `${config.appUrl}/bookings?ref=${encodeURIComponent(b.reference)}&key=${bookingAccessToken(b.reference)}`;
+  const docs = kind === 'confirmed'
+    ? (await one('SELECT reference FROM payment_sessions WHERE booking_id = :id ORDER BY id DESC LIMIT 1', { id: bookingId }))?.reference
+    : null;
   const stay = `${b.property_name}, ${b.area}, ${b.city}\nCheck-in: ${b.check_in} from ${b.check_in_time}\nCheck-out: ${b.check_out} by ${b.check_out_time}\nGuests: ${b.guests}`;
   const templates = {
     reserved: {
@@ -60,7 +63,7 @@ export async function bookingEmail(kind, bookingId) {
     },
     confirmed: {
       subject: `Booking ${b.reference} confirmed`,
-      text: `Hello ${b.guest_name},\n\nYour payment has been verified and your booking is confirmed.\n\n${stay}\n${b.address_line ? `Address: ${b.address_line}\n` : ''}Amount paid: ${money(b.total_amount)}\n\nView your booking: ${link}\n\nAurelia Residence`,
+      text: `Hello ${b.guest_name},\n\nYour payment has been verified and your booking is confirmed.\n\n${stay}\n${b.address_line ? `Address: ${b.address_line}\n` : ''}Amount paid: ${money(b.total_amount)}\n\n${docs ? `Your booking confirmation and payment receipt: ${config.appUrl}/checkout/${docs}\n` : ''}View your booking: ${link}\n\nAurelia Residence`,
     },
     expired: {
       subject: `Reservation ${b.reference} expired`,

@@ -256,3 +256,39 @@ test('checkout: a rejected claim lets the guest try again; bank transfer once de
   assert.deepEqual(bt, { provider: 'bank_transfer', sender_network: 'GCB Bank', sender_number: 'Esi Ofori' });
   await run("DELETE FROM settings WHERE key = 'bank_payee'");
 });
+
+test('admin: accept a booking paid another way sends a numbered receipt; invoices', async () => {
+  const p = await createProperty({ slug: 'accept-flow' });
+  const { booking } = await reserve(p.slug, 100, 'kofi.a@example.com');
+  const cookie = await staffCookie('frontdesk@example.com', ['bookings.manage']);
+  const url = `/api/admin/bookings/${booking.reference}/accept`;
+  assert.equal((await call(url, { method: 'POST', body: { method: 'cash' } })).status, 401);
+  assert.equal((await call(url, { method: 'POST', cookie, body: { method: 'bitcoin' } })).status, 400);
+  const ok = await call(url, { method: 'POST', cookie, body: { method: 'cash', received_from: 'Paid at the front desk' } });
+  assert.equal(ok.status, 200);
+  assert.match(ok.json.documents_url, /\/checkout\/PS[A-Za-z0-9]+$/);
+  assert.equal((await call(url, { method: 'POST', cookie, body: { method: 'cash' } })).status, 400, 'already confirmed');
+  const receipt = await call(`/api/payments/sessions/${ok.json.checkout_reference}/receipt`);
+  assert.equal(receipt.status, 200);
+  assert.equal(receipt.json.payment.provider, 'cash');
+  assert.match(receipt.json.payment.receipt_number, /^RCT-\d{4}-\d{6}$/);
+  const mail = await one("SELECT body_text FROM email_outbox WHERE to_email = 'kofi.a@example.com' AND subject LIKE '%confirmed' ORDER BY id DESC LIMIT 1");
+  assert.ok(mail.body_text.includes(`/checkout/${ok.json.checkout_reference}`), 'confirmation email links the receipt');
+
+  // Invoices
+  assert.equal((await call('/api/admin/invoices', { method: 'POST', cookie, body: { client_name: 'Event Co', items: [] } })).status, 400);
+  const inv = await call('/api/admin/invoices', {
+    method: 'POST', cookie,
+    body: { client_name: 'Event Co', client_email: 'events@example.com', booking_reference: booking.reference, items: [{ description: 'Hall hire', quantity: 2, unit_ghs: '150.50' }, { description: 'Cleaning', quantity: 1, unit_ghs: 100 }] },
+  });
+  assert.equal(inv.status, 201);
+  assert.match(inv.json.number, /^INV-\d{4}-\d{4}$/);
+  assert.equal(inv.json.total, 40100);
+  const upd = await call(`/api/admin/invoices/${inv.json.id}`, { method: 'PUT', cookie, body: { client_name: 'Event Co', client_email: 'events@example.com', status: 'paid', items: [{ description: 'Hall hire', quantity: 1, unit_ghs: 300 }] } });
+  assert.equal(upd.json.total, 30000);
+  assert.equal(upd.json.status, 'paid');
+  assert.ok(upd.json.paid_at);
+  assert.equal((await call(`/api/admin/invoices/${inv.json.id}/email`, { method: 'POST', cookie })).status, 200);
+  const list = await call('/api/admin/invoices?q=Event', { cookie });
+  assert.ok(list.json.some((x) => x.id === inv.json.id && x.booking_reference === booking.reference));
+});

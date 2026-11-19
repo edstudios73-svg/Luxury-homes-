@@ -137,7 +137,7 @@ export async function sessionView(reference) {
       card: cardAvailable(),
     },
     payment: claim ? {
-      status: claim.status, network: claim.sender_network, sender: claim.provider === 'bank_transfer' ? claim.sender_number : mask(claim.sender_number),
+      status: claim.status, network: claim.sender_network, sender: claim.provider === 'momo_manual' ? mask(claim.sender_number) : claim.sender_number,
       receipt_number: claim.receipt_number, amount: claim.amount, verified_at: claim.verified_at, submitted_at: claim.created_at, provider: claim.provider,
     } : null,
   };
@@ -278,3 +278,77 @@ export async function receiptFor(reference) {
   return view;
 }
 
+
+const STAFF_METHODS = {
+  mtn: { provider: 'momo_manual', channel: 'mobile_money', network: 'mtn' },
+  telecel: { provider: 'momo_manual', channel: 'mobile_money', network: 'telecel' },
+  at: { provider: 'momo_manual', channel: 'mobile_money', network: 'at' },
+  bank: { provider: 'bank_transfer', channel: 'bank_transfer', network: 'Bank transfer' },
+  cash: { provider: 'cash', channel: 'cash', network: 'Cash' },
+  card: { provider: 'card_terminal', channel: 'card', network: 'Card' },
+};
+export const STAFF_METHOD_CODES = Object.keys(STAFF_METHODS);
+
+/** The payment session (and its /checkout link) a booking's documents live on, created if missing. */
+async function sessionForBooking(b) {
+  const s = await one("SELECT * FROM payment_sessions WHERE booking_id = :id ORDER BY id DESC LIMIT 1", { id: b.id });
+  if (s) return s;
+  const reference = `PS${randomToken(18).replace(/[^A-Za-z0-9]/g, '')}`.slice(0, 26);
+  return await one(
+    `INSERT INTO payment_sessions (reference, booking_id, amount, currency, description, expires_at)
+     VALUES (:reference, :booking, :amount, :currency, :description, now() + interval '1 day') RETURNING *`,
+    { reference, booking: b.id, amount: b.total_amount, currency: b.currency, description: `Accommodation, ${b.nights} night${b.nights === 1 ? '' : 's'}` },
+  );
+}
+
+/**
+ * Staff accept a booking because the money has arrived (a pending transfer claim, or a payment the guest
+ * made another way: MoMo, bank, cash or card). The booking is confirmed, the payment is recorded with a
+ * receipt number, and the guest is emailed their booking confirmation and receipt link.
+ */
+export async function acceptBooking(reference, actor, { method, received_from = '', notes = '' }) {
+  let sessionRef;
+  let bookingId;
+  await transaction(async () => {
+    const b = await one('SELECT * FROM bookings WHERE reference = :r FOR UPDATE', { r: reference });
+    if (!b) throw notFound('Booking not found.');
+    if (['confirmed', 'completed'].includes(b.status)) throw badRequest('This booking is already confirmed.');
+    if (b.status === 'cancelled') throw badRequest('This booking was cancelled and cannot be accepted.');
+    bookingId = b.id;
+    const s = await sessionForBooking(b);
+    sessionRef = s.reference;
+    const pending = await one(`SELECT * FROM payments WHERE booking_id = :b AND provider IN ${MANUAL_SQL} AND status = 'pending' ORDER BY id DESC LIMIT 1 FOR UPDATE`, { b: b.id });
+    if (!pending && !STAFF_METHODS[method]) throw badRequest('Choose how the guest paid.', { method: 'Choose how the guest paid.' });
+    if (!(await confirmBooking(b.id))) throw conflict('These dates are no longer available, so the booking cannot be confirmed.', 'BOOKING_CONFLICT');
+    const receipt = await nextReceiptNumber();
+    const note = notes ? `Accepted: ${notes}`.slice(0, 300) : 'Accepted by staff';
+    if (pending) {
+      await run(
+        `UPDATE payments SET status = 'success', verified_at = now(), verified_by = :u, receipt_number = :r, gateway_response = :n, updated_at = now() WHERE id = :id`,
+        { id: pending.id, u: actor.id, r: receipt, n: note },
+      );
+    } else {
+      const m = STAFF_METHODS[method];
+      const from = method === 'mtn' || method === 'telecel' || method === 'at'
+        ? (normaliseGhanaPhone(received_from) || String(received_from).trim().slice(0, 40))
+        : String(received_from).trim().replace(/\s+/g, ' ').slice(0, 120);
+      await run(
+        `INSERT INTO payments (booking_id, session_id, provider, reference, amount, currency, channel, status, sender_network, sender_number,
+                               verified_at, verified_by, receipt_number, gateway_response)
+         VALUES (:b, :s, :provider, :ref, :amount, :currency, :channel, 'success', :network, :sender, now(), :u, :r, :n)`,
+        {
+          b: b.id, s: s.id, provider: m.provider, ref: `ST-${b.reference}-${randomToken(4).replace(/[^A-Za-z0-9]/g, 'x')}`,
+          amount: b.total_amount, currency: b.currency, channel: m.channel, network: m.network, sender: from || null, u: actor.id, r: receipt, n: note,
+        },
+      );
+    }
+    await run("UPDATE payment_sessions SET status = 'paid', updated_at = now() WHERE id = :id", { id: s.id });
+  });
+  audit(actor.id, 'booking.accepted', 'booking', bookingId, { method: method || 'claim' });
+  return { checkout_reference: sessionRef };
+}
+
+/** The /checkout reference holding a booking's confirmation and receipt, if one exists. */
+export async function documentsReference(bookingId) {
+  return (await one('SELECT reference FROM payment_sessions WHERE booking_id = :id ORDER BY id DESC LIMIT 1', { id: bookingId }))?.reference || null;
+}

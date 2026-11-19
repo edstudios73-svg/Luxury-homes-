@@ -1,41 +1,115 @@
-// Administration dashboard (staff/admin only — enforced by the server on every API call and on /admin itself).
+// Administration: one console for bookings, payments and receipts, invoices, residences and analytics.
+// Staff/admin only; the server enforces this on /admin and on every API call.
 import { api, toQuery } from './api.js';
 import { requireLogin } from './app.js';
 import { RangeCalendar } from './calendar.js';
 import { confirmDialog, emptyState, openModal, statusBadge, toast } from './components.js';
-import { createShell, statCard } from './dashboard-shell.js';
-import { $, $$, CATEGORY_LABELS, clearFieldErrors, dateRangeLabel, debounce, esc, formatDate, formatDateTime, formData, icon, money, plural, safeUrl, showFieldErrors, todayIso, withLoading } from './utils.js';
+import { printReceipt } from './receipt.js';
+import { $, $$, CATEGORY_LABELS, clearFieldErrors, dateRangeLabel, debounce, esc, formatDate, formatDateTime, formatShort, formData, icon, money, plural, safeUrl, showFieldErrors, todayIso, withLoading } from './utils.js';
 
 const user = await requireLogin();
 if (user.role === 'customer') { location.replace('/bookings'); await new Promise(() => {}); }
 const can = (perm) => user.permissions.includes(perm);
 
-const ALL_ITEMS = [
-  { id: 'overview', label: 'Overview', icon: 'grid', section: 'Operations' },
-  { id: 'bookings', label: 'Bookings', icon: 'calendar', perm: 'bookings.manage' },
-  { id: 'properties', label: 'Properties', icon: 'building', perm: 'properties.manage' },
-  { id: 'refunds', label: 'Refunds', icon: 'refresh', perm: 'refunds.process' },
-  { id: 'customers', label: 'Guests', icon: 'users', perm: 'customers.manage' },
-  { id: 'reviews', label: 'Reviews', icon: 'star', perm: 'content.manage', section: 'Content' },
-  { id: 'messages', label: 'Messages', icon: 'message', perm: 'content.manage' },
-  { id: 'payments', label: 'Payments', icon: 'card', perm: 'reports.view', section: 'Finance' },
-  { id: 'reports', label: 'Reports', icon: 'chart', perm: 'reports.view' },
-  { id: 'staff', label: 'Staff & access', icon: 'key', perm: 'staff.manage', section: 'Administration' },
-  { id: 'settings', label: 'Settings', icon: 'settings', perm: 'settings.manage' },
-];
-const items = ALL_ITEMS.filter((i) => !i.perm || can(i.perm));
+// ------------------------------------------------------------------ Navigation
+// Four tabs on the phone (plus More); the same list as a slim rail on larger screens.
+const NAV = [
+  { id: 'home', label: 'Home', icon: 'home', tab: true },
+  { id: 'bookings', label: 'Bookings', icon: 'calendar', perm: 'bookings.manage', tab: true },
+  { id: 'money', label: 'Payments', icon: 'receipt', perm: 'bookings.manage', tab: true },
+  { id: 'properties', label: 'Residences', icon: 'building', perm: 'properties.manage', tab: true },
+  { id: 'analytics', label: 'Analytics', icon: 'chart', perm: 'reports.view' },
+  { id: 'customers', label: 'Guests', icon: 'users', perm: 'customers.manage', more: true },
+  { id: 'refunds', label: 'Refunds', icon: 'refresh', perm: 'refunds.process', more: true },
+  { id: 'reviews', label: 'Reviews', icon: 'star', perm: 'content.manage', more: true },
+  { id: 'messages', label: 'Messages', icon: 'message', perm: 'content.manage', more: true },
+  { id: 'staff', label: 'Staff', icon: 'key', perm: 'staff.manage', more: true },
+  { id: 'settings', label: 'Settings', icon: 'settings', perm: 'settings.manage', more: true },
+].filter((i) => !i.perm || can(i.perm));
 
-const shell = createShell({
-  user,
-  fallback: 'overview',
-  items,
-  views: Object.fromEntries(items.map((i) => [i.id, VIEWS()[i.id]])),
-});
+const VIEWS = {
+  home, bookings, money: moneyView, invoice: invoiceView, properties, analytics,
+  customers, refunds, reviews, messages, staff, settings,
+};
+// Hash aliases kept from the previous console so old links still land somewhere sensible.
+const ALIAS = { overview: 'home', payments: 'money', reports: 'analytics' };
+const counts = {};
 
-function VIEWS() {
-  return { overview, bookings, properties, refunds, customers, reviews, messages, payments, reports, staff, settings };
+const navLink = (it, cls) => `<a class="${cls}" href="#${it.id}" data-nav="${it.id}">${icon(it.icon)}<span>${esc(it.label)}</span>${counts[it.id] ? `<b class="adm-count">${counts[it.id]}</b>` : ''}</a>`;
+function renderNav() {
+  $('#adm-nav').innerHTML = NAV.filter((i) => !i.more).map((i) => navLink(i, 'adm-link')).join('')
+    + (NAV.some((i) => i.more) ? `<p class="adm-rail__label">More</p>${NAV.filter((i) => i.more).map((i) => navLink(i, 'adm-link')).join('')}` : '');
+  const moreCount = NAV.filter((i) => !i.tab).reduce((s, i) => s + (counts[i.id] || 0), 0);
+  $('#adm-tabs').innerHTML = NAV.filter((i) => i.tab).map((i) => navLink(i, 'adm-tab')).join('')
+    + `<button class="adm-tab" type="button" data-more aria-haspopup="dialog">${icon('grid')}<span>More</span>${moreCount ? '<b class="adm-dot"></b>' : ''}</button>`;
+  markCurrent();
+}
+function markCurrent() {
+  const id = currentId();
+  $$('[data-nav]').forEach((a) => {
+    const on = a.dataset.nav === id || (id === 'invoice' && a.dataset.nav === 'money');
+    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
+  const tabbed = NAV.some((i) => i.tab && (i.id === id || (id === 'invoice' && i.id === 'money')));
+  $('[data-more]')?.toggleAttribute('aria-current', !tabbed);
+}
+const setCount = (id, n) => { counts[id] = Number(n) || 0; renderNav(); };
+
+function openMore() {
+  const m = openModal({
+    title: 'More',
+    content: `<nav class="adm-more">${NAV.filter((i) => !i.tab).map((i) => navLink(i, 'adm-more__link')).join('')}
+      <a class="adm-more__link" href="/" target="_blank" rel="noopener">${icon('arrow-up-right')}<span>View website</span></a>
+      <button class="adm-more__link" type="button" data-logout>${icon('logout')}<span>Log out</span></button></nav>
+      <p class="adm-more__who">${esc(user.full_name)} · ${esc(user.email)}</p>`,
+  });
+  m.el.classList.add('modal--sheet');
+  m.el.addEventListener('click', (e) => { if (e.target.closest('a[href^="#"]')) m.close(); });
 }
 
+document.addEventListener('click', async (e) => {
+  if (e.target.closest('[data-more]')) return openMore();
+  if (e.target.closest('[data-reload]')) return location.reload();
+  if (e.target.closest('[data-logout]')) { await api.post('/auth/logout').catch(() => {}); location.href = '/'; }
+});
+
+// ------------------------------------------------------------------ Router
+const currentId = () => {
+  const raw = location.hash.replace(/^#/, '').split('/')[0];
+  const id = ALIAS[raw] || raw;
+  return VIEWS[id] && (id === 'invoice' || NAV.some((i) => i.id === id)) ? id : 'home';
+};
+let routeSeq = 0;
+async function route() {
+  const token = ++routeSeq;
+  const live = () => token === routeSeq;
+  const view = $('#view');
+  // A slower, earlier section must not draw over the one the user moved to.
+  const guarded = new Proxy(view, {
+    set(target, key, value) { if (live()) target[key] = value; return true; },
+    get(target, key) { const v = target[key]; return typeof v === 'function' ? v.bind(target) : v; },
+  });
+  const id = currentId();
+  const rest = location.hash.replace(/^#/, '').split('/').slice(1);
+  const arg = rest.length ? decodeURIComponent(rest.join('/')) : null;
+  markCurrent();
+  document.querySelectorAll('.modal').forEach((m) => m.remove());
+  document.body.style.overflow = '';
+  view.innerHTML = '<div class="loader" role="status"><span class="spinner" aria-hidden="true"></span><span>Loading…</span></div>';
+  try {
+    await VIEWS[id]({ view: guarded, arg });
+  } catch (err) {
+    if (!live()) return;
+    view.innerHTML = `<div class="empty"><h3>This section could not be loaded</h3><p>${esc(err.message)}</p><button class="btn btn--outline btn--sm" type="button" data-reload>Reload</button></div>`;
+  }
+  if (!live()) return;
+  if (document.activeElement === document.body) view.focus({ preventScroll: true });
+  window.scrollTo({ top: 0 });
+}
+window.addEventListener('hashchange', route);
+const shell = { route };
+
+// ------------------------------------------------------------------ Small building blocks
 const head = (title, text = '', actions = '') => `<div class="app-head"><div><h1>${esc(title)}</h1>${text ? `<p>${esc(text)}</p>` : ''}</div>${actions ? `<div class="app-head__actions">${actions}</div>` : ''}</div>`;
 const td = (label, content, cls = '') => `<td data-label="${esc(label)}" class="${cls}">${content}</td>`;
 const pager = (res, base) => {
@@ -43,59 +117,111 @@ const pager = (res, base) => {
   if (pages <= 1) return '';
   return `<div class="pagination">
     <a class="btn btn--outline btn--sm" ${res.page <= 1 ? 'aria-disabled="true"' : ''} href="${base(res.page - 1)}">Previous</a>
-    <span>Page ${res.page} of ${pages}</span>
+    <span>${res.page} / ${pages}</span>
     <a class="btn btn--outline btn--sm" ${res.page >= pages ? 'aria-disabled="true"' : ''} href="${base(res.page + 1)}">Next</a></div>`;
 };
 const hashParams = (arg) => new URLSearchParams(arg && arg.includes('=') ? arg : '');
+const monthLabel = (ym) => new Intl.DateTimeFormat('en-GB', { month: 'short', timeZone: 'UTC' }).format(new Date(`${ym}-01T00:00:00Z`));
+const kpi = (label, value, note = '') => `<div class="kpi"><p class="kpi__label">${esc(label)}</p><p class="kpi__value">${esc(value)}</p>${note ? `<p class="kpi__note">${esc(note)}</p>` : ''}</div>`;
+const section = (title, body, link = '') => `<section class="adm-sec"><div class="adm-sec__head"><h2>${esc(title)}</h2>${link}</div>${body}</section>`;
+const statCard = (label, value, _icon, note = '') => kpi(label, value, note);
+const local = (phone) => String(phone || '').replace(/^\+233/, '0');
+const waNumber = (phone) => String(phone || '').replace(/\D/g, '').replace(/^0/, '233');
+const NET = { mtn: 'MTN MoMo', telecel: 'Telecel Cash', at: 'AT Money' };
+const methodLabel = (p) => {
+  if (p.provider === 'momo_manual') return NET[p.sender_network] || 'Mobile Money';
+  if (p.provider === 'bank_transfer') return 'Bank transfer';
+  if (p.provider === 'cash') return 'Cash';
+  if (p.provider === 'card_terminal') return 'Card';
+  return (p.channel || p.provider || '').replace(/_/g, ' ');
+};
+const docsUrl = (ref) => `${location.origin}/checkout/${encodeURIComponent(ref)}`;
 
-// ======================================================================== Overview
-async function overview({ view }) {
-  const d = await api.get('/admin/overview');
+/** One booking as a tappable row: guest and stay on the left, amount and status on the right. */
+const bookingRow = (b) => `<button class="row" type="button" data-admin-booking="${esc(b.reference)}">
+  <span class="row__main"><strong>${esc(b.guest_name)}</strong><small>${esc(b.property_name)} · ${dateRangeLabel(b.check_in, b.check_out)}</small></span>
+  <span class="row__side"><b>${money(b.total_amount)}</b>${statusBadge(b.status, b.status_label)}</span></button>`;
+const bookingTable = (rows) => `<div class="rows">${rows.map(bookingRow).join('')}</div>`;
+
+// ======================================================================== Home
+async function home({ view }) {
+  const [d, awaiting] = await Promise.all([
+    api.get('/admin/overview'),
+    can('bookings.manage') ? api.get('/admin/payments/awaiting').catch(() => []) : [],
+  ]);
   const c = d.counts;
-  const maxRev = Math.max(1, ...d.revenue_by_month.map((m) => m.revenue));
-  const alerts = [
-    c.awaiting_verification && can('bookings.manage') && `<a class="alert-chip" href="#payments">${icon('phone')} ${plural(c.awaiting_verification, 'payment')} to verify</a>`,
-    c.pending_payments && can('bookings.manage') && `<a class="alert-chip" href="#bookings/status=pending_payment">${icon('clock')} ${plural(c.pending_payments, 'reservation')} awaiting payment</a>`,
-    c.refunds_requested && can('refunds.process') && `<a class="alert-chip" href="#refunds">${icon('refresh')} ${plural(c.refunds_requested, 'refund')} to process</a>`,
-    c.reviews_pending && can('content.manage') && `<a class="alert-chip" href="#reviews">${icon('star')} ${plural(c.reviews_pending, 'review')} to moderate</a>`,
-    c.messages_new && can('content.manage') && `<a class="alert-chip" href="#messages">${icon('message')} ${plural(c.messages_new, 'new message')}</a>`,
-  ].filter(Boolean);
-  const stayRow = (b, kind) => `<div class="list__row"><span>${esc(b.guest_name)}<small>${esc(b.property_name)}, ${plural(b.guests, 'guest')}, ${esc(b.reference)}</small></span><span class="small">${formatDate(kind === 'in' ? b.check_in : b.check_out)}</span></div>`;
-  view.innerHTML = `<div>
-    ${head(`Good ${new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 18 ? 'afternoon' : 'evening'}, ${user.full_name.split(' ')[0]}.`, 'Here is how Aurelia Residence is doing today.', can('properties.manage') ? '<a class="btn btn--sm" href="#properties/new">Add property</a>' : '')}
-    ${alerts.length ? `<div class="alert-row">${alerts.join('')}</div>` : ''}
-    <div class="stat-grid stat-grid--7">
-      ${statCard('Total properties', c.total_properties, 'building')}
-      ${statCard('Active listings', c.active_properties, 'eye')}
-      ${statCard('Total bookings', c.total_bookings, 'calendar')}
-      ${statCard('Upcoming stays', c.upcoming_stays, 'key')}
-      ${statCard('Completed', c.completed_bookings, 'check')}
-      ${statCard('Pending payment', c.pending_payments, 'clock')}
-      ${statCard('Booking revenue', money(c.total_revenue), 'card', 'Net of refunds')}
+  syncCounts(c);
+  const h = new Date().getHours();
+  const stay = (b, kind) => `<button class="row" type="button" data-admin-booking="${esc(b.reference)}">
+    <span class="row__date"><b>${esc(formatShort(kind === 'in' ? b.check_in : b.check_out).split(' ')[0])}</b><small>${esc(formatShort(kind === 'in' ? b.check_in : b.check_out).split(' ').slice(1).join(' '))}</small></span>
+    <span class="row__main"><strong>${esc(b.guest_name)}</strong><small>${kind === 'in' ? 'Check-in' : 'Check-out'} · ${esc(b.property_name)}</small></span>
+    <span class="row__side">${icon('chevron-right')}</span></button>`;
+  const next = [...d.arrivals.map((b) => ({ b, k: 'in', at: b.check_in })), ...d.departures.map((b) => ({ b, k: 'out', at: b.check_out }))]
+    .sort((x, y) => x.at.localeCompare(y.at)).slice(0, 8);
+  view.innerHTML = `<div class="adm-page">
+    <div class="adm-hello">
+      <p class="eyebrow">${esc(new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date()))}</p>
+      <h1>Good ${h < 12 ? 'morning' : h < 18 ? 'afternoon' : 'evening'}, ${esc(user.full_name.split(' ')[0])}</h1>
     </div>
-    <div class="panel-grid panel-grid--2">
-      <section class="panel glass"><div class="panel__head"><h2>Revenue, last 6 months</h2>${can('reports.view') ? '<a class="text-btn" href="#reports">Reports</a>' : ''}</div>
-        ${d.revenue_by_month.length ? `<div class="bars" role="img" aria-label="Monthly revenue">${d.revenue_by_month.map((m) => `<div class="bar"><span class="bar__value">${money(m.revenue)}</span><span class="bar__track"><span class="bar__fill" style="height:${Math.round((m.revenue / maxRev) * 100)}%"></span></span><span class="bar__label">${esc(monthLabel(m.month))}</span></div>`).join('')}</div>` : '<p class="muted">No verified payments in this period yet.</p>'}
-      </section>
-      <section class="panel glass"><div class="panel__head"><h2>Next 7 days</h2></div>
-        <h4>Check-ins</h4>${d.arrivals.length ? `<div class="list">${d.arrivals.map((b) => stayRow(b, 'in')).join('')}</div>` : '<p class="muted small">No arrivals.</p>'}
-        <h4>Check-outs</h4>${d.departures.length ? `<div class="list">${d.departures.map((b) => stayRow(b, 'out')).join('')}</div>` : '<p class="muted small">No departures.</p>'}
-      </section>
+    <div class="kpis">
+      ${kpi('Revenue this month', money(c.month_revenue), 'Verified payments')}
+      ${kpi('Bookings this month', c.month_bookings, `${plural(c.total_bookings, 'booking')} in total`)}
+      ${kpi('Arrivals today', c.arrivals_today, `${plural(c.upcoming_stays, 'upcoming stay')}`)}
+      ${kpi('Awaiting payment', c.pending_payments, c.awaiting_verification ? `${c.awaiting_verification} to verify` : 'Nothing to verify')}
     </div>
-    <section class="panel glass" style="margin-top:var(--space-4)"><div class="panel__head"><h2>Recent bookings</h2>${can('bookings.manage') ? '<a class="text-btn" href="#bookings">All bookings</a>' : ''}</div>
-      ${d.recent_bookings.length ? bookingTable(d.recent_bookings) : '<p class="muted">No bookings yet.</p>'}
-    </section></div>`;
+    <div class="quick">
+      ${can('bookings.manage') ? `<a class="quick__btn" href="#invoice/new">${icon('receipt')}<span>New invoice</span></a>` : ''}
+      ${can('properties.manage') ? `<a class="quick__btn" href="#properties/new">${icon('plus')}<span>Add residence</span></a>` : ''}
+      ${can('bookings.manage') ? `<a class="quick__btn" href="#bookings/status=pending_payment">${icon('clock')}<span>Unpaid</span></a>` : ''}
+      ${can('reports.view') ? `<a class="quick__btn" href="#analytics">${icon('chart')}<span>Analytics</span></a>` : ''}
+    </div>
+    ${awaiting.length ? section(`To verify · ${awaiting.length}`, `<div class="vcards" id="verify-list">${awaiting.slice(0, 2).map(verifyCard).join('')}</div>`, awaiting.length > 2 ? '<a class="text-btn" href="#money/verify">See all</a>' : '') : ''}
+    ${section('Next 7 days', next.length ? `<div class="rows">${next.map((x) => stay(x.b, x.k)).join('')}</div>` : '<p class="adm-none">No check-ins or check-outs this week.</p>')}
+    ${section('Latest bookings', d.recent_bookings.length ? bookingTable(d.recent_bookings) : '<p class="adm-none">No bookings yet.</p>', can('bookings.manage') ? '<a class="text-btn" href="#bookings">All</a>' : '')}
+  </div>`;
+  if (awaiting.length) bindVerify($('#verify-list'), awaiting);
 }
 
-const monthLabel = (ym) => new Intl.DateTimeFormat('en-GB', { month: 'short', year: '2-digit', timeZone: 'UTC' }).format(new Date(`${ym}-01T00:00:00Z`));
+function syncCounts(c) {
+  counts.money = c.awaiting_verification || 0;
+  counts.refunds = c.refunds_requested || 0;
+  counts.reviews = c.reviews_pending || 0;
+  counts.messages = c.messages_new || 0;
+  renderNav();
+}
 
-function bookingTable(rows) {
-  return `<div class="table-wrap"><table class="table table--cards"><thead><tr><th>Reference</th><th>Guest</th><th>Property</th><th>Dates</th><th>Status</th><th class="num">Total</th></tr></thead><tbody>
-    ${rows.map((b) => `<tr class="is-clickable" data-admin-booking="${esc(b.reference)}" tabindex="0">
-      ${td('Reference', `<strong>${esc(b.reference)}</strong>`)}${td('Guest', `${esc(b.guest_name)}<br><span class="small muted">${esc(b.guest_phone)}</span>`)}
-      ${td('Property', esc(b.property_name))}${td('Dates', `${dateRangeLabel(b.check_in, b.check_out)}<br><span class="small muted">${plural(b.nights, 'night')}, ${plural(b.guests, 'guest')}</span>`)}
-      ${td('Status', statusBadge(b.status, b.status_label))}${td('Total', money(b.total_amount), 'num')}</tr>`).join('')}
-  </tbody></table></div>`;
+// A payment the guest says they sent: what to look for in the wallet, then approve or reject.
+const verifyCard = (r) => {
+  const bank = r.provider === 'bank_transfer';
+  return `<article class="vcard">
+    <div class="vcard__top"><span><strong>${esc(r.guest_name)}</strong><small>${esc(r.property_name)} · ${dateRangeLabel(r.check_in, r.check_out)}</small></span><b>${money(r.amount, true)}</b></div>
+    <dl class="vcard__kv">
+      <dt>Method</dt><dd>${bank ? `Bank · ${esc(r.sender_network)}` : esc(NET[r.sender_network] || r.sender_network)}</dd>
+      <dt>Paid from</dt><dd>${esc(bank ? r.sender_number : local(r.sender_number))}</dd>
+      <dt>Reference</dt><dd class="mono">${esc(r.booking_reference)}</dd>
+      <dt>Sent</dt><dd>${esc(formatDateTime(r.created_at))}</dd>
+    </dl>
+    <div class="vcard__act"><button class="btn btn--sm" type="button" data-approve="${r.id}">${icon('check')} Approve</button><button class="btn btn--outline btn--sm" type="button" data-reject="${r.id}">Reject</button></div>
+  </article>`;
+};
+
+function bindVerify(box, rows) {
+  box.onclick = async (e) => {
+    const ok = e.target.closest('[data-approve]');
+    const no = e.target.closest('[data-reject]');
+    if (!ok && !no) return;
+    const row = rows.find((r) => String(r.id) === (ok || no).dataset[ok ? 'approve' : 'reject']);
+    const from = row.provider === 'bank_transfer' ? row.sender_number : local(row.sender_number);
+    if (ok) {
+      const yes = await confirmDialog({ title: 'Approve this payment?', text: `Only approve if ${money(row.amount, true)} from ${from} with reference ${row.booking_reference} is in your ${row.provider === 'bank_transfer' ? 'account' : 'wallet'}. The booking is confirmed and the guest receives their confirmation and receipt.`, confirmLabel: 'Approve and confirm' });
+      if (!yes) return;
+      try { await api.post(`/admin/payments/${row.id}/approve`, {}); toast('Payment approved. The guest has their receipt.', 'success'); route(); } catch (err) { toast(err.message, 'error'); }
+    } else {
+      const reason = await confirmDialog({ title: 'Reject this payment?', text: 'The guest is told the payment could not be found and can try again while the dates are held.', confirmLabel: 'Reject payment', danger: true, input: { label: 'Reason (sent to the guest)', placeholder: 'No matching payment received' } });
+      if (reason === null) return;
+      try { await api.post(`/admin/payments/${row.id}/reject`, { reason: reason || 'No matching payment received' }); toast('Payment rejected', 'success'); route(); } catch (err) { toast(err.message, 'error'); }
+    }
+  };
 }
 
 // ======================================================================== Bookings
@@ -103,83 +229,117 @@ document.addEventListener('click', (e) => {
   const row = e.target.closest('[data-admin-booking]');
   if (row && can('bookings.manage')) openAdminBooking(row.dataset.adminBooking);
 });
-document.addEventListener('keydown', (e) => {
-  const row = e.target.closest?.('[data-admin-booking]');
-  if (row && e.key === 'Enter' && can('bookings.manage')) openAdminBooking(row.dataset.adminBooking);
-});
+
+const BOOKING_FILTERS = [
+  ['', 'All'], ['status=pending_payment', 'Unpaid'], ['status=payment_processing', 'Verifying'], ['status=confirmed', 'Confirmed'],
+  ['view=arrivals', 'Arriving'], ['status=completed', 'Completed'], ['status=cancelled', 'Cancelled'], ['status=expired', 'Expired'],
+];
 
 async function bookings({ view, arg }) {
   const p = hashParams(arg);
   const page = Number(p.get('page')) || 1;
-  view.innerHTML = `<div>${head('Bookings', 'Search by reference, guest name, email or phone.')}
-    <form class="toolbar" id="booking-filters">
-      <input class="input" name="q" type="search" placeholder="Search bookings" value="${esc(p.get('q') || '')}" aria-label="Search bookings">
-      <select class="select" name="status" aria-label="Status">
-        <option value="">All statuses</option>
-        ${['pending_payment', 'payment_processing', 'confirmed', 'completed', 'cancelled', 'expired'].map((s) => `<option value="${s}" ${p.get('status') === s ? 'selected' : ''}>${s.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase())}</option>`).join('')}
-      </select>
-      <select class="select" name="view" aria-label="View">
-        <option value="">Newest first</option>
-        <option value="arrivals" ${p.get('view') === 'arrivals' ? 'selected' : ''}>Upcoming check-ins</option>
-        <option value="departures" ${p.get('view') === 'departures' ? 'selected' : ''}>Upcoming check-outs</option>
-      </select>
-    </form>
-    <div id="booking-table"><div class="loader"><span class="spinner"></span></div></div></div>`;
-  const form = $('#booking-filters');
-  const apply = () => { const d = formData(form); location.hash = `bookings/${new URLSearchParams(Object.entries(d).filter(([, v]) => v)).toString()}`; };
-  form.addEventListener('change', apply);
+  const active = p.get('status') ? `status=${p.get('status')}` : p.get('view') ? `view=${p.get('view')}` : '';
+  const withQ = (f) => { const x = new URLSearchParams(f); if (p.get('q')) x.set('q', p.get('q')); return `#bookings/${x}`; };
+  view.innerHTML = `<div class="adm-page">
+    ${head('Bookings', '', can('bookings.manage') ? `<a class="btn btn--outline btn--sm" href="#invoice/new">${icon('receipt')} Invoice</a>` : '')}
+    <form class="adm-search" id="booking-search" role="search"><span>${icon('search')}</span><input name="q" type="search" placeholder="Name, phone, email or reference" value="${esc(p.get('q') || '')}" aria-label="Search bookings"></form>
+    <div class="seg" role="tablist" aria-label="Filter bookings">${BOOKING_FILTERS.map(([f, l]) => `<a class="seg__item" href="${withQ(f)}" ${f === active ? 'aria-current="true"' : ''}>${l}</a>`).join('')}</div>
+    <div id="booking-list"><div class="loader"><span class="spinner"></span></div></div></div>`;
+  const form = $('#booking-search');
+  const apply = () => { const x = new URLSearchParams(active); if (form.q.value.trim()) x.set('q', form.q.value.trim()); location.hash = `bookings/${x}`; };
   form.q.addEventListener('input', debounce(apply, 450));
   form.addEventListener('submit', (e) => { e.preventDefault(); apply(); });
   const res = await api.get(`/admin/bookings${toQuery({ q: p.get('q'), status: p.get('status'), view: p.get('view'), page })}`);
-  $('#booking-table').innerHTML = res.items.length ? bookingTable(res.items) + pager(res, (n) => { const x = new URLSearchParams(p); x.set('page', n); return `#bookings/${x}`; }) : emptyState({ title: 'No bookings found', text: 'Try a different search or status.' });
+  view.querySelector('#booking-list').innerHTML = res.items.length
+    ? `<p class="adm-meta">${plural(res.total, 'booking')}</p>${bookingTable(res.items)}${pager(res, (n) => { const x = new URLSearchParams(p); x.set('page', n); return `#bookings/${x}`; })}`
+    : emptyState({ title: 'No bookings here', text: 'Try another filter or search.' });
   if (p.get('q')) { form.q.focus(); form.q.setSelectionRange(form.q.value.length, form.q.value.length); }
 }
 
 async function openAdminBooking(reference) {
-  const m = openModal({ title: `Booking ${reference}`, wide: true, content: '<div class="loader"><span class="spinner"></span></div>' });
+  const m = openModal({ title: 'Booking', content: '<div class="loader"><span class="spinner"></span></div>' });
+  m.el.classList.add('modal--sheet');
   const body = m.el.querySelector('.modal__body');
   try {
-    const { booking: b, customer, refunds: refundRows } = await api.get(`/admin/bookings/${encodeURIComponent(reference)}`);
+    const { booking: b, customer, refunds: refundRows, documents_reference: docs } = await api.get(`/admin/bookings/${encodeURIComponent(reference)}`);
     const q = b.price_breakdown;
-    body.innerHTML = `<div style="display:grid;gap:var(--space-5)">
-      <p>${statusBadge(b.status, b.status_label)} ${b.property.is_demo ? '<span class="tag tag--demo">Demo listing</span>' : ''}</p>
-      <div class="panel-grid panel-grid--halves" style="margin:0">
-        <div><h4 style="margin-bottom:var(--space-3)">Stay</h4><dl class="kv">
-          <dt>Property</dt><dd>${esc(b.property.name)}</dd>
-          <dt>Dates</dt><dd>${dateRangeLabel(b.check_in, b.check_out)}</dd>
-          <dt>Nights</dt><dd>${b.nights}</dd><dt>Guests</dt><dd>${b.guests}</dd>
-          <dt>Created</dt><dd>${formatDateTime(b.created_at)}</dd>
-          ${b.payment_deadline ? `<dt>Payment deadline</dt><dd>${formatDateTime(b.payment_deadline)}</dd>` : ''}
-          ${b.confirmed_at ? `<dt>Confirmed</dt><dd>${formatDateTime(b.confirmed_at)}</dd>` : ''}
-          ${b.cancelled_at ? `<dt>Cancelled</dt><dd>${formatDateTime(b.cancelled_at)}</dd>` : ''}
-        </dl>${b.special_requests ? `<p class="form-message form-message--info" style="margin-top:var(--space-3)">${esc(b.special_requests)}</p>` : ''}
-        ${b.cancellation_reason ? `<p class="small muted" style="margin-top:var(--space-3)">Reason: ${esc(b.cancellation_reason)}</p>` : ''}</div>
-        <div><h4 style="margin-bottom:var(--space-3)">Guest</h4><dl class="kv">
-          <dt>Name</dt><dd>${esc(b.guest_name)}</dd>
-          <dt>Email</dt><dd><a class="link" href="mailto:${esc(b.guest_email)}">${esc(b.guest_email)}</a></dd>
-          <dt>Phone</dt><dd><a class="link" href="tel:${esc(b.guest_phone)}">${esc(b.guest_phone)}</a></dd>
-          <dt>History</dt><dd>${customer ? `${plural(customer.bookings, 'booking')}, ${plural(customer.stays || 0, 'stay')}` : '—'}</dd>
-        </dl></div>
+    const claim = b.payments.find((x) => x.status === 'pending' && ['momo_manual', 'bank_transfer'].includes(x.provider));
+    const open = ['pending_payment', 'payment_processing', 'expired'].includes(b.status);
+    const paid = ['confirmed', 'completed'].includes(b.status);
+    const balance = Math.max(0, b.total_amount - b.amount_paid);
+    const share = docs ? `https://wa.me/${waNumber(b.guest_phone)}?text=${encodeURIComponent(`Hello ${b.guest_name}, your booking ${b.reference} at ${b.property.name} is confirmed. Your booking confirmation and payment receipt: ${docsUrl(docs)}`)}` : '';
+    body.innerHTML = `<div class="sheet">
+      <div class="sheet__status">${statusBadge(b.status, b.status_label)}<span class="mono">${esc(b.reference)}</span></div>
+      <div class="sheet__stay">
+        <h3>${esc(b.property.name)}</h3>
+        <div class="dates"><div><small>Check-in</small><b>${esc(formatShort(b.check_in))}</b><small>${esc(b.property.check_in_time || '')}</small></div>
+          <span class="dates__n">${plural(b.nights, 'night')}</span>
+          <div><small>Check-out</small><b>${esc(formatShort(b.check_out))}</b><small>${esc(b.property.check_out_time || '')}</small></div></div>
+        <p class="small muted">${plural(b.guests, 'guest')} · Booked ${esc(formatDateTime(b.created_at))}</p>
       </div>
-      <div><h4 style="margin-bottom:var(--space-3)">Payment</h4>
-        <div class="line-items">
-          <div><span>${esc(q.basis_label)}</span><span>${money(q.subtotal)}</span></div>
-          ${q.fees.map((f) => `<div><span>${esc(f.label)}</span><span>${money(f.amount)}</span></div>`).join('')}
-          <div class="total"><span>Total</span><span>${money(b.total_amount, true)}</span></div>
+      <div class="sheet__card">
+        <div class="person"><span><strong>${esc(b.guest_name)}</strong><small>${esc(b.guest_email)}</small><small>${esc(local(b.guest_phone))}${customer && customer.bookings > 1 ? ` · ${plural(customer.bookings, 'booking')}` : ''}</small></span>
+          <span class="person__act"><a class="round" href="tel:${esc(b.guest_phone)}" aria-label="Call guest">${icon('phone')}</a><a class="round" href="https://wa.me/${esc(waNumber(b.guest_phone))}" target="_blank" rel="noopener" aria-label="WhatsApp guest">${icon('whatsapp')}</a><a class="round" href="mailto:${esc(b.guest_email)}" aria-label="Email guest">${icon('mail')}</a></span></div>
+        ${b.special_requests ? `<p class="note">${esc(b.special_requests)}</p>` : ''}
+      </div>
+      <div class="sheet__card">
+        <div class="lines">
+          <div><span>${esc(q.basis_label)}</span><span>${money(q.subtotal, true)}</span></div>
+          ${q.fees.map((f) => `<div><span>${esc(f.label)}</span><span>${money(f.amount, true)}</span></div>`).join('')}
+          <div class="lines__total"><span>Total</span><span>${money(b.total_amount, true)}</span></div>
           <div><span>Paid</span><span>${money(b.amount_paid, true)}</span></div>
-          <div><span>Refunded</span><span>${money(b.amount_refunded, true)}</span></div>
+          ${b.amount_refunded ? `<div><span>Refunded</span><span>${money(b.amount_refunded, true)}</span></div>` : ''}
+          ${balance && !paid ? `<div class="lines__due"><span>Balance</span><span>${money(balance, true)}</span></div>` : ''}
         </div>
-        ${b.payments.length ? `<div class="table-wrap" style="margin-top:var(--space-4)"><table class="table"><thead><tr><th>Reference</th><th>Provider</th><th>Channel</th><th>Status</th><th class="num">Amount</th></tr></thead><tbody>${b.payments.map((pm) => `<tr><td>${esc(pm.reference)}<br><span class="small muted">${formatDateTime(pm.created_at)}</span></td><td>${esc(pm.provider)}</td><td>${esc(pm.channel || '—')}</td><td>${statusBadge(pm.status)}</td><td class="num">${money(pm.amount)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="small muted" style="margin-top:var(--space-3)">No payment attempts yet.</p>'}
-        ${refundRows.length ? `<h4 style="margin:var(--space-4) 0 var(--space-2)">Refunds</h4><div class="list">${refundRows.map((r) => `<div class="list__row"><span>${money(r.amount, true)}<small>${esc(r.reason)}</small></span>${statusBadge(r.status)}</div>`).join('')}</div>` : ''}
+        ${b.payments.filter((x) => x.status !== 'initialized').map((x) => `<p class="pay-line">${statusBadge(x.status)}<span>${esc(methodLabel(x))}${x.sender_number ? ` · ${esc(local(x.sender_number))}` : ''}</span><span>${money(x.amount)}</span></p>`).join('')}
+        ${refundRows.map((r) => `<p class="pay-line">${statusBadge(r.status)}<span>Refund · ${esc(r.reason)}</span><span>${money(r.amount)}</span></p>`).join('')}
       </div>
-      <div class="modal__actions" style="justify-content:flex-start">
-        ${['pending_payment', 'payment_processing', 'confirmed'].includes(b.status) ? '<button class="btn btn--danger" type="button" data-admin-cancel>Cancel booking</button>' : ''}
-        ${refundRows.some((r) => r.status === 'requested') && can('refunds.process') ? '<a class="btn" href="#refunds" data-close>Process refund</a>' : ''}
+      <div class="sheet__actions">
+        ${open ? `<button class="btn btn--block" type="button" data-accept>${icon('check')} ${claim ? 'Approve payment & send receipt' : 'Accept booking & send receipt'}</button>` : ''}
+        ${paid && docs ? `<a class="btn btn--block" href="${esc(docsUrl(docs))}" target="_blank" rel="noopener">${icon('receipt')} Confirmation & receipt</a>
+          <div class="two"><a class="btn btn--outline btn--sm" href="${esc(share)}" target="_blank" rel="noopener">${icon('whatsapp')} Send on WhatsApp</a><button class="btn btn--outline btn--sm" type="button" data-copy="${esc(docsUrl(docs))}">${icon('share')} Copy link</button></div>` : ''}
+        <div class="two"><a class="btn btn--outline btn--sm" href="#invoice/new/${encodeURIComponent(b.reference)}">${icon('receipt')} Invoice</a>
+          ${['pending_payment', 'payment_processing', 'confirmed'].includes(b.status) ? '<button class="btn btn--outline btn--sm btn--danger-text" type="button" data-admin-cancel>Cancel booking</button>' : ''}</div>
+        ${refundRows.some((r) => r.status === 'requested') && can('refunds.process') ? '<a class="btn btn--outline btn--sm" href="#refunds">Process refund</a>' : ''}
       </div></div>`;
     body.querySelector('[data-admin-cancel]')?.addEventListener('click', () => adminCancel(m, b));
+    body.querySelector('[data-accept]')?.addEventListener('click', () => acceptDialog(m, b, claim));
+    body.querySelector('[data-copy]')?.addEventListener('click', async (e) => {
+      try { await navigator.clipboard.writeText(e.currentTarget.dataset.copy); toast('Link copied', 'success'); } catch { toast('Could not copy the link', 'error'); }
+    });
   } catch (err) {
     body.innerHTML = `<p class="form-message form-message--error">${esc(err.message)}</p>`;
   }
+}
+
+// The money is in: confirm the booking, record the payment, number the receipt and email the guest.
+function acceptDialog(parent, b, claim) {
+  const methods = [['mtn', 'MTN MoMo'], ['telecel', 'Telecel Cash'], ['at', 'AT Money'], ['bank', 'Bank'], ['cash', 'Cash'], ['card', 'Card']];
+  const m = openModal({
+    title: claim ? 'Approve payment' : 'Accept booking',
+    content: `<form class="form-grid" id="accept-form" novalidate>
+      ${claim
+        ? `<p class="muted small">The guest reported ${money(claim.amount, true)} by ${esc(methodLabel(claim))}${claim.sender_number ? ` from ${esc(local(claim.sender_number))}` : ''}. Approve once it is in your ${claim.provider === 'bank_transfer' ? 'account' : 'wallet'}.</p>`
+        : `<p class="muted small">Record how ${esc(b.guest_name)} paid ${money(b.total_amount, true)}. The booking is confirmed and the guest is emailed their booking confirmation and receipt.</p>
+          <fieldset class="pick"><legend>Paid by</legend>${methods.map(([k, l], i) => `<label><input type="radio" name="method" value="${k}" ${i === 0 ? 'checked' : ''}><span>${l}</span></label>`).join('')}</fieldset>
+          <div class="field"><label for="received_from">Paid from <span class="muted">(number, account name or note)</span></label><input class="input" id="received_from" name="received_from" maxlength="120" placeholder="024 123 4567"></div>`}
+      <div class="field"><label for="notes">Internal note <span class="muted">(optional)</span></label><input class="input" id="notes" name="notes" maxlength="200"></div>
+      <div class="modal__actions"><button class="btn btn--outline" type="button" data-close>Back</button><button class="btn" type="submit">${icon('check')} Confirm & send receipt</button></div></form>`,
+  });
+  const form = m.el.querySelector('#accept-form');
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    withLoading(form.querySelector('[type="submit"]'), async () => {
+      try {
+        const res = await api.post(`/admin/bookings/${encodeURIComponent(b.reference)}/accept`, formData(form));
+        m.close(); parent.close();
+        toast('Booking confirmed. The guest has been sent their receipt.', 'success');
+        await route();
+        openAdminBooking(b.reference);
+        return res;
+      } catch (err) { if (err.details) showFieldErrors(form, err.details); toast(err.message, 'error'); }
+    });
+  });
 }
 
 function adminCancel(parent, b) {
@@ -187,9 +347,9 @@ function adminCancel(parent, b) {
   const m = openModal({
     title: `Cancel ${b.reference}`,
     content: `<form class="form-grid" id="cancel-form" novalidate>
-      <p class="muted">${b.status === 'confirmed' ? `Policy refund if the guest cancelled now: ${money(b.cancellation.refund_amount, true)}. Amount refundable: ${money(refundable, true)}.` : 'This reservation is unpaid. Cancelling releases the dates.'}</p>
-      <div class="field"><label for="reason">Reason (shared with the guest)</label><textarea class="textarea" id="reason" name="reason" required minlength="3" maxlength="500"></textarea></div>
-      ${refundable && can('refunds.process') ? `<div class="field"><label for="refund_amount_ghs">Refund amount (GHS)</label><input class="input" id="refund_amount_ghs" name="refund_amount_ghs" type="number" min="0" max="${refundable / 100}" step="0.01" value="${(b.cancellation.refund_amount / 100).toFixed(2)}"><p class="field-hint">A refund request is created and must then be processed from Refunds.</p></div>` : ''}
+      <p class="muted small">${b.status === 'confirmed' ? `Policy refund if the guest cancelled now: ${money(b.cancellation.refund_amount, true)}. Refundable: ${money(refundable, true)}.` : 'This reservation is unpaid. Cancelling releases the dates.'}</p>
+      <div class="field"><label for="reason">Reason (shared with the guest)</label><textarea class="textarea" id="reason" name="reason" required minlength="3" maxlength="500" rows="3"></textarea></div>
+      ${refundable && can('refunds.process') ? `<div class="field"><label for="refund_amount_ghs">Refund amount (GHS)</label><input class="input" id="refund_amount_ghs" name="refund_amount_ghs" type="number" inputmode="decimal" min="0" max="${refundable / 100}" step="0.01" value="${(b.cancellation.refund_amount / 100).toFixed(2)}"><p class="field-hint">A refund request is created and processed from Refunds.</p></div>` : ''}
       <div class="modal__actions"><button class="btn btn--outline" type="button" data-close>Keep booking</button><button class="btn btn--danger" type="submit">Cancel booking</button></div></form>`,
   });
   const form = m.el.querySelector('#cancel-form');
@@ -200,33 +360,231 @@ function adminCancel(parent, b) {
       try {
         const res = await api.post(`/admin/bookings/${encodeURIComponent(b.reference)}/cancel`, formData(form));
         toast(res.refund_amount ? `Cancelled. Refund of ${money(res.refund_amount)} requested.` : 'Booking cancelled.', 'success');
-        m.close(); parent.close(); shell.route();
+        m.close(); parent.close(); route();
       } catch (err) { if (err.details) showFieldErrors(form, err.details); toast(err.message, 'error'); }
     });
   });
 }
 
-// ======================================================================== Properties
+// ======================================================================== Payments, receipts and invoices
+async function moneyView({ view, arg }) {
+  const [tab0, ...rest] = (arg || '').split('/');
+  const tab = ['verify', 'records', 'invoices'].includes(tab0) ? tab0 : null;
+  const p = hashParams(rest.join('/'));
+  const awaiting = await api.get('/admin/payments/awaiting').catch(() => []);
+  counts.money = awaiting.length; renderNav();
+  const t = tab || (awaiting.length ? 'verify' : 'records');
+  const tabs = [['verify', `To verify${awaiting.length ? ` · ${awaiting.length}` : ''}`], ['records', 'Receipts'], ['invoices', 'Invoices']];
+  view.innerHTML = `<div class="adm-page">
+    ${head('Payments', '', t === 'invoices' ? `<a class="btn btn--sm" href="#invoice/new">${icon('plus')} New invoice</a>` : can('reports.view') && t === 'records' ? `<a class="btn btn--outline btn--sm" href="/api/admin/payments/export.csv" download>${icon('download')} CSV</a>` : '')}
+    <div class="seg seg--fill" role="tablist">${tabs.map(([k, l]) => `<a class="seg__item" href="#money/${k}" ${k === t ? 'aria-current="true"' : ''}>${l}</a>`).join('')}</div>
+    <div id="money-body"></div></div>`;
+  const box = view.querySelector('#money-body');
+  if (t === 'verify') {
+    box.innerHTML = awaiting.length
+      ? `<p class="adm-meta">Find each amount and reference in your MoMo wallet or bank account, then approve.</p><div class="vcards" id="verify-list">${awaiting.map(verifyCard).join('')}</div>`
+      : emptyState({ title: 'All clear', text: 'No payments are waiting to be checked.' });
+    if (awaiting.length) bindVerify(box.querySelector('#verify-list'), awaiting);
+    return;
+  }
+  if (t === 'invoices') return invoiceList(box, p);
+  if (!can('reports.view')) { box.innerHTML = emptyState({ title: 'No access', text: 'Payment records need the reports permission.' }); return; }
+  box.innerHTML = `<form class="adm-search" id="pay-search" role="search"><span>${icon('search')}</span><input name="q" type="search" placeholder="Guest, booking or receipt" value="${esc(p.get('q') || '')}" aria-label="Search payments"></form><div id="pay-list"><div class="loader"><span class="spinner"></span></div></div>`;
+  const form = box.querySelector('#pay-search');
+  const apply = () => { location.hash = `money/records/${new URLSearchParams(form.q.value.trim() ? { q: form.q.value.trim() } : {})}`; };
+  form.q.addEventListener('input', debounce(apply, 450));
+  form.addEventListener('submit', (e) => { e.preventDefault(); apply(); });
+  const res = await api.get(`/admin/payments${toQuery({ q: p.get('q'), page: p.get('page') })}`);
+  const rows = res.items.filter((r) => r.status !== 'initialized');
+  box.querySelector('#pay-list').innerHTML = rows.length ? `<div class="rows">${rows.map((r) => `
+    <${r.receipt_number && r.documents_reference ? `a href="${esc(docsUrl(r.documents_reference))}" target="_blank" rel="noopener"` : 'div'} class="row">
+      <span class="row__main"><strong>${esc(r.guest_name)}</strong><small>${esc(methodLabel(r))} · ${esc(formatDateTime(r.verified_at || r.created_at))}</small><small class="mono">${esc(r.receipt_number || r.booking_reference)}</small></span>
+      <span class="row__side"><b>${money(r.amount)}</b>${statusBadge(r.status)}</span></${r.receipt_number && r.documents_reference ? 'a' : 'div'}>`).join('')}</div>
+    ${pager(res, (n) => { const x = new URLSearchParams(p); x.set('page', n); return `#money/records/${x}`; })}`
+    : emptyState({ title: 'No payments yet', text: 'Verified payments and their receipts appear here.' });
+}
+
+const INV_STATUS = { draft: 'Draft', issued: 'Unpaid', paid: 'Paid', void: 'Void' };
+const invBadge = (s) => `<span class="badge badge--${s === 'paid' ? 'success' : s === 'issued' ? 'pending' : s === 'void' ? 'cancelled' : 'draft'}">${INV_STATUS[s] || s}</span>`;
+
+async function invoiceList(box, p) {
+  box.innerHTML = `<form class="adm-search" id="inv-search" role="search"><span>${icon('search')}</span><input name="q" type="search" placeholder="Client, number or booking" value="${esc(p.get('q') || '')}" aria-label="Search invoices"></form><div id="inv-list"><div class="loader"><span class="spinner"></span></div></div>`;
+  const form = box.querySelector('#inv-search');
+  const apply = () => { location.hash = `money/invoices/${new URLSearchParams(form.q.value.trim() ? { q: form.q.value.trim() } : {})}`; };
+  form.q.addEventListener('input', debounce(apply, 450));
+  form.addEventListener('submit', (e) => { e.preventDefault(); apply(); });
+  const rows = await api.get(`/admin/invoices${toQuery({ q: p.get('q') })}`);
+  box.querySelector('#inv-list').innerHTML = rows.length ? `<div class="rows">${rows.map((r) => `<a class="row" href="#invoice/${r.id}">
+      <span class="row__main"><strong>${esc(r.client_name)}</strong><small class="mono">${esc(r.number)} · ${esc(formatDate(String(r.issue_date).slice(0, 10)))}</small></span>
+      <span class="row__side"><b>${money(r.total)}</b>${invBadge(r.status)}</span></a>`).join('')}</div>`
+    : emptyState({ title: 'No invoices yet', text: 'Create an invoice for a booking, an event or any extra service.', action: '<a class="btn btn--sm" href="#invoice/new">New invoice</a>' });
+}
+
+// ---------------------------------------------------------------- Invoice: view, print, create and edit
+const invoiceDoc = (inv, business) => `<article class="rc rc--invoice ${inv.status === 'paid' ? 'rc--paid' : 'rc--pending'}" aria-label="Invoice">
+  <div class="rc-head">
+    <div><img src="/assets/brand/logo-dark-160.png" alt="Aurelia Residence" width="378" height="160"><p class="muted2">${esc(business.name)} · Accra, Ghana</p>${business.phone ? `<p class="muted2">${esc(business.phone)}</p>` : ''}${business.email ? `<p class="muted2">${esc(business.email)}</p>` : ''}</div>
+    <div class="rc-title"><h2>Invoice</h2><p class="muted2">${esc(inv.number)}</p><p class="muted2">Issued ${esc(formatDate(String(inv.issue_date).slice(0, 10)))}</p>${inv.due_date ? `<p class="muted2">Due ${esc(formatDate(String(inv.due_date).slice(0, 10)))}</p>` : ''}</div>
+  </div>
+  <dl class="rc-kv">
+    <dt>Billed to</dt><dd>${esc(inv.client_name)}</dd>
+    ${inv.client_phone ? `<dt>Phone</dt><dd>${esc(inv.client_phone)}</dd>` : ''}
+    ${inv.client_email ? `<dt>Email</dt><dd>${esc(inv.client_email)}</dd>` : ''}
+    ${inv.booking_reference ? `<dt>Booking ref</dt><dd>${esc(inv.booking_reference)}</dd>` : ''}
+  </dl>
+  <div class="inv-lines">
+    <div class="inv-lines__head"><span>Description</span><span>Qty</span><span>Amount</span></div>
+    ${inv.items.map((it) => `<div><span>${esc(it.description)}<small>${money(it.unit_amount, true)} each</small></span><span>${esc(it.quantity)}</span><span>${money(Math.round(it.quantity * it.unit_amount), true)}</span></div>`).join('')}
+  </div>
+  <div class="rc-total"><span><span class="muted2">${inv.status === 'paid' ? 'Total paid' : 'Total due'}</span></span><strong>${money(inv.total, true)}</strong>${inv.status === 'paid' || inv.status === 'void' ? `<span class="rc-stamp">${INV_STATUS[inv.status]}</span>` : ''}</div>
+  ${inv.notes ? `<p class="rc-note">${esc(inv.notes)}</p>` : ''}
+</article>`;
+
+let businessCache;
+const business = async () => (businessCache ||= await api.get('/settings').then((s) => ({ name: s.company_name || 'Aurelia Residence', phone: s.contact_phone || '', email: s.contact_email || '' })).catch(() => ({ name: 'Aurelia Residence', phone: '', email: '' })));
+
+async function invoiceView({ view, arg }) {
+  const [first, second] = (arg || 'new').split('/');
+  if (first === 'new') return invoiceEditor(view, null, second || null);
+  const [inv, biz] = await Promise.all([api.get(`/admin/invoices/${encodeURIComponent(first)}`), business()]);
+  if (second === 'edit') return invoiceEditor(view, inv, null);
+  const wa = inv.client_phone ? `https://wa.me/${waNumber(inv.client_phone)}?text=${encodeURIComponent(`Hello ${inv.client_name}, here is invoice ${inv.number} from ${biz.name}: total ${money(inv.total, true)}${inv.status === 'paid' ? ' (paid)' : ''}.`)}` : '';
+  view.innerHTML = `<div class="adm-page adm-page--doc">
+    ${head(inv.number, '', `<a class="btn btn--outline btn--sm" href="#money/invoices">${icon('arrow-left')} Invoices</a>`)}
+    <div class="doc-block">${invoiceDoc(inv, biz)}
+      <div class="doc-actions">
+        <button class="btn btn--sm" type="button" data-print>${icon('download')} Download PDF</button>
+        ${inv.client_email ? `<button class="btn btn--outline btn--sm" type="button" data-email>${icon('mail')} Email</button>` : ''}
+        ${wa ? `<a class="btn btn--outline btn--sm" href="${esc(wa)}" target="_blank" rel="noopener">${icon('whatsapp')} WhatsApp</a>` : ''}
+        <a class="btn btn--outline btn--sm" href="#invoice/${inv.id}/edit">${icon('edit')} Edit</a>
+        ${inv.status !== 'paid' && inv.status !== 'void' ? '<button class="btn btn--outline btn--sm" type="button" data-paid>' + icon('check') + ' Mark paid</button>' : ''}
+      </div></div></div>`;
+  view.querySelector('[data-print]').addEventListener('click', (e) => printReceipt(e.currentTarget));
+  view.querySelector('[data-email]')?.addEventListener('click', (e) => withLoading(e.currentTarget, async () => {
+    try { await api.post(`/admin/invoices/${inv.id}/email`, {}); toast(`Invoice sent to ${inv.client_email}`, 'success'); } catch (err) { toast(err.message, 'error'); }
+  }));
+  view.querySelector('[data-paid]')?.addEventListener('click', (e) => withLoading(e.currentTarget, async () => {
+    try {
+      await api.put(`/admin/invoices/${inv.id}`, { ...inv, status: 'paid', items: inv.items.map((it) => ({ description: it.description, quantity: it.quantity, unit_ghs: it.unit_amount / 100 })), issue_date: String(inv.issue_date).slice(0, 10), due_date: inv.due_date ? String(inv.due_date).slice(0, 10) : '' });
+      toast('Invoice marked as paid', 'success'); route();
+    } catch (err) { toast(err.message, 'error'); }
+  }));
+}
+
+async function invoiceEditor(view, inv, bookingRef) {
+  let seed = inv;
+  if (!inv && bookingRef) {
+    const { booking: b } = await api.get(`/admin/bookings/${encodeURIComponent(bookingRef)}`);
+    const q = b.price_breakdown;
+    seed = {
+      client_name: b.guest_name, client_email: b.guest_email, client_phone: local(b.guest_phone), booking_reference: b.reference,
+      notes: `${b.property.name} · ${dateRangeLabel(b.check_in, b.check_out)} · ${plural(b.guests, 'guest')}`,
+      status: ['confirmed', 'completed'].includes(b.status) ? 'paid' : 'issued',
+      items: [{ description: `${b.property.name}: ${q.basis_label}`, quantity: 1, unit_amount: q.subtotal }, ...q.fees.map((f) => ({ description: f.label, quantity: 1, unit_amount: f.amount }))],
+    };
+  }
+  const s = seed || { items: [{ description: '', quantity: 1, unit_amount: 0 }], status: 'issued' };
+  const v = (k) => esc(s[k] ?? '');
+  const ghs = (p) => (p ? String(p / 100) : '');
+  view.innerHTML = `<div class="adm-page">
+    ${head(inv ? `Edit ${inv.number}` : 'New invoice', '', `<a class="btn btn--outline btn--sm" href="${inv ? `#invoice/${inv.id}` : '#money/invoices'}">${icon('arrow-left')} Back</a>`)}
+    <form class="inv-form" id="inv-form" novalidate>
+      <section class="adm-card"><h2>Client</h2>
+        <div class="field"><label for="client_name">Name</label><input class="input" id="client_name" name="client_name" required maxlength="120" value="${v('client_name')}" autocomplete="off"></div>
+        <div class="grid2"><div class="field"><label for="client_phone">Phone</label><input class="input" id="client_phone" name="client_phone" type="tel" maxlength="30" value="${v('client_phone')}"></div>
+        <div class="field"><label for="client_email">Email</label><input class="input" id="client_email" name="client_email" type="email" maxlength="254" value="${v('client_email')}"></div></div>
+        <div class="field"><label for="booking_reference">Booking reference <span class="muted">(optional)</span></label><input class="input" id="booking_reference" name="booking_reference" maxlength="40" value="${v('booking_reference')}" ${inv ? 'disabled' : ''}></div>
+      </section>
+      <section class="adm-card"><h2>Items</h2>
+        <div class="inv-item__head" aria-hidden="true"><span>Description</span><span>Qty</span><span>Price (GHS)</span></div>
+        <div id="inv-items" class="inv-items"></div>
+        <button class="btn btn--outline btn--sm" type="button" id="add-item">${icon('plus')} Add line</button>
+        <div class="inv-sum"><span>Total</span><strong id="inv-total">GHS 0</strong></div>
+      </section>
+      <section class="adm-card"><h2>Details</h2>
+        <div class="grid2"><div class="field"><label for="issue_date">Issue date</label><input class="input" id="issue_date" name="issue_date" type="date" value="${esc(s.issue_date ? String(s.issue_date).slice(0, 10) : todayIso())}"></div>
+        <div class="field"><label for="due_date">Due date</label><input class="input" id="due_date" name="due_date" type="date" value="${esc(s.due_date ? String(s.due_date).slice(0, 10) : '')}"></div></div>
+        <fieldset class="pick"><legend>Status</legend>${['issued', 'paid', 'draft', 'void'].map((k) => `<label><input type="radio" name="status" value="${k}" ${s.status === k ? 'checked' : ''}><span>${INV_STATUS[k]}</span></label>`).join('')}</fieldset>
+        <div class="field"><label for="notes">Notes <span class="muted">(printed on the invoice)</span></label><textarea class="textarea" id="notes" name="notes" rows="3" maxlength="2000">${v('notes')}</textarea></div>
+      </section>
+      <div class="adm-save"><button class="btn btn--block" type="submit">${inv ? 'Save invoice' : 'Create invoice'}</button></div>
+    </form></div>`;
+  const list = view.querySelector('#inv-items');
+  const total = () => {
+    const sum = $$('.inv-item', list).reduce((t, r) => t + Math.round((Number($('[data-k="quantity"]', r).value) || 0) * Math.round((Number($('[data-k="unit_ghs"]', r).value) || 0) * 100)), 0);
+    view.querySelector('#inv-total').textContent = money(sum, true);
+  };
+  const addItem = (it = {}) => {
+    const row = document.createElement('div');
+    row.className = 'inv-item';
+    row.innerHTML = `<input class="input" data-k="description" maxlength="200" placeholder="Description" aria-label="Description" value="${esc(it.description || '')}">
+      <input class="input" data-k="quantity" type="number" inputmode="decimal" min="0" step="any" aria-label="Quantity" value="${esc(it.quantity ?? 1)}">
+      <input class="input" data-k="unit_ghs" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00" aria-label="Unit price in GHS" value="${esc(ghs(it.unit_amount))}">
+      <button class="btn btn--ghost btn--icon" type="button" data-remove aria-label="Remove line">${icon('trash')}</button>`;
+    list.append(row);
+    total();
+  };
+  (s.items?.length ? s.items : [{}]).forEach(addItem);
+  view.querySelector('#add-item').addEventListener('click', () => { addItem(); $$('.inv-item [data-k="description"]', list).at(-1).focus(); });
+  list.addEventListener('input', total);
+  list.addEventListener('click', (e) => { if (e.target.closest('[data-remove]')) { e.target.closest('.inv-item').remove(); total(); } });
+  const form = view.querySelector('#inv-form');
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    clearFieldErrors(form);
+    const d = formData(form);
+    const payload = { ...d, items: $$('.inv-item', list).map((r) => Object.fromEntries($$('[data-k]', r).map((i) => [i.dataset.k, i.value.trim()]))) };
+    withLoading(form.querySelector('[type="submit"]'), async () => {
+      try {
+        const saved = inv ? await api.put(`/admin/invoices/${inv.id}`, payload) : await api.post('/admin/invoices', payload);
+        toast(inv ? 'Invoice saved' : `Invoice ${saved.number} created`, 'success');
+        location.hash = `invoice/${saved.id}`;
+      } catch (err) { if (err.details) showFieldErrors(form, err.details); toast(err.message, 'error'); }
+    });
+  });
+}
+
+// ======================================================================== Residences
 async function properties(ctx) {
   if (ctx.arg === 'new' || /^\d+$/.test(ctx.arg || '')) return propertyEditor(ctx);
   const p = hashParams(ctx.arg);
-  ctx.view.innerHTML = `<div>${head('Properties', 'Only properties owned or managed by Aurelia Residence. Published listings appear on the website.', '<a class="btn btn--sm" href="#properties/new">' + icon('plus') + ' Add property</a>')}
-    <form class="toolbar" id="prop-filters"><input class="input" name="q" type="search" placeholder="Search by name or area" value="${esc(p.get('q') || '')}" aria-label="Search properties">
-      <select class="select" name="status" aria-label="Status"><option value="">All (excluding archived)</option>${['published', 'draft', 'unpublished', 'archived'].map((s) => `<option value="${s}" ${p.get('status') === s ? 'selected' : ''}>${s[0].toUpperCase() + s.slice(1)}</option>`).join('')}</select></form>
+  const filters = [['', 'All'], ['published', 'Live'], ['draft', 'Drafts'], ['unpublished', 'Hidden'], ['archived', 'Archived']];
+  ctx.view.innerHTML = `<div class="adm-page">${head('Residences', '', `<a class="btn btn--sm" href="#properties/new">${icon('plus')} Add</a>`)}
+    <div class="seg" role="tablist">${filters.map(([k, l]) => `<a class="seg__item" href="#properties/${k ? `status=${k}` : ''}" ${(p.get('status') || '') === k ? 'aria-current="true"' : ''}>${l}</a>`).join('')}</div>
     <div id="prop-list"><div class="loader"><span class="spinner"></span></div></div></div>`;
-  const form = $('#prop-filters');
-  const apply = () => { location.hash = `properties/${new URLSearchParams(Object.entries(formData(form)).filter(([, v]) => v))}`; };
-  form.addEventListener('change', apply);
-  form.q.addEventListener('input', debounce(apply, 450));
-  form.addEventListener('submit', (e) => { e.preventDefault(); apply(); });
-  const rows = await api.get(`/admin/properties${toQuery({ q: p.get('q'), status: p.get('status') })}`);
-  $('#prop-list').innerHTML = rows.length ? `<div class="table-wrap"><table class="table table--cards"><thead><tr><th>Property</th><th>Type</th><th>Status</th><th class="num">Nightly</th><th class="num">Upcoming</th><th></th></tr></thead><tbody>
-    ${rows.map((r) => `<tr>
-      ${td('Property', `<div style="display:flex;gap:var(--space-3);align-items:center">${r.cover ? `<img src="${esc(safeUrl(r.cover))}" alt="" style="width:56px;height:42px;object-fit:cover;border-radius:4px">` : ''}<div><strong>${esc(r.name)}</strong>${r.is_demo ? ' <span class="tag tag--demo">Demo</span>' : ''}<br><span class="small muted">${esc(r.area)}, ${esc(r.city)}</span></div></div>`)}
-      ${td('Type', esc(CATEGORY_LABELS[r.category]))}${td('Status', statusBadge(r.status))}
-      ${td('Nightly', money(r.nightly_rate), 'num')}${td('Upcoming', r.upcoming, 'num')}
-      ${td('', `<a class="btn btn--outline btn--sm" href="#properties/${r.id}">${icon('edit')} Edit</a>`, 'num')}</tr>`).join('')}
-    </tbody></table></div>` : emptyState({ title: 'No properties yet', text: 'Add the first property to start taking bookings.', action: '<a class="btn" href="#properties/new">Add property</a>' });
+  const rows = await api.get(`/admin/properties${toQuery({ status: p.get('status') })}`);
+  ctx.view.querySelector('#prop-list').innerHTML = rows.length ? `<div class="homes">${rows.map((r) => `<a class="home" href="#properties/${r.id}">
+      <span class="home__img">${r.cover ? `<img src="${esc(safeUrl(r.cover))}" alt="" loading="lazy" decoding="async">` : ''}</span>
+      <span class="home__body"><strong>${esc(r.name)}</strong><small>${esc(r.area)}, ${esc(r.city)}</small>
+        <span class="home__meta"><b>${money(r.nightly_rate)}</b><small>/ night</small>${statusBadge(r.status, r.status === 'published' ? 'Live' : undefined)}</span>
+        <small>${plural(r.upcoming, 'upcoming stay')}</small></span>
+      <span class="home__go">${icon('edit')}</span></a>`).join('')}</div>`
+    : emptyState({ title: 'No residences here', text: 'Add a residence to start taking bookings.', action: '<a class="btn btn--sm" href="#properties/new">Add residence</a>' });
+}
+
+// ======================================================================== Analytics
+async function analytics({ view, arg }) {
+  const p = hashParams(arg);
+  const r = await api.get(`/admin/reports${toQuery({ from: p.get('from'), to: p.get('to') })}`);
+  const net = r.totals.gross - r.totals.refunded;
+  const maxRev = Math.max(1, ...r.revenue.map((m) => m.gross - m.refunded));
+  const maxVal = Math.max(1, ...r.properties.map((x) => x.booked_value));
+  view.innerHTML = `<div class="adm-page">${head('Analytics', `${formatDate(r.from)} – ${formatDate(r.to)}`)}
+    <form class="range" id="report-range"><input class="input" type="date" name="from" aria-label="From" value="${esc(r.from)}"><span>to</span><input class="input" type="date" name="to" aria-label="To" value="${esc(r.to)}"><button class="btn btn--sm" type="submit">Apply</button></form>
+    <div class="kpis">
+      ${kpi('Net revenue', money(net), r.totals.refunded ? `${money(r.totals.refunded)} refunded` : 'Verified payments')}
+      ${kpi('Bookings', r.totals.bookings, 'By check-in date')}
+      ${kpi('Nights booked', r.totals.nights)}
+      ${kpi('Occupancy', `${r.totals.occupancy}%`, `${plural(r.properties.length, 'residence')}`)}
+    </div>
+    ${section('Revenue by month', r.revenue.length ? `<div class="vbars" role="img" aria-label="Net revenue by month">${r.revenue.map((m) => `<div class="vbar"><span class="vbar__track"><span class="vbar__fill" style="height:${Math.max(3, Math.round(((m.gross - m.refunded) / maxRev) * 100))}%"></span></span><small>${esc(monthLabel(m.month))}</small><b>${esc(money(m.gross - m.refunded).replace('GH₵', '').replace('GHS', '').trim())}</b></div>`).join('')}</div>` : '<p class="adm-none">No verified payments in this period.</p>')}
+    ${section('Residences', r.properties.length ? `<div class="hbars">${r.properties.map((x) => `<div class="hbar"><div class="hbar__top"><span>${esc(x.name)}</span><b>${money(x.booked_value)}</b></div>
+      <span class="hbar__track"><span style="width:${Math.round((x.booked_value / maxVal) * 100)}%"></span></span><small>${plural(x.bookings, 'booking')} · ${plural(x.booked_nights, 'night')} · ${x.occupancy}% occupancy</small></div>`).join('')}</div>` : '<p class="adm-none">No active residences.</p>')}
+    <div class="adm-cols">
+      ${section('Payment methods', r.channels.length ? `<div class="rows rows--flat">${r.channels.map((c) => `<div class="row"><span class="row__main"><strong>${esc(c.channel.replace(/_/g, ' ').replace(/^\w/, (x) => x.toUpperCase()))}</strong><small>${plural(c.n, 'payment')}</small></span><span class="row__side"><b>${money(c.amount)}</b></span></div>`).join('')}</div>` : '<p class="adm-none">No payments yet.</p>')}
+      ${section('Booking outcomes', r.status_breakdown.length ? `<div class="rows rows--flat">${r.status_breakdown.map((s) => `<div class="row"><span class="row__main">${statusBadge(s.status)}</span><span class="row__side"><b>${s.n}</b></span></div>`).join('')}</div>` : '<p class="adm-none">No bookings in this period.</p>')}
+    </div></div>`;
+  view.querySelector('#report-range').addEventListener('submit', (e) => { e.preventDefault(); location.hash = `analytics/${new URLSearchParams(formData(e.target))}`; });
 }
 
 async function propertyEditor({ view, arg }) {
@@ -513,105 +871,6 @@ async function refunds({ view }) {
   });
 }
 
-// ======================================================================== Payments
-async function payments({ view, arg }) {
-  const p = hashParams(arg);
-  const filters = { q: p.get('q'), status: p.get('status'), from: p.get('from'), to: p.get('to') };
-  view.innerHTML = `<div>${head('Payments', 'All payment attempts and their verification status.', `<a class="btn btn--outline btn--sm" href="/api/admin/payments/export.csv${toQuery(filters)}" download>${icon('download')} Export CSV</a>`)}
-    <form class="toolbar" id="pay-filters"><input class="input" type="search" name="q" placeholder="Reference or guest" value="${esc(p.get('q') || '')}" aria-label="Search payments">
-      <select class="select" name="status" aria-label="Status"><option value="">All statuses</option>${['success', 'pending', 'initialized', 'failed', 'abandoned', 'refunded', 'partially_refunded'].map((s) => `<option value="${s}" ${p.get('status') === s ? 'selected' : ''}>${s.replace(/_/g, ' ')}</option>`).join('')}</select>
-      <input class="input" type="date" name="from" value="${esc(p.get('from') || '')}" aria-label="From date"><input class="input" type="date" name="to" value="${esc(p.get('to') || '')}" aria-label="To date"></form>
-    ${can('bookings.manage') ? '<div id="momo-verify"></div>' : ''}
-    <div id="pay-table"><div class="loader"><span class="spinner"></span></div></div></div>`;
-  if (can('bookings.manage')) momoVerifyPanel();
-  const form = $('#pay-filters');
-  const apply = () => { location.hash = `payments/${new URLSearchParams(Object.entries(formData(form)).filter(([, x]) => x))}`; };
-  form.addEventListener('change', apply);
-  form.addEventListener('submit', (e) => { e.preventDefault(); apply(); });
-  const res = await api.get(`/admin/payments${toQuery({ ...filters, page: p.get('page') })}`);
-  $('#pay-table').innerHTML = res.items.length ? `<div class="table-wrap"><table class="table table--cards"><thead><tr><th>Date</th><th>Payment reference</th><th>Booking</th><th>Provider</th><th>Status</th><th class="num">Amount</th><th class="num">Refunded</th></tr></thead><tbody>
-    ${res.items.map((r) => `<tr>${td('Date', formatDateTime(r.created_at))}${td('Payment reference', `${esc(r.reference)}${r.provider_transaction_id ? `<br><span class="small muted">Gateway ID ${esc(r.provider_transaction_id)}</span>` : ''}`)}
-      ${td('Booking', `<a class="link" href="#bookings/q=${encodeURIComponent(r.booking_reference)}">${esc(r.booking_reference)}</a><br><span class="small muted">${esc(r.guest_name)}</span>`)}
-      ${td('Provider', `${esc(r.provider)}${r.channel ? `<br><span class="small muted">${esc(r.channel)}</span>` : ''}`)}${td('Status', statusBadge(r.status))}
-      ${td('Amount', money(r.amount, true), 'num')}${td('Refunded', r.amount_refunded ? money(r.amount_refunded, true) : '—', 'num')}</tr>`).join('')}
-    </tbody></table></div>${pager(res, (n) => { const x = new URLSearchParams(p); x.set('page', n); return `#payments/${x}`; })}` : emptyState({ title: 'No payments found', text: 'Payments appear here once guests start checking out.' });
-}
-
-// Mobile Money sent straight to the business wallet: check the wallet, then approve or reject.
-async function momoVerifyPanel() {
-  const box = $('#momo-verify');
-  if (!box) return;
-  const rows = await api.get('/admin/payments/awaiting').catch(() => []);
-  if (!rows.length) { box.innerHTML = ''; return; }
-  const NET = { mtn: 'MTN MoMo', telecel: 'Telecel Cash', at: 'AT Money' };
-  box.innerHTML = `<div class="glass glass--pad" style="margin-bottom:var(--space-5);display:grid;gap:var(--space-3)">
-    <div><h2 style="font-size:var(--step-2)">Payments to verify</h2><p class="small muted">Look in your Mobile Money wallet or bank account for the amount and booking reference below, then approve it to confirm the booking, or reject it.</p></div>
-    <div class="table-wrap"><table class="table table--cards"><thead><tr><th>Received</th><th>Guest and booking</th><th>Method</th><th>Paid from</th><th>Look for reference</th><th class="num">Amount</th><th></th></tr></thead><tbody>
-    ${rows.map((r) => {
-      const bank = r.provider === 'bank_transfer';
-      return `<tr>${td('Received', formatDateTime(r.created_at))}
-      ${td('Guest and booking', `<strong>${esc(r.guest_name)}</strong><br><span class="small muted">${esc(r.property_name)}</span>`)}
-      ${td('Method', bank ? `Bank transfer<br><span class="small muted">${esc(r.sender_network)}</span>` : esc(NET[r.sender_network] || r.sender_network))}
-      ${td('Paid from', `<strong>${esc(bank ? r.sender_number : (r.sender_number || '').replace(/^\+233/, '0'))}</strong>`)}
-      ${td('Look for reference', `<strong>${esc(r.booking_reference)}</strong>`)}
-      ${td('Amount', `<strong>${money(r.amount, true)}</strong>`, 'num')}
-      ${td('', `<div class="button-row" style="justify-content:flex-end"><button class="btn btn--sm" type="button" data-approve="${r.id}">Approve</button><button class="btn btn--outline btn--sm" type="button" data-reject="${r.id}">Reject</button></div>`)}</tr>`;
-    }).join('')}
-    </tbody></table></div></div>`;
-  box.onclick = async (e) => {
-    const ok = e.target.closest('[data-approve]');
-    const no = e.target.closest('[data-reject]');
-    if (ok) {
-      const row = rows.find((r) => String(r.id) === ok.dataset.approve);
-      const confirmed = await confirmDialog({ title: 'Approve this payment?', text: `Only approve if ${money(row.amount, true)} from ${row.provider === 'bank_transfer' ? row.sender_number : (row.sender_number || '').replace(/^\+233/, '0')} (reference ${row.booking_reference}) is in your ${row.provider === 'bank_transfer' ? 'account' : 'wallet'}. The booking will be confirmed and the guest gets their confirmation and receipt.`, confirmLabel: 'Approve and confirm' });
-      if (!confirmed) return;
-      try { await api.post(`/admin/payments/${row.id}/approve`, {}); toast('Payment approved. Booking confirmed.', 'success'); shell.route(); } catch (err) { toast(err.message, 'error'); }
-    }
-    if (no) {
-      const row = rows.find((r) => String(r.id) === no.dataset.reject);
-      const reason = await confirmDialog({ title: 'Reject this payment?', text: 'The guest will be told the payment could not be verified and can try again while the dates are held.', confirmLabel: 'Reject payment', danger: true, input: { label: 'Reason (sent to the guest)', placeholder: 'For example: no matching payment received' } });
-      if (reason === null) return;
-      try { await api.post(`/admin/payments/${row.id}/reject`, { reason: reason || 'No matching payment received' }); toast('Payment rejected', 'success'); shell.route(); } catch (err) { toast(err.message, 'error'); }
-    }
-  };
-}
-
-// ======================================================================== Reports
-async function reports({ view, arg }) {
-  const p = hashParams(arg);
-  const r = await api.get(`/admin/reports${toQuery({ from: p.get('from'), to: p.get('to') })}`);
-  const maxRev = Math.max(1, ...r.revenue.map((m) => m.gross - m.refunded));
-  view.innerHTML = `<div>${head('Reports', `Performance from ${formatDate(r.from)} to ${formatDate(r.to)}.`)}
-    <form class="toolbar" id="report-range"><label class="small muted report-label" for="r-from">From</label><input class="input" type="date" id="r-from" name="from" aria-label="From date" value="${esc(r.from)}"><label class="small muted report-label" for="r-to">To</label><input class="input" type="date" id="r-to" name="to" aria-label="To date" value="${esc(r.to)}"><button class="btn btn--sm" type="submit">Update</button></form>
-    <div class="stat-grid">
-      ${statCard('Net revenue', money(r.totals.gross - r.totals.refunded), 'card', `${money(r.totals.gross)} gross, ${money(r.totals.refunded)} refunded`)}
-      ${statCard('Bookings', r.totals.bookings, 'calendar', 'By check-in date')}
-      ${statCard('Nights booked', r.totals.nights, 'bed')}
-      ${statCard('Occupancy', `${r.totals.occupancy}%`, 'chart', `Across ${plural(r.properties.length, 'listing')}, ${r.days} days`)}
-    </div>
-    <div class="panel-grid panel-grid--2">
-      <section class="panel glass"><div class="panel__head"><h2>Monthly revenue</h2></div>
-        ${r.revenue.length ? `<div class="bars" role="img" aria-label="Net revenue by month">${r.revenue.map((m) => `<div class="bar"><span class="bar__value">${money(m.gross - m.refunded)}</span><span class="bar__track"><span class="bar__fill" style="height:${Math.round(((m.gross - m.refunded) / maxRev) * 100)}%"></span></span><span class="bar__label">${esc(monthLabel(m.month))}</span></div>`).join('')}</div>` : '<p class="muted">No verified payments in this period.</p>'}
-      </section>
-      <section class="panel glass"><div class="panel__head"><h2>Payments by channel</h2></div>
-        ${r.channels.length ? `<div class="list">${r.channels.map((c) => `<div class="list__row"><span>${esc(c.channel.replace(/_/g, ' '))}<small>${plural(c.n, 'payment')}</small></span><strong>${money(c.amount)}</strong></div>`).join('')}</div>` : '<p class="muted">No payments yet.</p>'}
-        <h4>Booking outcomes</h4>
-        ${r.status_breakdown.length ? `<div class="list">${r.status_breakdown.map((s) => `<div class="list__row">${statusBadge(s.status)}<strong>${s.n}</strong></div>`).join('')}</div>` : '<p class="muted small">No bookings in this period.</p>'}
-      </section>
-    </div>
-    <section class="panel glass" style="margin-top:var(--space-4)"><div class="panel__head"><h2>Property performance</h2></div>
-      ${r.properties.length ? `<div class="table-wrap"><table class="table table--cards"><thead><tr><th>Property</th><th class="num">Bookings</th><th class="num">Nights</th><th>Occupancy</th><th class="num">Booked value</th></tr></thead><tbody>
-        ${r.properties.map((x) => `<tr>${td('Property', `${esc(x.name)}<br><span class="small muted">${esc(x.area)}</span>`)}${td('Bookings', x.bookings, 'num')}${td('Nights', x.booked_nights, 'num')}
-          ${td('Occupancy', `<div style="display:flex;align-items:center;gap:var(--space-3)"><span class="meter" style="flex:1"><span style="width:${Math.min(100, x.occupancy)}%"></span></span><span class="small">${x.occupancy}%</span></div>`)}${td('Booked value', money(x.booked_value), 'num')}</tr>`).join('')}
-      </tbody></table></div>` : '<p class="muted">No active properties.</p>'}
-    </section>
-    <section class="panel glass" style="margin-top:var(--space-4)"><div class="panel__head"><h2>Monthly performance</h2></div>
-      ${r.monthly.length ? `<div class="table-wrap"><table class="table table--cards"><thead><tr><th>Month</th><th class="num">Bookings</th><th class="num">Nights</th><th class="num">Cancelled</th><th class="num">Expired</th><th class="num">Booked value</th></tr></thead><tbody>
-        ${r.monthly.map((m) => `<tr>${td('Month', esc(monthLabel(m.month)))}${td('Bookings', m.bookings, 'num')}${td('Nights', m.nights, 'num')}${td('Cancelled', m.cancelled, 'num')}${td('Expired', m.expired, 'num')}${td('Booked value', money(m.booked_value), 'num')}</tr>`).join('')}
-      </tbody></table></div>` : '<p class="muted">No bookings in this period.</p>'}
-    </section></div>`;
-  $('#report-range').addEventListener('submit', (e) => { e.preventDefault(); location.hash = `reports/${new URLSearchParams(formData(e.target))}`; });
-}
 
 // ======================================================================== Customers
 async function customers({ view, arg }) {
@@ -787,8 +1046,6 @@ async function settings({ view }) {
 }
 
 // ======================================================================== Start
-await shell.route();
-api.get('/admin/overview').then(({ counts }) => {
-  if (can('refunds.process')) shell.setCount('refunds', counts.refunds_requested);
-  if (can('content.manage')) { shell.setCount('reviews', counts.reviews_pending); shell.setCount('messages', counts.messages_new); }
-}).catch(() => {});
+renderNav();
+await route();
+if (currentId() !== 'home') api.get('/admin/overview').then(({ counts: c }) => syncCounts(c)).catch(() => {});

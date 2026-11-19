@@ -105,7 +105,7 @@ export async function amountPaid(bookingId) {
 export async function serializeBooking(b, { includePrivate = false } = {}) {
   const property = await one('SELECT * FROM properties WHERE id = :id', { id: b.property_id });
   const paid = await amountPaid(b.id);
-  const payments = await all('SELECT reference, provider, amount, currency, channel, status, amount_refunded, verified_at, created_at FROM payments WHERE booking_id = :id ORDER BY id DESC', { id: b.id });
+  const payments = await all(`SELECT reference, provider, amount, currency, channel, status, amount_refunded, verified_at, created_at${includePrivate ? ', sender_network, sender_number, receipt_number' : ''} FROM payments WHERE booking_id = :id ORDER BY id DESC`, { id: b.id });
   const refunds = await all('SELECT id, amount, reason, status, created_at, processed_at FROM refunds WHERE booking_id = :id ORDER BY id DESC', { id: b.id });
   const review = await one('SELECT rating, comment, status, created_at FROM reviews WHERE booking_id = :id', { id: b.id });
   const showAddress = ['confirmed', 'completed'].includes(b.status);

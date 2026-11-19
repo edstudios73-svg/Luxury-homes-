@@ -20,8 +20,9 @@ export function receiptHtml(d) {
   const q = d.breakdown;
   const method = !paid ? 'Awaiting payment'
     : d.payment?.provider === 'momo_manual' ? `${esc(NETWORKS[d.payment.network] || 'Mobile Money')} · ${esc(d.payment.sender || '')}`
-      : d.payment?.provider === 'bank_transfer' ? `Bank transfer · ${esc(d.payment.network || '')}`
-        : 'Card';
+      : d.payment?.provider === 'bank_transfer' ? `Bank transfer${d.payment.network && d.payment.network !== 'Bank transfer' ? ` · ${esc(d.payment.network)}` : ''}`
+        : d.payment?.provider === 'cash' ? 'Cash'
+          : 'Card';
   return `<article class="rc ${paid ? 'rc--paid' : 'rc--pending'}" aria-label="${paid ? 'Payment receipt' : 'Booking receipt'}">
     <div class="rc-head">
       <div><img src="/assets/brand/logo-dark-160.png" alt="Aurelia Residence" width="378" height="160"><p class="muted2">Aurelia Residence · Accra, Ghana</p></div>

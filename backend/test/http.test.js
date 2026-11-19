@@ -322,3 +322,24 @@ test('auth: a signed-in user can change their password', async () => {
   assert.equal((await call('/api/auth/login', { method: 'POST', body: { email: 'pwchange@example.com', password: 'financepass1' } })).status, 401);
   assert.equal((await call('/api/auth/login', { method: 'POST', body: { email: 'pwchange@example.com', password: 'Newpass@1234' } })).status, 200);
 });
+
+test('admin: same dates can be reserved twice; staff see the overlap and can delete bookings', async () => {
+  const p = await createProperty({ slug: 'overlap-delete', overlap: true });
+  const a = await reserve(p.slug, 120, 'first.guest@example.com');
+  const b = await reserve(p.slug, 120, 'second.guest@example.com');
+  assert.notEqual(a.booking.reference, b.booking.reference, 'both clients reserved the same dates');
+  const cookie = await staffCookie('deleter@example.com', ['bookings.manage']);
+  const detail = await call(`/api/admin/bookings/${a.booking.reference}`, { cookie });
+  assert.ok(detail.json.overlapping.some((o) => o.reference === b.booking.reference), 'overlap listed');
+  // Accept the first; the second can still be accepted or removed by staff
+  assert.equal((await call(`/api/admin/bookings/${a.booking.reference}/accept`, { method: 'POST', cookie, body: { method: 'cash' } })).status, 200);
+  assert.equal((await call(`/api/admin/bookings/${a.booking.reference}`, { method: 'DELETE' })).status, 401);
+  assert.equal((await call(`/api/admin/bookings/${a.booking.reference}`, { method: 'DELETE', cookie })).json.deleted, 1);
+  assert.equal(await one('SELECT id FROM bookings WHERE reference = :r', { r: a.booking.reference }), null);
+  assert.equal((await one("SELECT COUNT(*) AS n FROM payments p JOIN bookings x ON x.id = p.booking_id WHERE x.reference = :r", { r: a.booking.reference })).n, 0);
+  assert.equal((await call('/api/admin/bookings/delete', { method: 'POST', cookie, body: { references: [b.booking.reference] } })).json.deleted, 1);
+  await run("UPDATE bookings SET status = 'expired' WHERE id IN (SELECT id FROM bookings WHERE status = 'pending_payment' LIMIT 2)");
+  const expired = (await one("SELECT COUNT(*) AS n FROM bookings WHERE status = 'expired'")).n;
+  assert.equal((await call('/api/admin/bookings/delete', { method: 'POST', cookie, body: { status: 'expired' } })).json.deleted, expired);
+  assert.equal((await call('/api/admin/bookings/delete', { method: 'POST', cookie, body: {} })).status, 400);
+});

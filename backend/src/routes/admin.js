@@ -366,7 +366,17 @@ adminRoutes.get('/bookings/:reference', can('bookings.manage'), async (ctx) => {
   if (!b) throw notFound('Booking not found.');
   const customer = await one(`${GUEST_SQL} WHERE lower(b.guest_email) = lower(:email) GROUP BY lower(b.guest_email)`, { email: b.guest_email });
   const refunds = await all('SELECT * FROM refunds WHERE booking_id = :id ORDER BY id DESC', { id: b.id });
-  return { booking: await serializeBooking(b, { includePrivate: true }), customer, refunds, documents_reference: await documentsReference(b.id) };
+  // Other bookings for the same residence on overlapping dates, so staff can choose whom to accept.
+  const overlapping = await all(
+    `SELECT reference, guest_name, check_in, check_out, status, total_amount FROM bookings
+     WHERE property_id = :p AND id <> :id AND check_in < :out AND check_out > :in AND status IN ('pending_payment', 'payment_processing', 'confirmed', 'completed', 'expired')
+     ORDER BY CASE status WHEN 'confirmed' THEN 0 WHEN 'completed' THEN 1 WHEN 'payment_processing' THEN 2 ELSE 3 END, created_at LIMIT 20`,
+    { p: b.property_id, id: b.id, in: b.check_in, out: b.check_out },
+  );
+  return {
+    booking: await serializeBooking(b, { includePrivate: true }), customer, refunds, documents_reference: await documentsReference(b.id),
+    overlapping: overlapping.map((o) => ({ ...o, status_label: STATUS_LABELS[o.status] || o.status })),
+  };
 });
 
 adminRoutes.post('/bookings/:reference/cancel', can('bookings.manage'), async (ctx) => {
@@ -394,6 +404,46 @@ adminRoutes.post('/bookings/:reference/accept', can('bookings.manage'), async (c
     notes: typeof body.notes === 'string' ? body.notes.trim().slice(0, 200) : '',
   });
   return { ok: true, ...res, documents_url: `${config.appUrl}/checkout/${res.checkout_reference}` };
+});
+
+// Permanently delete bookings and everything attached to them (payments, payment links, refunds,
+// reviews). Invoices are kept but unlinked. Used to clear test, duplicate or abandoned bookings.
+async function deleteBookings(ids, actor) {
+  if (!ids.length) return 0;
+  const params = Object.fromEntries(ids.map((id, i) => [`b${i}`, id]));
+  const list = ids.map((_, i) => `:b${i}`).join(', ');
+  await transaction(async () => {
+    await run(`DELETE FROM refunds WHERE booking_id IN (${list})`, params);
+    await run(`DELETE FROM reviews WHERE booking_id IN (${list})`, params);
+    await run(`UPDATE invoices SET booking_id = NULL WHERE booking_id IN (${list})`, params);
+    await run(`DELETE FROM payments WHERE booking_id IN (${list})`, params);
+    await run(`DELETE FROM payment_sessions WHERE booking_id IN (${list})`, params);
+    await run(`DELETE FROM bookings WHERE id IN (${list})`, params);
+  });
+  audit(actor.id, 'booking.delete', 'booking', null, { count: ids.length, ids });
+  return ids.length;
+}
+
+adminRoutes.delete('/bookings/:reference', can('bookings.manage'), async (ctx) => {
+  const b = await one('SELECT id FROM bookings WHERE reference = :r', { r: ctx.params.reference });
+  if (!b) throw notFound('Booking not found.');
+  return { deleted: await deleteBookings([b.id], ctx.user) };
+});
+
+// {"references": [...]} deletes those bookings; {"status": "expired"} (or "cancelled") deletes all with that status.
+adminRoutes.post('/bookings/delete', can('bookings.manage'), async (ctx) => {
+  const body = await readJson(ctx.req);
+  let rows = [];
+  if (Array.isArray(body.references) && body.references.length) {
+    const refs = body.references.filter((r) => typeof r === 'string').slice(0, 200);
+    const params = Object.fromEntries(refs.map((r, i) => [`r${i}`, r]));
+    rows = refs.length ? await all(`SELECT id FROM bookings WHERE reference IN (${refs.map((_, i) => `:r${i}`).join(', ')})`, params) : [];
+  } else if (['expired', 'cancelled'].includes(body.status)) {
+    rows = await all('SELECT id FROM bookings WHERE status = :s LIMIT 1000', { s: body.status });
+  } else {
+    throw badRequest('Choose the bookings to delete.');
+  }
+  return { deleted: await deleteBookings(rows.map((r) => r.id), ctx.user) };
 });
 
 // ------------------------------------------------------------------ Invoices

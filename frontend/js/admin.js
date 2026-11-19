@@ -254,8 +254,34 @@ function bindVerify(box, rows) {
 // ======================================================================== Bookings
 document.addEventListener('click', (e) => {
   const row = e.target.closest('[data-admin-booking]');
-  if (row && can('bookings.manage')) openAdminBooking(row.dataset.adminBooking);
+  if (!row || !can('bookings.manage')) return;
+  if (row.closest('.selecting')) { row.classList.toggle('is-picked'); row.setAttribute('aria-pressed', String(row.classList.contains('is-picked'))); updatePicked(); return; }
+  openAdminBooking(row.dataset.adminBooking);
 });
+
+function updatePicked() {
+  const bar = $('#pick-bar');
+  if (!bar) return;
+  const n = $$('.selecting .is-picked').length;
+  bar.querySelector('[data-pick-count]').textContent = n ? `${plural(n, 'booking')} selected` : 'Tap bookings to select';
+  bar.querySelector('[data-delete-picked]').disabled = !n;
+}
+
+async function deleteBookingsFlow(body, count) {
+  const yes = await confirmDialog({
+    title: count === 1 ? 'Delete this booking?' : `Delete ${plural(count, 'booking')}?`,
+    text: 'This permanently erases the booking with its payment records, payment link and receipt. Invoices are kept. This cannot be undone.',
+    confirmLabel: 'Delete permanently', danger: true,
+  });
+  if (!yes) return false;
+  try {
+    const res = body.reference
+      ? await api.delete(`/admin/bookings/${encodeURIComponent(body.reference)}`)
+      : await api.post('/admin/bookings/delete', body);
+    toast(`${plural(res.deleted, 'booking')} deleted`, 'success');
+    return true;
+  } catch (err) { toast(err.message, 'error'); return false; }
+}
 
 const BOOKING_FILTERS = [
   ['', 'All'], ['status=pending_payment', 'Unpaid'], ['status=payment_processing', 'Verifying'], ['status=confirmed', 'Confirmed'],
@@ -268,7 +294,7 @@ async function bookings({ view, arg }) {
   const active = p.get('status') ? `status=${p.get('status')}` : p.get('view') ? `view=${p.get('view')}` : '';
   const withQ = (f) => { const x = new URLSearchParams(f); if (p.get('q')) x.set('q', p.get('q')); return `#bookings/${x}`; };
   view.innerHTML = `<div class="adm-page">
-    ${head('Bookings', '', can('bookings.manage') ? `<a class="btn btn--outline btn--sm" href="#invoice/new">${icon('receipt')} Invoice</a>` : '')}
+    ${head('Bookings', '', can('bookings.manage') ? `<button class="btn btn--outline btn--sm" type="button" data-select-mode>${icon('check')}<span>Select</span></button><a class="btn btn--outline btn--sm" href="#invoice/new">${icon('receipt')} Invoice</a>` : '')}
     <form class="adm-search" id="booking-search" role="search"><span>${icon('search')}</span><input name="q" type="search" placeholder="Name, phone, email or reference" value="${esc(p.get('q') || '')}" aria-label="Search bookings"></form>
     <div class="seg" role="tablist" aria-label="Filter bookings">${BOOKING_FILTERS.map(([f, l]) => `<a class="seg__item" href="${withQ(f)}" ${f === active ? 'aria-current="true"' : ''}>${l}</a>`).join('')}</div>
     <div id="booking-list"><div class="loader"><span class="spinner"></span></div></div></div>`;
@@ -277,9 +303,34 @@ async function bookings({ view, arg }) {
   form.q.addEventListener('input', debounce(apply, 450));
   form.addEventListener('submit', (e) => { e.preventDefault(); apply(); });
   const res = await api.get(`/admin/bookings${toQuery({ q: p.get('q'), status: p.get('status'), view: p.get('view'), page })}`);
+  const bulk = ['expired', 'cancelled'].includes(p.get('status')) && res.total && can('bookings.manage')
+    ? `<button class="btn btn--outline btn--sm btn--danger-text" type="button" data-delete-status="${esc(p.get('status'))}">${icon('trash')} Delete all ${esc(p.get('status'))} (${res.total})</button>` : '';
   view.querySelector('#booking-list').innerHTML = res.items.length
-    ? `<p class="adm-meta">${plural(res.total, 'booking')}</p>${bookingTable(res.items)}${pager(res, (n) => { const x = new URLSearchParams(p); x.set('page', n); return `#bookings/${x}`; })}`
+    ? `<div class="adm-listhead"><p class="adm-meta">${plural(res.total, 'booking')}</p>${bulk}</div>${bookingTable(res.items)}${pager(res, (n) => { const x = new URLSearchParams(p); x.set('page', n); return `#bookings/${x}`; })}`
     : emptyState({ title: 'No bookings here', text: 'Try another filter or search.' });
+  view.querySelector('[data-delete-status]')?.addEventListener('click', async (e) => {
+    if (await deleteBookingsFlow({ status: e.currentTarget.dataset.deleteStatus }, res.total)) route();
+  });
+  const list = view.querySelector('#booking-list');
+  view.querySelector('[data-select-mode]')?.addEventListener('click', (e) => {
+    const on = !list.classList.contains('selecting');
+    list.classList.toggle('selecting', on);
+    e.currentTarget.classList.toggle('is-on', on);
+    e.currentTarget.querySelector('span').textContent = on ? 'Done' : 'Select';
+    $$('.is-picked', list).forEach((r) => r.classList.toggle('is-picked', false));
+    const old = $('#pick-bar');
+    if (old) old.outerHTML = '';
+    if (!on) return;
+    const bar = document.createElement('div');
+    bar.id = 'pick-bar';
+    bar.className = 'pick-bar';
+    bar.innerHTML = `<span data-pick-count>Tap bookings to select</span><button class="btn btn--sm btn--danger" type="button" data-delete-picked disabled>${icon('trash')} Delete</button>`;
+    view.querySelector('.adm-page').append(bar);
+    bar.querySelector('[data-delete-picked]').addEventListener('click', async () => {
+      const refs = $$('.is-picked', list).map((r) => r.dataset.adminBooking);
+      if (refs.length && await deleteBookingsFlow({ references: refs }, refs.length)) route();
+    });
+  });
   if (p.get('q')) { form.q.focus(); form.q.setSelectionRange(form.q.value.length, form.q.value.length); }
 }
 
@@ -288,7 +339,7 @@ async function openAdminBooking(reference) {
   m.el.classList.add('modal--sheet');
   const body = m.el.querySelector('.modal__body');
   try {
-    const { booking: b, customer, refunds: refundRows, documents_reference: docs } = await api.get(`/admin/bookings/${encodeURIComponent(reference)}`);
+    const { booking: b, customer, refunds: refundRows, documents_reference: docs, overlapping = [] } = await api.get(`/admin/bookings/${encodeURIComponent(reference)}`);
     const q = b.price_breakdown;
     const claim = b.payments.find((x) => x.status === 'pending' && ['momo_manual', 'bank_transfer'].includes(x.provider));
     const open = ['pending_payment', 'payment_processing', 'expired'].includes(b.status);
@@ -321,6 +372,9 @@ async function openAdminBooking(reference) {
         ${b.payments.filter((x) => x.status !== 'initialized').map((x) => `<p class="pay-line">${statusBadge(x.status)}<span>${esc(methodLabel(x))}${x.sender_number ? ` · ${esc(local(x.sender_number))}` : ''}</span><span>${money(x.amount)}</span></p>`).join('')}
         ${refundRows.map((r) => `<p class="pay-line">${statusBadge(r.status)}<span>Refund · ${esc(r.reason)}</span><span>${money(r.amount)}</span></p>`).join('')}
       </div>
+      ${overlapping.length ? `<div class="sheet__card sheet__card--warn"><p class="overlap-h">${icon('calendar')} ${plural(overlapping.length, 'other booking')} on these dates</p>
+        ${overlapping.map((o) => `<button class="row row--mini" type="button" data-admin-booking="${esc(o.reference)}"><span class="row__main"><strong>${esc(o.guest_name)}</strong><small>${dateRangeLabel(o.check_in, o.check_out)} · ${money(o.total_amount)}</small></span><span class="row__side">${statusBadge(o.status, o.status_label)}</span></button>`).join('')}
+        <p class="small muted">Several clients can reserve the same dates. You decide which booking to accept.</p></div>` : ''}
       <div class="sheet__actions">
         ${open ? `<button class="btn btn--block" type="button" data-accept>${icon('check')} ${claim ? 'Approve payment & send receipt' : 'Accept booking & send receipt'}</button>` : ''}
         ${paid && docs ? `<a class="btn btn--block" href="${esc(docsUrl(docs))}" target="_blank" rel="noopener">${icon('receipt')} Confirmation & receipt</a>
@@ -328,8 +382,14 @@ async function openAdminBooking(reference) {
         <div class="two"><a class="btn btn--outline btn--sm" href="#invoice/new/${encodeURIComponent(b.reference)}">${icon('receipt')} Invoice</a>
           ${['pending_payment', 'payment_processing', 'confirmed'].includes(b.status) ? '<button class="btn btn--outline btn--sm btn--danger-text" type="button" data-admin-cancel>Cancel booking</button>' : ''}</div>
         ${refundRows.some((r) => r.status === 'requested') && can('refunds.process') ? '<a class="btn btn--outline btn--sm" href="#refunds">Process refund</a>' : ''}
+        <button class="text-btn text-btn--danger" type="button" data-admin-delete>${icon('trash')} Delete booking</button>
       </div></div>`;
     body.querySelector('[data-admin-cancel]')?.addEventListener('click', () => adminCancel(m, b));
+    body.querySelector('[data-admin-delete]')?.addEventListener('click', async () => {
+      if (await deleteBookingsFlow({ reference: b.reference }, 1)) { m.close(); route(); }
+    });
+    // Opening another booking on the same dates replaces this sheet.
+    body.querySelectorAll('.row--mini').forEach((r) => r.addEventListener('click', () => m.close(), { capture: true }));
     body.querySelector('[data-accept]')?.addEventListener('click', () => acceptDialog(m, b, claim));
     body.querySelector('[data-copy]')?.addEventListener('click', async (e) => {
       try { await navigator.clipboard.writeText(e.currentTarget.dataset.copy); toast('Link copied', 'success'); } catch { toast('Could not copy the link', 'error'); }

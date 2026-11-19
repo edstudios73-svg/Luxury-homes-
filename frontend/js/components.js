@@ -19,7 +19,7 @@ export function photoSrcset(url, sizes = '100vw') {
 
 /** <img> using the WebP and phone-sized variants when they exist. */
 export function responsiveImg(img, { eager = false, sizes = '100vw', cls = '' } = {}) {
-  return `<img class="${cls}" src="${esc(photoUrl(img.url))}"${photoSrcset(img.url, sizes)} alt="${esc(img.alt)}" loading="eager" ${eager ? 'fetchpriority="high"' : ''} decoding="async" width="800" height="580">`;
+  return `<img class="${cls}" src="${esc(photoUrl(img.url))}"${photoSrcset(img.url, sizes)} alt="${esc(img.alt)}" loading="eager" fetchpriority="${eager ? 'high' : 'low'}" decoding="async" width="800" height="580">`;
 }
 
 /** Property card: photo, price, name, location, specs and two actions (view, reserve). */

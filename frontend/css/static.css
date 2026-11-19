@@ -34,3 +34,20 @@ body::before, body::after { will-change: auto; }
 
 /* Skeleton placeholders are calm grey blocks (no shimmer). */
 .skeleton::after { display: none; }
+
+/* ---------------------------------------------------------------- Rendering speed
+   Frosted blur is kept where something visible sits behind it (header, menus, action bar, sheets,
+   the landing slider over its photo). Content cards sit on plain black, where blur adds nothing to
+   the look but makes phones redraw on every scroll, so it is switched off there. */
+.property-card, .ticket, .glass:not(.site-header):not(.modal__panel):not(.drawer__panel), .bill, .stay-pass,
+.searchbar, .cat-pill, .chip span, .btn--outline, .when-pill > button, .icon-btn, .payee, .mcard, .copyrow,
+.pd-stats, .bk-find, .bk-steps, .tag, .ticket__status .badge {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+.property-card, .ticket { background: linear-gradient(160deg, rgba(255, 255, 255, 0.085), rgba(255, 255, 255, 0.03)) !important; }
+.tag { background-color: rgba(10, 10, 10, 0.72) !important; }
+/* The ambient lights are already soft gradients; no extra blur filter on fixed layers. */
+body::before, body::after { filter: none !important; }
+/* Each card is its own layer for smooth scrolling. */
+.property-card { contain: layout paint; }

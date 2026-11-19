@@ -276,7 +276,11 @@ function initGallery(images) {
   const thumbs = $('#lightbox-thumbs');
   let index = 0;
   let lastFocus;
-  thumbs.innerHTML = images.map((im, i) => `<button type="button" data-thumb="${i}" aria-label="Photo ${i + 1}"><img src="${esc(photoUrl(im.url, { small: true }))}" alt="" decoding="async"></button>`).join('');
+  // Thumbnails are built the first time the gallery opens, so they don't download with the page.
+  const buildThumbs = () => {
+    if (thumbs.childElementCount) return;
+    thumbs.innerHTML = images.map((im, i) => `<button type="button" data-thumb="${i}" aria-label="Photo ${i + 1}"><img src="${esc(photoUrl(im.url, { small: true }))}" alt="" decoding="async"></button>`).join('');
+  };
   const show = (i) => {
     index = (i + images.length) % images.length;
     img.src = photoUrl(images[index].url);
@@ -285,7 +289,7 @@ function initGallery(images) {
     thumbs.querySelectorAll('[data-thumb]').forEach((b, j) => b.setAttribute('aria-current', String(j === index)));
     thumbs.querySelector(`[data-thumb="${index}"]`)?.scrollIntoView({ block: 'nearest', inline: 'center' });
   };
-  const open = (i) => { lastFocus = document.activeElement; lb.hidden = false; document.body.style.overflow = 'hidden'; show(i); lb.querySelector('[data-lb-close]').focus(); };
+  const open = (i) => { buildThumbs(); lastFocus = document.activeElement; lb.hidden = false; document.body.style.overflow = 'hidden'; show(i); lb.querySelector('[data-lb-close]').focus(); };
   const close = () => { lb.hidden = true; document.body.style.overflow = ''; lastFocus?.focus(); };
   root.addEventListener('click', (e) => { const b = e.target.closest('[data-photo]'); if (b) open(Number(b.dataset.photo)); });
   root.querySelector('.pd-hero__img')?.addEventListener('click', () => open(0));

@@ -221,3 +221,32 @@
   .doc-block[hidden] { display: block !important; }
 }
 fieldset.nets { border: 0; padding: 0; margin: 0; min-width: 0; }
+
+/* Bank transfer and card (shown while their connection is being finished) */
+.bank-hero { display: flex; gap: 0.7rem; align-items: center; padding: 0.75rem; border-radius: 12px; border: 1px solid var(--glass-border); background: linear-gradient(160deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.02)); }
+.bank-hero > div { display: grid; gap: 2px; min-width: 0; }
+.bank-hero strong { font-size: 0.8125rem; }
+.bank-hero span:not(.bank-ico) { font-size: 0.6875rem; color: var(--grey); line-height: 1.45; }
+.bank-hero .bank-ico { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 10px; background: #fff; color: #111; }
+.bank-hero .bank-ico .icon { width: 18px; height: 18px; }
+.how { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.45rem; }
+.how li { display: flex; gap: 0.6rem; align-items: flex-start; font-size: 0.75rem; color: var(--soft-white); line-height: 1.45; }
+.how b { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--glass-border-strong); font-size: 0.625rem; }
+
+.cc { position: relative; display: grid; grid-template-rows: auto 1fr auto auto; gap: 0.5rem; aspect-ratio: 1.586; width: min(100%, 300px); margin: 0 auto; padding: 0.95rem 1.05rem; border-radius: 16px; color: #fff;
+  background: radial-gradient(120% 90% at 100% 0%, rgba(201, 179, 138, 0.35), transparent 55%), linear-gradient(145deg, #2a2a2a, #0b0b0b 60%, #1a1a1a);
+  border: 1px solid rgba(255, 255, 255, 0.18); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.15) inset, 0 24px 50px -24px rgba(0, 0, 0, 0.95); overflow: hidden; }
+.cc::after { content: ""; position: absolute; inset: 0; background: linear-gradient(115deg, transparent 35%, rgba(255, 255, 255, 0.08) 45%, transparent 55%); pointer-events: none; }
+.cc__chip { width: 34px; height: 25px; border-radius: 5px; background: linear-gradient(135deg, #e9d9b0, #b8995e 55%, #e6d3a3); }
+.cc__brand { position: absolute; top: 0.95rem; right: 1.05rem; font-family: var(--font-display); font-size: 1rem; letter-spacing: 0.04em; }
+.cc__num { align-self: end; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 0.95rem; letter-spacing: 0.12em; }
+.cc__row { display: flex; justify-content: space-between; font-size: 0.5625rem; letter-spacing: 0.14em; text-transform: uppercase; color: rgba(255, 255, 255, 0.6); padding-right: 64px; }
+.cc__logos { position: absolute; right: 0.9rem; bottom: 0.75rem; }
+.cc__logos img { height: 20px; width: auto; display: block; }
+
+.fixing { display: flex; gap: 0.7rem; align-items: flex-start; padding: 0.8rem; border-radius: 12px; border: 1px solid rgba(201, 179, 138, 0.35);
+  background: linear-gradient(160deg, rgba(201, 179, 138, 0.12), rgba(201, 179, 138, 0.03)); }
+.fixing__ico { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; border: 1px solid rgba(201, 179, 138, 0.45); color: var(--champagne); }
+.fixing__ico .icon { width: 16px; height: 16px; }
+.fixing strong { display: block; font-family: var(--font-display); font-weight: 400; font-size: 1.05rem; color: var(--white); }
+.fixing p { font-size: 0.71875rem; color: var(--grey); line-height: 1.5; margin: 0.25rem 0 0.6rem; }

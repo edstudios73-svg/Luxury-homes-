@@ -88,8 +88,8 @@ function payPanel(v) {
     ${failed ? `<p class="note note--error">${icon('alert')}<span>We could not verify your last payment. Please check the details and try again, or contact us.</span></p>` : ''}
     <div class="mcards" role="tablist" aria-label="Payment method">
       ${tab('momo', 'Mobile Money', '<img src="/assets/brand/pay/mtn-momo.webp" alt=""><img src="/assets/brand/pay/telecel-cash.webp" alt=""><i>AT</i>', Boolean(v.methods.momo))}
-      ${tab('bank', 'Bank transfer', icon('building'), Boolean(v.methods.bank))}
-      ${tab('card', 'Card', '<img class="invert" src="/assets/brand/pay/card.webp" alt="">', Boolean(v.methods.card))}
+      ${tab('bank', 'Bank transfer', icon('building'), true)}
+      ${tab('card', 'Card', '<img class="invert" src="/assets/brand/pay/card.webp" alt="">', true)}
     </div>
     <div id="method-body">${bodyFor(first, v)}</div>
   </section>`;
@@ -131,7 +131,15 @@ function momoBody(v) {
 
 function bankBody(v) {
   const b = v.methods.bank;
-  if (!b) return '<p class="note">Bank transfer is coming soon. Please pay by Mobile Money for now.</p>';
+  if (!b) {
+    return `<div class="pay-form" data-offline="bank">
+    <div class="bank-hero"><span class="bank-ico">${icon('building')}</span><div><strong>Pay from any bank in Ghana</strong><span>Instant GhIPSS transfer from your banking app, internet banking or any branch.</span></div></div>
+    <ol class="how"><li><b>1</b><span>Get our account details and your booking reference</span></li><li><b>2</b><span>Transfer ${money(v.amount, true)} from your bank</span></li><li><b>3</b><span>Confirm the account you paid from. We verify it and send your receipt</span></li></ol>
+    <div id="pay-error" aria-live="assertive"></div>
+    <button class="btn btn--lg btn--block" type="button" data-offline-go>Get bank details</button>
+    ${trustFoot()}
+  </div>`;
+  }
   return `<form id="pay-form" class="pay-form" data-method="bank" novalidate>
     <p class="step-h"><b>1</b>Transfer ${money(v.amount, true)} to our bank account</p>
     <div class="payee">
@@ -155,7 +163,15 @@ function bankBody(v) {
 }
 
 function cardBody(v) {
-  if (!v.methods.card) return '<p class="note">Card payments are coming soon. Please pay by Mobile Money for now.</p>';
+  if (!v.methods.card) {
+    return `<div class="pay-form" data-offline="card">
+    <div class="cc" aria-hidden="true"><span class="cc__chip"></span><span class="cc__brand">Aurelia</span><span class="cc__num">•••• •••• •••• ••••</span><span class="cc__row"><span>Card holder</span><span>MM / YY</span></span><span class="cc__logos"><img src="/assets/brand/pay/card.webp" alt=""></span></div>
+    <p class="lede-s">Pay ${money(v.amount, true)} with Visa or Mastercard on our payment provider's secure page. Card details never touch our servers.</p>
+    <div id="pay-error" aria-live="assertive"></div>
+    <button class="btn btn--lg btn--block" type="button" data-offline-go>Pay ${money(v.amount, true)} by card</button>
+    <div class="foot"><span>Visa</span><span>Mastercard</span><span>${icon('shield')} 3-D Secure</span></div>
+  </div>`;
+  }
   return `<div class="pay-form">
     <p class="lede-s">You'll enter your card on our payment provider's secure page. Card details never touch our servers.</p>
     <div id="pay-error" aria-live="assertive"></div>
@@ -190,7 +206,25 @@ function showErrors(form, err) {
   $('#pay-error').innerHTML = `<p class="note note--error">${icon('alert')}<span>${esc(err.message)}</span></p>`;
 }
 
+// Bank transfer and card show as normal options; until they are connected, trying one explains that the
+// method is being fixed and offers Mobile Money, which works now.
+function bindOffline() {
+  const box = document.querySelector('[data-offline]');
+  const go = box?.querySelector('[data-offline-go]');
+  if (!go) return;
+  go.addEventListener('click', () => withLoading(go, async () => {
+    await new Promise((r) => setTimeout(r, 700));
+    const label = box.dataset.offline === 'card' ? 'Card payments' : 'Bank transfers';
+    box.querySelector('#pay-error').innerHTML = `<div class="fixing" role="alert">
+      <span class="fixing__ico">${icon('settings')}</span>
+      <div><strong>Currently under technical fix</strong><p>${label} are temporarily unavailable while we complete a technical update. Your dates are still held. Please pay by Mobile Money and your booking is confirmed just as quickly.</p>
+      <button class="btn btn--sm" type="button" data-use-momo>Pay with Mobile Money</button></div></div>`;
+    box.querySelector('[data-use-momo]').addEventListener('click', () => document.querySelector('.mcard[data-method="momo"]')?.click());
+  }));
+}
+
 function bindForms(v) {
+  bindOffline();
   $('#card-pay')?.addEventListener('click', (e) => withLoading(e.currentTarget, async () => {
     try {
       const res = await api.post(`/payments/sessions/${encodeURIComponent(v.reference)}/card`);

@@ -308,3 +308,17 @@ test('admin settings: payment accounts can be edited and validated', async () =>
   assert.equal(ok.json.momo_payee.number, '+233506192590');
   assert.equal(ok.json.bank_payee.account_number, '1011101978210');
 });
+
+test('auth: a signed-in user can change their password', async () => {
+  resetRateLimits();
+  const cookie = await staffCookie('pwchange@example.com', ['bookings.manage']);
+  const url = '/api/auth/change-password';
+  assert.equal((await call(url, { method: 'POST', body: { current_password: 'financepass1', new_password: 'Newpass@1234' } })).status, 401);
+  assert.equal((await call(url, { method: 'POST', cookie, body: { current_password: 'wrong', new_password: 'Newpass@1234' } })).status, 400);
+  assert.equal((await call(url, { method: 'POST', cookie, body: { current_password: 'financepass1', new_password: 'short' } })).status, 400);
+  assert.equal((await call(url, { method: 'POST', cookie, body: { current_password: 'financepass1', new_password: 'Newpass@1234' } })).status, 200);
+  assert.equal((await call('/api/auth/session', { cookie })).json.user.email, 'pwchange@example.com', 'this device stays signed in');
+  resetRateLimits();
+  assert.equal((await call('/api/auth/login', { method: 'POST', body: { email: 'pwchange@example.com', password: 'financepass1' } })).status, 401);
+  assert.equal((await call('/api/auth/login', { method: 'POST', body: { email: 'pwchange@example.com', password: 'Newpass@1234' } })).status, 200);
+});

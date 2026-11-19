@@ -59,6 +59,7 @@ function openMore() {
   const m = openModal({
     title: 'More',
     content: `<nav class="adm-more">${NAV.filter((i) => !i.tab).map((i) => navLink(i, 'adm-more__link')).join('')}
+      <button class="adm-more__link" type="button" data-change-password>${icon('key')}<span>Password</span></button>
       <a class="adm-more__link" href="/" target="_blank" rel="noopener">${icon('arrow-up-right')}<span>View website</span></a>
       <button class="adm-more__link" type="button" data-logout>${icon('logout')}<span>Log out</span></button></nav>
       <p class="adm-more__who">${esc(user.full_name)} · ${esc(user.email)}</p>`,
@@ -69,9 +70,35 @@ function openMore() {
 
 document.addEventListener('click', async (e) => {
   if (e.target.closest('[data-more]')) return openMore();
+  if (e.target.closest('[data-change-password]')) return changePassword();
   if (e.target.closest('[data-reload]')) return location.reload();
   if (e.target.closest('[data-logout]')) { await api.post('/auth/logout').catch(() => {}); location.href = '/'; }
 });
+
+function changePassword() {
+  document.querySelectorAll('.modal').forEach((x) => x.remove());
+  const m = openModal({
+    title: 'Change password',
+    content: `<form class="form-grid" id="pw-form" novalidate>
+      <div class="field"><label for="current_password">Current password</label><input class="input" id="current_password" name="current_password" type="password" autocomplete="current-password" required></div>
+      <div class="field"><label for="new_password">New password</label><input class="input" id="new_password" name="new_password" type="password" autocomplete="new-password" minlength="10" required><p class="field-hint">At least 10 characters, with letters and numbers.</p></div>
+      <div class="field"><label for="confirm_password">Confirm new password</label><input class="input" id="confirm_password" name="confirm_password" type="password" autocomplete="new-password" required></div>
+      <div class="modal__actions"><button class="btn btn--outline" type="button" data-close>Cancel</button><button class="btn" type="submit">Change password</button></div></form>`,
+  });
+  const form = m.el.querySelector('#pw-form');
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    clearFieldErrors(form);
+    const d = formData(form);
+    if (d.new_password !== d.confirm_password) return showFieldErrors(form, { confirm_password: 'The passwords do not match.' });
+    withLoading(form.querySelector('[type="submit"]'), async () => {
+      try {
+        await api.post('/auth/change-password', { current_password: d.current_password, new_password: d.new_password });
+        m.close(); toast('Password changed. Other devices have been signed out.', 'success');
+      } catch (err) { if (err.details) showFieldErrors(form, err.details); toast(err.message, 'error'); }
+    });
+  });
+}
 
 // ------------------------------------------------------------------ Router
 const currentId = () => {

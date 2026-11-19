@@ -95,4 +95,21 @@ authRoutes.post('/reset-password', async (ctx) => {
   return { ok: true };
 });
 
+// Signed-in users change their own password; other devices are signed out, this one stays signed in.
+authRoutes.post('/change-password', async (ctx) => {
+  if (!ctx.user) throw unauthorized('Please log in to continue.');
+  rateLimit(`change-password:${ctx.user.id}`, 10, 3600_000);
+  const body = await readJson(ctx.req);
+  const data = new Validator(body).password('new_password', { label: 'New password' }).done();
+  const user = await one('SELECT id, password_hash FROM users WHERE id = :id', { id: ctx.user.id });
+  if (typeof body.current_password !== 'string' || !(await verifyPassword(body.current_password, user.password_hash))) {
+    throw badRequest('Your current password is incorrect.', { current_password: 'Your current password is incorrect.' });
+  }
+  if (body.current_password === data.new_password) throw badRequest('Choose a password different from your current one.', { new_password: 'Choose a different password.' });
+  await run('UPDATE users SET password_hash = :h, updated_at = now() WHERE id = :id', { id: user.id, h: await hashPassword(data.new_password) });
+  await destroyAllSessions(user.id, ctx.user.session_id);
+  audit(user.id, 'user.password_changed', 'user', user.id);
+  return { ok: true };
+});
+
 export { loadUser };

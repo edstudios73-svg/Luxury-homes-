@@ -184,10 +184,8 @@ export async function unavailableNights(propertyId, from, to, { excludeBookingId
 export async function availabilityWindow(property, from, months = 3) {
   const start = from && from > todayIso() ? from : todayIso();
   const end = addDays(start, Math.min(months, 12) * 31);
-  // Earliest check-in date respecting the 24-hour advance rule.
-  const earliest = new Date(Date.now() + config.rules.minAdvanceHours * 3_600_000);
-  let earliestIso = earliest.toISOString().slice(0, 10);
-  if (new Date(`${earliestIso}T${property.check_in_time}:00Z`) < earliest) earliestIso = addDays(earliestIso, 1);
+  // Earliest check-in: tomorrow.
+  const earliestIso = addDays(todayIso(), config.rules.minAdvanceDays);
   return {
     from: start,
     to: end,

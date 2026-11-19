@@ -70,7 +70,8 @@ export const config = {
   rules: {
     minNights: 1,
     maxNights: 30,
-    minAdvanceHours: 24,
+    // Check-in can be any date from tomorrow onwards (Ghana is on GMT).
+    minAdvanceDays: 1,
     // Extra time a booking stays held while a gateway is still processing a payment.
     processingGraceMinutes: 15,
   },

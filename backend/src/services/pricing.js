@@ -1,6 +1,6 @@
 // Booking rules and price calculation. Pure functions — easy to test.
 import { config } from '../config.js';
-import { checkInMoment, nightsBetween } from '../lib/dates.js';
+import { addDays, nightsBetween, todayIso } from '../lib/dates.js';
 import { isIsoDate } from '../lib/validate.js';
 
 export class RuleError extends Error {
@@ -17,9 +17,8 @@ export function checkStayRules({ checkIn, checkOut, guests, property, now = new 
   const nights = nightsBetween(checkIn, checkOut);
   if (nights < config.rules.minNights) throw new RuleError('Check-out must be at least 1 night after check-in.', 'check_out');
   if (nights > config.rules.maxNights) throw new RuleError(`Stays can be at most ${config.rules.maxNights} nights.`, 'check_out');
-  const hoursAhead = (checkInMoment(checkIn, property.check_in_time) - now) / 3_600_000;
-  if (hoursAhead < config.rules.minAdvanceHours) {
-    throw new RuleError(`Bookings must be made at least ${config.rules.minAdvanceHours} hours before check-in.`, 'check_in');
+  if (checkIn < addDays(todayIso(now), config.rules.minAdvanceDays)) {
+    throw new RuleError('Check-in can be any date from tomorrow onwards.', 'check_in');
   }
   const g = Number(guests);
   if (!Number.isInteger(g) || g < 1) throw new RuleError('Choose the number of guests.', 'guests');

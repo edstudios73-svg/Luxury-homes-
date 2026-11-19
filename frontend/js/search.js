@@ -2,11 +2,9 @@
 import { api } from './api.js';
 import { addDays, esc, icon, plural } from './utils.js';
 
-/** Earliest check-in that satisfies the 24-hour advance rule (default check-in time 14:00 GMT). */
+/** Earliest check-in: tomorrow (Ghana time, GMT). */
 export function earliestCheckIn() {
-  const soon = new Date(Date.now() + 24 * 3600_000);
-  const iso = soon.toISOString().slice(0, 10);
-  return new Date(`${iso}T14:00:00Z`) < soon ? addDays(iso, 1) : iso;
+  return addDays(new Date().toISOString().slice(0, 10), 1);
 }
 
 let destinations;

@@ -1110,7 +1110,7 @@ async function settings({ view }) {
         <div class="form-row form-row--3"><div class="field"><label for="payment_hold_minutes">Payment deadline (minutes)</label><input class="input" id="payment_hold_minutes" name="payment_hold_minutes" type="number" min="10" max="10080" value="${esc(s.payment_hold_minutes)}"><p class="field-hint">How long unpaid reservations hold dates. 1440 = 24 hours, 2880 = 48 hours.</p></div>
         <div class="field"><label for="free_cancellation_hours">Free cancellation (hours before check-in)</label><input class="input" id="free_cancellation_hours" name="free_cancellation_hours" type="number" min="0" max="720" value="${esc(s.free_cancellation_hours)}"></div>
         <div class="field"><label for="late_cancellation_refund_percent">Late cancellation refund (%)</label><input class="input" id="late_cancellation_refund_percent" name="late_cancellation_refund_percent" type="number" min="0" max="100" value="${esc(s.late_cancellation_refund_percent)}"></div></div>
-        <p class="small muted">Fixed rules: stays of 1 to 30 nights, booked at least 24 hours before check-in.</p>
+        <p class="small muted">Fixed rules: stays of 1 to 30 nights, with check-in from tomorrow onwards.</p>
       </section>
       <section class="editor-section glass"><h2>Frequently asked questions</h2><div id="faq-rows" style="display:grid;gap:var(--space-3)"></div><div><button class="btn btn--outline btn--sm" type="button" id="add-faq">${icon('plus')} Add question</button></div></section>
       <div class="sticky-actions glass"><span class="small muted">Changes apply immediately on the website.</span><button class="btn" type="submit">Save settings</button></div>

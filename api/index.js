@@ -4,7 +4,7 @@
 // at most once a minute per instance.
 import { config } from '../backend/src/config.js';
 import { seedDemoIfEmpty } from '../backend/src/db/demo.js';
-import { all, initDb, one, run, transaction } from '../backend/src/db/index.js';
+import { initDb, one, run } from '../backend/src/db/index.js';
 import { readJson, sendJson } from '../backend/src/lib/http.js';
 import { hashPassword, safeEqual } from '../backend/src/lib/security.js';
 import { propertyPageHtml, residencesPageHtml } from '../backend/src/lib/page-meta.js';
@@ -104,35 +104,6 @@ export default async function handler(req, res) {
     if (!r.changes) return sendJson(res, 404, { error: { code: 'NOT_FOUND', message: 'No account with that email. Include a password to create it.' } });
     await run("DELETE FROM sessions WHERE user_id = (SELECT id FROM users WHERE lower(email) = lower(:email))", { email });
     return sendJson(res, 200, { ok: true, promoted: email });
-  }
-
-  // One-off: clear all client bookings and everything attached to them (payments, receipts, invoices,
-  // reviews, emails) so the site starts fresh. Residences, settings and staff are kept.
-  // POST /api/setup/reset-bookings {"dry_run": true} returns counts and a backup of the rows;
-  // {"confirm": "DELETE ALL BOOKINGS"} deletes. Authorization: Bearer $CRON_SECRET
-  if (url.pathname === '/api/setup/reset-bookings' && req.method === 'POST') {
-    const auth = req.headers.authorization || '';
-    if (!process.env.CRON_SECRET || !safeEqual(auth, `Bearer ${process.env.CRON_SECRET}`)) {
-      return sendJson(res, 401, { error: { code: 'UNAUTHORIZED', message: 'Unauthorized.' } });
-    }
-    const body = await readJson(req).catch(() => ({}));
-    const TABLES = ['refunds', 'reviews', 'invoices', 'payments', 'payment_sessions', 'bookings', 'payment_events', 'sandbox_transactions', 'email_outbox', 'notifications'];
-    const counts = {};
-    for (const t of TABLES) counts[t] = (await one(`SELECT COUNT(*) AS n FROM ${t}`)).n;
-    if (body.dry_run) {
-      const backup = {};
-      for (const t of TABLES) backup[t] = await all(`SELECT * FROM ${t}`);
-      return sendJson(res, 200, { counts, backup });
-    }
-    if (body.confirm !== 'DELETE ALL BOOKINGS') return sendJson(res, 400, { error: { code: 'CONFIRM', message: 'Send confirm.' } });
-    await transaction(async () => {
-      for (const t of TABLES) await run(`DELETE FROM ${t}`);
-      await run('ALTER SEQUENCE receipt_number_seq RESTART WITH 1');
-      await run('ALTER SEQUENCE invoice_number_seq RESTART WITH 1');
-    });
-    const after = {};
-    for (const t of TABLES) after[t] = (await one(`SELECT COUNT(*) AS n FROM ${t}`)).n;
-    return sendJson(res, 200, { ok: true, deleted: counts, now: after });
   }
 
   if (config.databaseUrl && Date.now() - lastMaintenance > 60_000) {

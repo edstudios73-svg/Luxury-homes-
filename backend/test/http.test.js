@@ -89,14 +89,16 @@ test('guests reserve without logging in and manage the booking with its private 
   assert.equal((await call('/api/bookings', { method: 'POST', body: { ...body, guest_email: 'kwame@example.com' } })).status, 201);
 });
 
-test('one email cannot hold more than two unpaid reservations', async () => {
+test('a client can hold several unpaid reservations at once', async () => {
   resetRateLimits();
-  const p = await createProperty({ slug: 'hold-limit' });
-  const base = { property: p.slug, guests: 1, guest_name: 'Esi Owusu', guest_email: 'esi@example.com', guest_phone: '+233241234567', accept_policies: true };
-  for (const n of [0, 1]) assert.equal((await call('/api/bookings', { method: 'POST', body: { ...base, check_in: isoDays(50 + n * 5), check_out: isoDays(52 + n * 5) } })).status, 201);
-  const third = await call('/api/bookings', { method: 'POST', body: { ...base, check_in: isoDays(70), check_out: isoDays(72) } });
-  assert.equal(third.status, 409);
-  assert.equal(third.json.error.code, 'TOO_MANY_HOLDS');
+  const p = await createProperty({ slug: 'hold-many' });
+  const q = await createProperty({ slug: 'hold-many-2' });
+  const base = { guests: 1, guest_name: 'Esi Owusu', guest_email: 'esi@example.com', guest_phone: '+233241234567', accept_policies: true };
+  for (const [slug, n] of [[p.slug, 0], [p.slug, 1], [q.slug, 2], [q.slug, 3]]) {
+    const r = await call('/api/bookings', { method: 'POST', body: { ...base, property: slug, check_in: isoDays(50 + n * 5), check_out: isoDays(52 + n * 5) } });
+    assert.equal(r.status, 201, `reservation ${n + 1} accepted`);
+  }
+  assert.equal((await one("SELECT COUNT(*) AS n FROM bookings WHERE guest_email = 'esi@example.com' AND status = 'pending_payment'")).n, 4);
 });
 
 test('login rejects wrong passwords with a generic message', async () => {

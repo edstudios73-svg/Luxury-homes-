@@ -42,12 +42,9 @@ bookingRoutes.post('/bookings', async (ctx) => {
   if (body.accept_policies !== true) {
     new Validator({}).fail('accept_policies', 'Please accept the booking terms and cancellation policy.').done();
   }
-  rateLimit(`book-email:${data.guest_email}`, 4, 3600_000);
-  const unpaid = await one(
-    "SELECT COUNT(*) AS n FROM bookings WHERE lower(guest_email) = lower(:email) AND status IN ('pending_payment', 'payment_processing') AND hold_expires_at > now()",
-    { email: data.guest_email },
-  );
-  if (unpaid.n >= 2) throw conflict('You already have unpaid reservations. Complete or cancel them before reserving again.', 'TOO_MANY_HOLDS');
+  // Clients may hold several unpaid reservations at once (staff decide which to accept); this only
+  // stops automated abuse.
+  rateLimit(`book-email:${data.guest_email}`, 20, 3600_000);
   const property = await findPublishedBySlug(data.property);
   if (!property) throw notFound('This residence is not available.');
   const booking = await createReservation(ctx.user, property, data);

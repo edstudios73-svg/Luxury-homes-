@@ -194,7 +194,8 @@ test('checkout: session, Mobile Money claim, staff approval, receipt', async () 
   assert.equal(view.json.amount, booking.total_amount);
   assert.equal(view.json.status, 'open');
   assert.equal(view.json.methods.momo.payee_number, '+233506192590');
-  assert.equal(view.json.methods.bank, null, 'bank transfer hidden until bank details are set');
+  assert.equal(view.json.methods.bank.bank_name, 'GCB Bank', 'company bank account shown');
+  assert.equal(view.json.methods.bank.account_number, '1011101978210');
   assert.equal(view.json.booking.guest_email, undefined, 'no contact details on the checkout');
   assert.equal(view.json.stay, null, 'address only after confirmation');
   assert.equal((await call('/api/payments/sessions/PSnotarealreference123')).status, 404);
@@ -243,7 +244,8 @@ test('checkout: a rejected claim lets the guest try again; bank transfer once de
   assert.equal(view.json.status, 'open');
   assert.equal(view.json.payment.status, 'failed');
 
-  // Bank transfer is refused until the business account is configured, then accepted
+  // Bank transfer is refused when no business account is configured, then accepted
+  await run("DELETE FROM settings WHERE key = 'bank_payee'");
   assert.equal((await call(`/api/payments/sessions/${s.json.reference}/transfer`, { method: 'POST', body: { method: 'bank', bank_name: 'GCB Bank', account_name: 'Esi Ofori' } })).status, 400);
   await run("INSERT INTO settings (key, value) VALUES ('bank_payee', :v) ON CONFLICT (key) DO UPDATE SET value = excluded.value", { v: JSON.stringify({ bank_name: 'Test Bank', account_name: 'AURELIA RESIDENCE', account_number: '1234567890', branch: 'Accra' }) });
   const withBank = await call(`/api/payments/sessions/${s.json.reference}`);
@@ -291,4 +293,18 @@ test('admin: accept a booking paid another way sends a numbered receipt; invoice
   assert.equal((await call(`/api/admin/invoices/${inv.json.id}/email`, { method: 'POST', cookie })).status, 200);
   const list = await call('/api/admin/invoices?q=Event', { cookie });
   assert.ok(list.json.some((x) => x.id === inv.json.id && x.booking_reference === booking.reference));
+});
+
+test('admin settings: payment accounts can be edited and validated', async () => {
+  resetRateLimits();
+  const cookie = await staffCookie('settings.admin@example.com', ['settings.manage']);
+  const current = (await call('/api/admin/settings', { cookie })).json;
+  const base = { company_name: current.company_name, payment_hold_minutes: current.payment_hold_minutes, free_cancellation_hours: current.free_cancellation_hours, late_cancellation_refund_percent: current.late_cancellation_refund_percent };
+  const bad = await call('/api/admin/settings', { method: 'PUT', cookie, body: { ...base, momo_payee: { name: 'A', number: '123' }, bank_payee: { bank_name: '', account_name: '', account_number: '12' } } });
+  assert.equal(bad.status, 400);
+  assert.ok(bad.json.error.details['momo_payee.number'] && bad.json.error.details['bank_payee.account_number']);
+  const ok = await call('/api/admin/settings', { method: 'PUT', cookie, body: { ...base, momo_payee: { name: 'ANDY ASHIRIFI GOGO', number: '050 619 2590', network: 'Telecel Cash' }, bank_payee: { bank_name: 'GCB Bank', account_name: 'ABENA OFORIWAA', account_number: '1011 1019 78210', branch: '' } } });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.json.momo_payee.number, '+233506192590');
+  assert.equal(ok.json.bank_payee.account_number, '1011101978210');
 });

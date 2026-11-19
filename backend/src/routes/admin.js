@@ -7,7 +7,7 @@ import { isIsoDate, pageParams, slugify, Validator } from '../lib/validate.js';
 import { PERMISSIONS, requirePermission, requireStaff } from '../services/auth.js';
 import { cancelBooking, serializeBooking, STATUS_LABELS } from '../services/bookings.js';
 import { sendEmailLater } from '../services/notifications.js';
-import { acceptBooking, approveMomoTransfer, documentsReference, pendingMomoTransfers, rejectMomoTransfer, STAFF_METHOD_CODES } from '../services/checkout.js';
+import { acceptBooking, approveMomoTransfer, documentsReference, normaliseGhanaPhone, pendingMomoTransfers, rejectMomoTransfer, STAFF_METHOD_CODES } from '../services/checkout.js';
 import { processRefund } from '../services/payments.js';
 import { amenitiesFor, CATEGORIES, feesFor, imagesFor } from '../services/properties.js';
 import { getAllSettings, setSetting } from '../services/settings.js';
@@ -739,7 +739,7 @@ adminRoutes.put('/staff/:id', can('staff.manage'), async (ctx) => {
 });
 
 // ------------------------------------------------------------------ Settings
-const SETTING_FIELDS = ['company_name', 'contact_email', 'contact_phone', 'whatsapp_number', 'office_address', 'office_hours', 'social_links', 'payment_hold_minutes', 'free_cancellation_hours', 'late_cancellation_refund_percent', 'faqs'];
+const SETTING_FIELDS = ['company_name', 'contact_email', 'contact_phone', 'whatsapp_number', 'office_address', 'office_hours', 'social_links', 'payment_hold_minutes', 'free_cancellation_hours', 'late_cancellation_refund_percent', 'faqs', 'momo_payee', 'bank_payee'];
 
 adminRoutes.get('/settings', can('settings.manage'), async () => {
   const s = await getAllSettings();
@@ -767,8 +767,24 @@ adminRoutes.put('/settings', can('settings.manage'), async (ctx) => {
   const faqs = Array.isArray(body.faqs)
     ? body.faqs.slice(0, 30).map((f) => ({ q: String(f?.q || '').trim().slice(0, 200), a: String(f?.a || '').trim().slice(0, 2000) })).filter((f) => f.q && f.a)
     : [];
+  // Payment accounts guests pay into. Leaving the bank account number empty hides bank transfer.
+  const txt = (o, k, max) => String(o?.[k] ?? '').trim().replace(/\s+/g, ' ').slice(0, max);
+  const payees = {};
+  if (body.momo_payee && typeof body.momo_payee === 'object') {
+    const number = normaliseGhanaPhone(body.momo_payee.number);
+    if (!number) v.fail('momo_payee.number', 'Enter a valid Ghana mobile number.');
+    const name = txt(body.momo_payee, 'name', 80);
+    if (name.length < 2) v.fail('momo_payee.name', 'Enter the name on the wallet.');
+    payees.momo_payee = { name, number, network: txt(body.momo_payee, 'network', 40) };
+  }
+  if (body.bank_payee && typeof body.bank_payee === 'object') {
+    const bank = { bank_name: txt(body.bank_payee, 'bank_name', 80), account_name: txt(body.bank_payee, 'account_name', 120), account_number: txt(body.bank_payee, 'account_number', 34).replace(/\s/g, ''), branch: txt(body.bank_payee, 'branch', 80), swift: txt(body.bank_payee, 'swift', 20) };
+    if (bank.account_number && !/^[0-9A-Za-z-]{6,34}$/.test(bank.account_number)) v.fail('bank_payee.account_number', 'Enter a valid account number.');
+    if (bank.account_number && (!bank.bank_name || !bank.account_name)) v.fail('bank_payee.bank_name', 'Enter the bank and the account name.');
+    payees.bank_payee = bank;
+  }
   const data = v.done();
-  for (const [k, val] of Object.entries({ ...data, social_links: social, faqs })) await setSetting(k, val, ctx.user.id);
+  for (const [k, val] of Object.entries({ ...data, social_links: social, faqs, ...payees })) await setSetting(k, val, ctx.user.id);
   audit(ctx.user.id, 'settings.update', 'settings', null);
   const saved = await getAllSettings();
   return Object.fromEntries(SETTING_FIELDS.map((k) => [k, saved[k]]));

@@ -1007,6 +1007,15 @@ async function settings({ view }) {
         <div class="form-row form-row--2"><div class="field"><label for="office_address">Office address</label><input class="input" id="office_address" name="office_address" value="${esc(s.office_address)}"></div>
         <div class="field"><label for="office_hours">Office hours</label><input class="input" id="office_hours" name="office_hours" placeholder="Mon–Sat, 8 am – 6 pm" value="${esc(s.office_hours)}"></div></div>
       </section>
+      <section class="editor-section glass"><h2>Payment accounts</h2><p class="muted">Where guests send their money. Shown on the checkout page with the booking reference.</p>
+        <div class="form-row form-row--3"><div class="field"><label for="momo-name">MoMo wallet name</label><input class="input" id="momo-name" name="momo_payee.name" value="${esc(s.momo_payee?.name || '')}"></div>
+        <div class="field"><label for="momo-number">MoMo number</label><input class="input" id="momo-number" name="momo_payee.number" type="tel" value="${esc(String(s.momo_payee?.number || '').replace(/^\+233/, '0'))}"></div>
+        <div class="field"><label for="momo-network">Network</label><input class="input" id="momo-network" name="momo_payee.network" placeholder="Telecel Cash" value="${esc(s.momo_payee?.network || '')}"></div></div>
+        <div class="form-row form-row--2"><div class="field"><label for="bank-name">Bank</label><input class="input" id="bank-name" name="bank_payee.bank_name" placeholder="GCB Bank" value="${esc(s.bank_payee?.bank_name || '')}"></div>
+        <div class="field"><label for="bank-account-name">Account name</label><input class="input" id="bank-account-name" name="bank_payee.account_name" value="${esc(s.bank_payee?.account_name || '')}"></div></div>
+        <div class="form-row form-row--2"><div class="field"><label for="bank-number">Account number</label><input class="input" id="bank-number" name="bank_payee.account_number" inputmode="numeric" value="${esc(s.bank_payee?.account_number || '')}"><p class="field-hint">Leave empty to hide bank transfer.</p></div>
+        <div class="field"><label for="bank-branch">Branch <span class="muted">(optional)</span></label><input class="input" id="bank-branch" name="bank_payee.branch" value="${esc(s.bank_payee?.branch || '')}"></div></div>
+      </section>
       <section class="editor-section glass"><h2>Social media</h2>
         <div class="form-row form-row--2">${['instagram', 'facebook', 'x', 'tiktok', 'linkedin'].map((k) => `<div class="field"><label for="social-${k}">${k === 'x' ? 'X (Twitter)' : k[0].toUpperCase() + k.slice(1)}</label><input class="input" id="social-${k}" name="social_links.${k}" type="url" placeholder="https://" value="${esc(s.social_links?.[k] || '')}"></div>`).join('')}</div>
       </section>
@@ -1037,7 +1046,8 @@ async function settings({ view }) {
     const d = formData(form);
     const payload = { social_links: {}, faqs: $$('.fee-row', faqRows).map((r) => ({ q: $('[data-faq="q"]', r).value, a: $('[data-faq="a"]', r).value })) };
     for (const [k, v] of Object.entries(d)) {
-      if (k.startsWith('social_links.')) payload.social_links[k.split('.')[1]] = v; else payload[k] = v;
+      if (k.startsWith('social_links.')) payload.social_links[k.split('.')[1]] = v;
+      else if (k.startsWith('momo_payee.') || k.startsWith('bank_payee.')) { const [o, f] = k.split('.'); (payload[o] ||= {})[f] = v; } else payload[k] = v;
     }
     withLoading(form.querySelector('[type="submit"]'), async () => {
       try { await api.put('/admin/settings', payload); toast('Settings saved', 'success'); } catch (err) { if (err.details) showFieldErrors(form, err.details); toast(err.message, 'error'); }

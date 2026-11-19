@@ -446,6 +446,30 @@ adminRoutes.post('/bookings/delete', can('bookings.manage'), async (ctx) => {
   return { deleted: await deleteBookings(rows.map((r) => r.id), ctx.user) };
 });
 
+// Clear every booking at once (owner only). Counts first, so the confirmation shows what goes.
+adminRoutes.get('/booking-summary', can('bookings.manage'), async () => ({
+  total: (await one('SELECT COUNT(*) AS n FROM bookings')).n,
+  by_status: await all('SELECT status, COUNT(*) AS n FROM bookings GROUP BY status ORDER BY n DESC'),
+  paid: (await one("SELECT COUNT(DISTINCT booking_id) AS n FROM payments WHERE status IN ('success', 'partially_refunded', 'refunded')")).n,
+}));
+
+adminRoutes.post('/bookings/clear-all', can('bookings.manage'), async (ctx) => {
+  if (ctx.user.role !== 'admin') throw forbidden('Only the administrator can clear all bookings.');
+  const body = await readJson(ctx.req);
+  if (body.confirm !== 'CLEAR ALL') throw badRequest('Type CLEAR ALL to confirm.', { confirm: 'Type CLEAR ALL to confirm.' });
+  const { n } = await one('SELECT COUNT(*) AS n FROM bookings');
+  await transaction(async () => {
+    await run('DELETE FROM refunds');
+    await run('DELETE FROM reviews WHERE booking_id IS NOT NULL');
+    await run('UPDATE invoices SET booking_id = NULL WHERE booking_id IS NOT NULL');
+    await run('DELETE FROM payments');
+    await run('DELETE FROM payment_sessions');
+    await run('DELETE FROM bookings');
+  });
+  audit(ctx.user.id, 'booking.clear_all', 'booking', null, { count: n });
+  return { deleted: n };
+});
+
 // ------------------------------------------------------------------ Invoices
 async function nextInvoiceNumber() {
   const { n } = await one("SELECT nextval('invoice_number_seq') AS n");

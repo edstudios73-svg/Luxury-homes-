@@ -267,6 +267,43 @@ function updatePicked() {
   bar.querySelector('[data-delete-picked]').disabled = !n;
 }
 
+async function clearAllBookings() {
+  let sum;
+  try { sum = await api.get('/admin/booking-summary'); } catch (err) { toast(err.message, 'error'); return; }
+  if (!sum.total) { toast('There are no bookings to clear.', 'info'); return; }
+  const LABEL = { pending_payment: 'Unpaid', payment_processing: 'Verifying', confirmed: 'Confirmed', completed: 'Completed', cancelled: 'Cancelled', expired: 'Expired' };
+  const m = openModal({
+    title: 'Clear all bookings',
+    content: `<div class="wipe">
+      <div class="wipe__hero"><span class="wipe__ring">${icon('trash')}</span>
+        <div><p class="wipe__n">${sum.total}</p><p class="wipe__label">${sum.total === 1 ? 'booking' : 'bookings'} will be permanently deleted</p></div></div>
+      <div class="wipe__chips">${sum.by_status.map((s) => `<span class="wipe__chip"><b>${s.n}</b> ${esc(LABEL[s.status] || s.status)}</span>`).join('')}</div>
+      ${sum.paid ? `<p class="wipe__warn">${icon('alert')}<span><b>${plural(sum.paid, 'booking')} ${sum.paid === 1 ? 'has' : 'have'} a verified payment.</b> Their payment records and receipts are deleted too. Keep your own copies if you need them.</span></p>` : ''}
+      <ul class="wipe__keep"><li>${icon('check')} Residences, photos and prices stay</li><li>${icon('check')} Settings, payment accounts and staff stay</li><li>${icon('check')} Invoices stay</li></ul>
+      <form id="wipe-form" class="form-grid" novalidate>
+        <div class="field"><label for="wipe-confirm">Type <b class="mono">CLEAR ALL</b> to confirm</label><input class="input wipe__input" id="wipe-confirm" name="confirm" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CLEAR ALL"></div>
+        <div class="modal__actions"><button class="btn btn--outline" type="button" data-close>Keep bookings</button><button class="btn btn--danger" type="submit" disabled>${icon('trash')} Clear ${sum.total} ${sum.total === 1 ? 'booking' : 'bookings'}</button></div>
+      </form></div>`,
+  });
+  m.el.classList.add('modal--sheet');
+  const form = m.el.querySelector('#wipe-form');
+  const go = form.querySelector('[type="submit"]');
+  form.confirm.addEventListener('input', () => { go.disabled = form.confirm.value.trim().toUpperCase() !== 'CLEAR ALL'; });
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (go.disabled) return;
+    withLoading(go, async () => {
+      try {
+        const res = await api.post('/admin/bookings/clear-all', { confirm: 'CLEAR ALL' });
+        m.close();
+        toast(`All clear. ${plural(res.deleted, 'booking')} deleted.`, 'success');
+        await route();
+        api.get('/admin/overview').then(({ counts: c }) => syncCounts(c)).catch(() => {});
+      } catch (err) { toast(err.message, 'error'); }
+    });
+  });
+}
+
 async function deleteBookingsFlow(body, count) {
   const yes = await confirmDialog({
     title: count === 1 ? 'Delete this booking?' : `Delete ${plural(count, 'booking')}?`,
@@ -308,6 +345,15 @@ async function bookings({ view, arg }) {
   view.querySelector('#booking-list').innerHTML = res.items.length
     ? `<div class="adm-listhead"><p class="adm-meta">${plural(res.total, 'booking')}</p>${bulk}</div>${bookingTable(res.items)}${pager(res, (n) => { const x = new URLSearchParams(p); x.set('page', n); return `#bookings/${x}`; })}`
     : emptyState({ title: 'No bookings here', text: 'Try another filter or search.' });
+  if (user.role === 'admin' && res.total && !p.get('q') && !view.querySelector('.danger-zone')) {
+    const zone = document.createElement('section');
+    zone.className = 'danger-zone';
+    zone.innerHTML = `<span class="danger-zone__ico">${icon('trash')}</span>
+      <div class="danger-zone__text"><p class="danger-zone__eyebrow">Danger zone</p><h3>Clear all bookings</h3><p>Start fresh. Removes every booking with its payment records, payment links and receipts. Residences, settings and invoices stay.</p></div>
+      <button class="btn btn--sm btn--danger" type="button" data-clear-all>Clear all</button>`;
+    view.querySelector('.adm-page').append(zone);
+    zone.querySelector('[data-clear-all]').addEventListener('click', clearAllBookings);
+  }
   view.querySelector('[data-delete-status]')?.addEventListener('click', async (e) => {
     if (await deleteBookingsFlow({ status: e.currentTarget.dataset.deleteStatus }, res.total)) route();
   });

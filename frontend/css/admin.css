@@ -380,3 +380,36 @@ div.row { cursor: default; }
 .text-btn--danger { display: inline-flex; align-items: center; justify-content: center; gap: 6px; color: var(--danger); font-size: 0.8125rem; padding: 10px 0 2px; background: none; border: 0; cursor: pointer; }
 .text-btn--danger .icon { width: 15px; height: 15px; }
 @media (min-width: 900px) { .pick-bar { bottom: 12px; } }
+
+/* Clear all bookings */
+.danger-zone { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px 14px; align-items: start; margin-top: 10px; padding: 16px; border-radius: 16px;
+  border: 1px solid rgba(242, 163, 163, 0.28); background: linear-gradient(160deg, rgba(242, 163, 163, 0.08), rgba(242, 163, 163, 0.015)); }
+.danger-zone__ico { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; border: 1px solid rgba(242, 163, 163, 0.45); color: var(--danger); }
+.danger-zone__ico .icon { width: 18px; height: 18px; }
+.danger-zone__eyebrow { font-size: 0.625rem; letter-spacing: 0.18em; text-transform: uppercase; color: var(--danger); font-weight: 700; }
+.danger-zone h3 { font-size: 1.05rem; margin: 2px 0 4px; }
+.danger-zone__text p:last-child { font-size: 0.75rem; color: var(--grey); line-height: 1.5; }
+.danger-zone .btn { grid-column: 1 / -1; justify-content: center; min-height: 42px; }
+@media (min-width: 560px) {
+  .danger-zone { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
+  .danger-zone .btn { grid-column: auto; min-width: 120px; }
+}
+.wipe { display: grid; gap: 14px; }
+.wipe__hero { display: flex; align-items: center; gap: 14px; padding: 14px; border-radius: 14px; border: 1px solid rgba(242, 163, 163, 0.3); background: rgba(242, 163, 163, 0.06); }
+.wipe__ring { flex: none; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; border: 1.5px solid var(--danger); color: var(--danger); box-shadow: 0 0 0 6px rgba(242, 163, 163, 0.08); }
+.wipe__ring .icon { width: 22px; height: 22px; }
+.wipe__n { font-family: var(--font-display); font-size: 2.2rem; line-height: 1; color: var(--white); }
+.wipe__label { font-size: 0.75rem; color: var(--grey); margin-top: 3px; }
+.wipe__chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.wipe__chip { display: inline-flex; gap: 5px; align-items: center; height: 28px; padding: 0 10px; border-radius: var(--r-pill); border: 1px solid var(--adm-line); font-size: 0.71875rem; color: var(--grey); }
+.wipe__chip b { color: var(--white); }
+.wipe__warn { display: flex; gap: 8px; font-size: 0.71875rem; line-height: 1.5; color: var(--warning); background: var(--warning-bg); border: 1px solid rgba(232, 210, 164, 0.3); border-radius: 12px; padding: 10px 12px; }
+.wipe__warn .icon { flex: none; width: 15px; height: 15px; margin-top: 2px; }
+.wipe__keep { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; font-size: 0.75rem; color: var(--grey); }
+.wipe__keep li { display: flex; align-items: center; gap: 7px; }
+.wipe__keep .icon { width: 14px; height: 14px; color: var(--success); }
+.wipe__input { text-align: center; letter-spacing: 0.24em; font-weight: 700; text-transform: uppercase; }
+.wipe .btn--danger[disabled] { opacity: 0.35; }
+
+.danger-zone .btn--danger, .wipe .btn--danger:not([disabled]) { background: var(--danger); border-color: var(--danger); color: #1a0606; font-weight: 700; }
+.wipe .btn--danger[disabled] { background: transparent; color: var(--danger); }

@@ -345,3 +345,22 @@ test('admin: same dates can be reserved twice; staff see the overlap and can del
   assert.equal((await call('/api/admin/bookings/delete', { method: 'POST', cookie, body: { status: 'expired' } })).json.deleted, expired);
   assert.equal((await call('/api/admin/bookings/delete', { method: 'POST', cookie, body: {} })).status, 400);
 });
+
+test('admin: the administrator can clear all bookings at once', async () => {
+  const p = await createProperty({ slug: 'clear-all', overlap: true });
+  await reserve(p.slug, 140, 'clear1@example.com');
+  await reserve(p.slug, 141, 'clear2@example.com');
+  const staff = await staffCookie('frontdesk.clear@example.com', ['bookings.manage']);
+  assert.equal((await call('/api/admin/bookings/clear-all', { method: 'POST', cookie: staff, body: { confirm: 'CLEAR ALL' } })).status, 403, 'staff cannot');
+  await run("INSERT INTO users (email, password_hash, full_name, role, email_verified_at) VALUES ('owner.clear@example.com', :h, 'Owner', 'admin', now()) ON CONFLICT DO NOTHING", { h: await hashPassword('ownerpass123') });
+  resetRateLimits();
+  const owner = cookieOf(await call('/api/auth/login', { method: 'POST', body: { email: 'owner.clear@example.com', password: 'ownerpass123' } }));
+  const sum = await call('/api/admin/booking-summary', { cookie: owner });
+  assert.ok(sum.json.total >= 2);
+  assert.equal((await call('/api/admin/bookings/clear-all', { method: 'POST', cookie: owner, body: { confirm: 'yes' } })).status, 400, 'needs the typed confirmation');
+  const res = await call('/api/admin/bookings/clear-all', { method: 'POST', cookie: owner, body: { confirm: 'CLEAR ALL' } });
+  assert.equal(res.json.deleted, sum.json.total);
+  assert.equal((await one('SELECT COUNT(*) AS n FROM bookings')).n, 0);
+  assert.equal((await one('SELECT COUNT(*) AS n FROM payments')).n, 0);
+  assert.ok((await one('SELECT COUNT(*) AS n FROM properties')).n > 0, 'residences stay');
+});

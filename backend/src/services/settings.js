@@ -1,4 +1,5 @@
 import { all, one, run } from '../db/index.js';
+import { todayIso } from '../lib/dates.js';
 
 export async function getSetting(key, fallback = null) {
   const row = await one('SELECT value FROM settings WHERE key = :key', { key });
@@ -20,6 +21,16 @@ export async function setSetting(key, value, userId) {
      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
     { key, value: JSON.stringify(value), u: userId ?? null },
   );
+}
+
+/**
+ * Earliest check-in date guests may choose. The owner can open earlier dates (even days already
+ * passed) with the earliest_bookable_date setting; otherwise it is today.
+ */
+export async function earliestCheckInDate(now = new Date()) {
+  const today = todayIso(now);
+  const s = await getSetting('earliest_bookable_date', null);
+  return typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && s < today ? s : today;
 }
 
 /** Settings that are safe to expose publicly. */

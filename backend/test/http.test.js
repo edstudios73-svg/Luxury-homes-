@@ -364,3 +364,18 @@ test('admin: the administrator can clear all bookings at once', async () => {
   assert.equal((await one('SELECT COUNT(*) AS n FROM payments')).n, 0);
   assert.ok((await one('SELECT COUNT(*) AS n FROM properties')).n > 0, 'residences stay');
 });
+
+test('owner setting opens earlier check-in dates, even days already passed', async () => {
+  const p = await createProperty({ slug: 'past-dates', overlap: true });
+  const past = isoDays(-5);
+  await run("INSERT INTO settings (key, value) VALUES ('earliest_bookable_date', :v) ON CONFLICT (key) DO UPDATE SET value = excluded.value", { v: JSON.stringify(isoDays(-10)) });
+  const avail = await call(`/api/properties/${p.slug}/availability`);
+  assert.equal(avail.json.earliest_check_in, isoDays(-10));
+  resetRateLimits();
+  const ok = await call('/api/bookings', { method: 'POST', body: { property: p.slug, check_in: past, check_out: isoDays(-3), guests: 1, guest_name: 'Past Guest', guest_email: 'past@example.com', guest_phone: '+233241234567', accept_policies: true } });
+  assert.equal(ok.status, 201, 'a date before today can be booked');
+  const tooEarly = await call('/api/bookings', { method: 'POST', body: { property: p.slug, check_in: isoDays(-20), check_out: isoDays(-18), guests: 1, guest_name: 'Past Guest', guest_email: 'past2@example.com', guest_phone: '+233241234567', accept_policies: true } });
+  assert.equal(tooEarly.status, 400, 'not before the earliest date');
+  await run("DELETE FROM settings WHERE key = 'earliest_bookable_date'");
+  assert.equal((await call(`/api/properties/${p.slug}/availability`)).json.earliest_check_in, isoDays(0), 'without the setting it starts today');
+});

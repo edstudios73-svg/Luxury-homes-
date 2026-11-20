@@ -11,14 +11,15 @@ export class RuleError extends Error {
 }
 
 /** Validates dates/guests against the company's booking rules. Returns the number of nights. */
-export function checkStayRules({ checkIn, checkOut, guests, property, now = new Date() }) {
+export function checkStayRules({ checkIn, checkOut, guests, property, now = new Date(), earliest = null }) {
   if (!isIsoDate(checkIn)) throw new RuleError('Choose a valid check-in date.', 'check_in');
   if (!isIsoDate(checkOut)) throw new RuleError('Choose a valid check-out date.', 'check_out');
   const nights = nightsBetween(checkIn, checkOut);
   if (nights < config.rules.minNights) throw new RuleError('Check-out must be at least 1 night after check-in.', 'check_out');
   if (nights > config.rules.maxNights) throw new RuleError(`Stays can be at most ${config.rules.maxNights} nights.`, 'check_out');
-  if (checkIn < addDays(todayIso(now), config.rules.minAdvanceDays)) {
-    throw new RuleError('Check-in can be any date from today onwards.', 'check_in');
+  const first = earliest || addDays(todayIso(now), config.rules.minAdvanceDays);
+  if (checkIn < first) {
+    throw new RuleError(first === todayIso(now) ? 'Check-in can be any date from today onwards.' : `Check-in can be any date from ${first} onwards.`, 'check_in');
   }
   const g = Number(guests);
   if (!Number.isInteger(g) || g < 1) throw new RuleError('Choose the number of guests.', 'guests');

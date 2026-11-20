@@ -40,7 +40,7 @@ export const DEFAULT_SETTINGS = {
   free_cancellation_hours: 72,
   late_cancellation_refund_percent: 0,
   faqs: [
-    { q: 'How long can I stay?', a: 'Stays run from 1 to 30 nights, and you can book any check-in date from tomorrow onwards.' },
+    { q: 'How long can I stay?', a: 'Stays run from 1 to 30 nights, and you can book any check-in date from today onwards.' },
     { q: 'When is my booking confirmed?', a: 'Your dates are held as soon as you reserve. The booking is confirmed once your payment has been verified. Unpaid reservations are released when the payment deadline passes.' },
     { q: 'How can I pay?', a: 'You can pay with supported Mobile Money wallets or a bank card. All prices are in Ghanaian Cedis (GHS).' },
     { q: 'Can I cancel my booking?', a: 'Yes. You can cancel from the Bookings page. Refund eligibility follows our cancellation policy, based on how close to check-in you cancel.' },

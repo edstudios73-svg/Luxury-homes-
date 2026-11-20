@@ -158,7 +158,7 @@ function render(p, related, reviews) {
 
         <section class="pd-section" id="availability" aria-labelledby="availability-title">
           <h2 id="availability-title">Availability</h2>
-          <p class="lede-sm">Stays are 1 to 30 nights, with check-in from tomorrow onwards.</p>
+          <p class="lede-sm">Stays are 1 to 30 nights. Book for any date, starting today.</p>
           <div class="details-calendar glass glass--card"><div id="inline-calendar"></div>
             <div class="calendar__foot"><div class="calendar__legend"><span><i class="legend-available"></i>Available</span><span><i class="legend-unavailable"></i>Booked</span><span><i class="legend-selected"></i>Your dates</span></div>
             <button class="btn btn--outline btn--sm" type="button" id="inline-clear">Clear</button></div>

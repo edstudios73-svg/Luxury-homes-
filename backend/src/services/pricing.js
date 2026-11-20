@@ -18,7 +18,7 @@ export function checkStayRules({ checkIn, checkOut, guests, property, now = new 
   if (nights < config.rules.minNights) throw new RuleError('Check-out must be at least 1 night after check-in.', 'check_out');
   if (nights > config.rules.maxNights) throw new RuleError(`Stays can be at most ${config.rules.maxNights} nights.`, 'check_out');
   if (checkIn < addDays(todayIso(now), config.rules.minAdvanceDays)) {
-    throw new RuleError('Check-in can be any date from tomorrow onwards.', 'check_in');
+    throw new RuleError('Check-in can be any date from today onwards.', 'check_in');
   }
   const g = Number(guests);
   if (!Number.isInteger(g) || g < 1) throw new RuleError('Choose the number of guests.', 'guests');

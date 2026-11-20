@@ -42,12 +42,11 @@ test('stay rules: minimum 1 night, maximum 30 nights', () => {
   assert.equal(checkStayRules({ checkIn: iso(5), checkOut: iso(35), guests: 1, property }), 30);
 });
 
-test('stay rules: check-in can be any date from tomorrow', () => {
-  const now = new Date('2026-06-10T18:00:00Z'); // evening: tomorrow's 14:00 check-in is under 24 hours away
-  assert.throws(() => checkStayRules({ checkIn: '2026-06-10', checkOut: '2026-06-11', guests: 1, property, now }), /tomorrow/);
-  assert.throws(() => checkStayRules({ checkIn: '2026-06-09', checkOut: '2026-06-11', guests: 1, property, now }), /tomorrow/);
+test('stay rules: check-in can be any date from today, at any time', () => {
+  const now = new Date('2026-06-10T23:30:00Z'); // late evening, after the 14:00 check-in time
+  assert.equal(checkStayRules({ checkIn: '2026-06-10', checkOut: '2026-06-11', guests: 1, property, now }), 1, 'same-day booking allowed');
   assert.equal(checkStayRules({ checkIn: '2026-06-11', checkOut: '2026-06-12', guests: 1, property, now }), 1);
-  assert.equal(checkStayRules({ checkIn: '2026-06-12', checkOut: '2026-06-13', guests: 1, property, now }), 1);
+  assert.throws(() => checkStayRules({ checkIn: '2026-06-09', checkOut: '2026-06-11', guests: 1, property, now }), /today/);
 });
 
 test('stay rules: guest capacity is enforced', () => {

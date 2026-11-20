@@ -1,10 +1,10 @@
 // Search controls shared by the homepage hero and the listing page.
 import { api } from './api.js';
-import { addDays, esc, icon, plural } from './utils.js';
+import { esc, icon, plural } from './utils.js';
 
-/** Earliest check-in: tomorrow (Ghana time, GMT). */
+/** Earliest check-in: today (Ghana time, GMT). */
 export function earliestCheckIn() {
-  return addDays(new Date().toISOString().slice(0, 10), 1);
+  return new Date().toISOString().slice(0, 10);
 }
 
 let destinations;

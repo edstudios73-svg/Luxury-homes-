@@ -255,6 +255,19 @@ adminRoutes.post('/properties/:id/images', can('properties.manage'), async (ctx)
   return await imagesFor(id);
 });
 
+// The residence's branded link-preview card, drawn in the admin's browser (1200×630 JPEG).
+adminRoutes.post('/properties/:id/og-card', can('properties.manage'), async (ctx) => {
+  const id = Number(ctx.params.id);
+  const p = await one('SELECT id, og_image_url FROM properties WHERE id = :id', { id });
+  if (!p) throw notFound('Property not found.');
+  const buffer = await readBody(ctx.req, 3 * 1024 * 1024);
+  const url = await saveImage(id, buffer);
+  await run('UPDATE properties SET og_image_url = :url, updated_at = now() WHERE id = :id', { id, url });
+  if (p.og_image_url) await deleteImageFile(p.og_image_url).catch(() => {});
+  audit(ctx.user.id, 'property.og_card', 'property', id);
+  return { og_image_url: url };
+});
+
 adminRoutes.put('/properties/:id/images', can('properties.manage'), async (ctx) => {
   const id = Number(ctx.params.id);
   const { order, cover_id: coverId, alts } = await readJson(ctx.req);

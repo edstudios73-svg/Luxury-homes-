@@ -4,6 +4,7 @@ import { api, toQuery } from './api.js';
 import { requireLogin } from './app.js';
 import { RangeCalendar } from './calendar.js';
 import { confirmDialog, emptyState, openModal, statusBadge, toast } from './components.js';
+import { renderOgCard } from './og-card.js';
 import { printReceipt } from './receipt.js';
 import { $, $$, CATEGORY_LABELS, clearFieldErrors, dateRangeLabel, debounce, esc, formatDate, formatDateTime, formatShort, formData, icon, money, plural, safeUrl, showFieldErrors, todayIso, withLoading } from './utils.js';
 
@@ -721,6 +722,15 @@ async function analytics({ view, arg }) {
   view.querySelector('#report-range').addEventListener('submit', (e) => { e.preventDefault(); location.hash = `analytics/${new URLSearchParams(formData(e.target))}`; });
 }
 
+// ---------------------------------------------------------------- Link-preview card
+/** Draws the branded 1200×630 card for a residence and stores it as its link preview. */
+async function refreshOgCard(p, cover) {
+  const src = cover || (p.images || []).find((i) => i.is_cover)?.url || p.images?.[0]?.url;
+  if (!src) throw new Error('Add a cover photo first.');
+  const file = await renderOgCard(p, src);
+  return (await api.upload(`/admin/properties/${p.id}/og-card`, file)).og_image_url;
+}
+
 // ---------------------------------------------------------------- Add a residence (simple, one page)
 const HOUSE_RULES = 'No smoking indoors\nNo parties or events\nQuiet hours from 10 pm to 7 am\nGuests must present a valid ID at check-in\nPets are not allowed';
 
@@ -863,7 +873,7 @@ async function newResidence(view) {
       title: 'Adding residence',
       content: `<div class="nr-prog"><div class="nr-prog__bar"><span id="nr-bar"></span></div><ul class="nr-prog__list">
         <li data-s="save">${icon('check')} Saving details</li><li data-s="cover">${icon('check')} Uploading cover photo</li>
-        <li data-s="photos">${icon('check')} Uploading photos <b id="nr-n">0/${photos.length}</b></li>${publish ? `<li data-s="pub">${icon('check')} Publishing</li>` : ''}</ul></div>`,
+        <li data-s="photos">${icon('check')} Uploading photos <b id="nr-n">0/${photos.length}</b></li><li data-s="card">${icon('check')} Creating link preview</li>${publish ? `<li data-s="pub">${icon('check')} Publishing</li>` : ''}</ul></div>`,
     });
     m.el.querySelector('.modal__close')?.setAttribute('hidden', '');
     const mark = (s, state = 'done') => m.el.querySelector(`[data-s="${s}"]`)?.setAttribute('data-state', state);
@@ -885,6 +895,8 @@ async function newResidence(view) {
         bump();
       }
       mark('photos', failed ? 'warn' : 'done');
+      mark('card', 'busy');
+      try { await refreshOgCard(saved, cover); mark('card'); } catch { mark('card', 'warn'); }
       if (publish) { mark('pub', 'busy'); await api.post(`/admin/properties/${saved.id}/status`, { status: 'published' }); mark('pub'); }
       m.el.querySelector('#nr-bar').style.width = '100%';
       m.el.querySelector('.modal__body').insertAdjacentHTML('beforeend', `<div class="nr-done">
@@ -958,6 +970,11 @@ async function propertyEditor({ view, arg }) {
       <div id="upload-progress" aria-live="polite" class="small muted"></div>
       <div class="photo-grid" id="photo-grid"></div>
     </section>
+    <section class="editor-section glass og-sec" style="margin-top:var(--space-5)"><h2>Link preview</h2>
+      <p class="muted">What people see when this residence's link is shared on WhatsApp, Facebook or X. It updates when you save changes.</p>
+      <div class="og-frame"><img id="og-img" alt="Link preview card" src="${esc(safeUrl(p.og_image_url || `/assets/og/${p.slug}.jpg`))}"><span class="og-none" id="og-none">No branded card yet</span></div>
+      <div class="button-row"><button class="btn btn--sm" type="button" id="og-refresh">${icon('refresh')} Refresh link preview</button>${p.status === 'published' ? `<a class="btn btn--outline btn--sm" href="https://wa.me/?text=${encodeURIComponent(`${location.origin}/properties/${p.slug}`)}" target="_blank" rel="noopener">${icon('whatsapp')} Share on WhatsApp</a>` : ''}</div>
+    </section>
     <section class="editor-section glass" style="margin-top:var(--space-5)"><h2>Availability</h2><p class="muted">Close dates for maintenance or owner use. Booked and closed nights appear crossed out.</p>
       <div class="panel-grid panel-grid--halves" style="margin:0">
         <div style="overflow-x:auto"><div id="admin-calendar"></div></div>
@@ -1025,6 +1042,8 @@ async function propertyEditor({ view, arg }) {
       try {
         const saved = isNew ? await api.post('/admin/properties', payload) : await api.put(`/admin/properties/${p.id}`, payload);
         toast(isNew ? 'Property saved as a draft. Add photographs next.' : 'Changes saved', 'success');
+        // Keep the link preview in step with the new name, price and rooms.
+        if (!isNew) refreshOgCard(saved).then((url) => { const img = $('#og-img'); if (img) { img.src = url; img.hidden = false; } }).catch(() => {});
         if (isNew) location.hash = `properties/${saved.id}`;
       } catch (err) {
         if (err.details) showFieldErrors(form, err.details);
@@ -1036,6 +1055,17 @@ async function propertyEditor({ view, arg }) {
   if (isNew) return;
   initPhotos(p);
   initAvailability(p);
+  const ogImg = $('#og-img');
+  ogImg.addEventListener('error', () => { ogImg.hidden = true; $('#og-none').hidden = false; });
+  ogImg.addEventListener('load', () => { $('#og-none').hidden = true; });
+  $('#og-refresh').addEventListener('click', (e) => withLoading(e.currentTarget, async () => {
+    try {
+      const fresh = await api.get(`/admin/properties/${p.id}`);
+      ogImg.src = await refreshOgCard(fresh);
+      ogImg.hidden = false;
+      toast('Link preview updated', 'success');
+    } catch (err) { toast(err.message, 'error'); }
+  }));
   $('#status-actions').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-status]');
     if (!b) return;

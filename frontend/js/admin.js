@@ -679,7 +679,8 @@ async function invoiceEditor(view, inv, bookingRef) {
 
 // ======================================================================== Residences
 async function properties(ctx) {
-  if (ctx.arg === 'new' || /^\d+$/.test(ctx.arg || '')) return propertyEditor(ctx);
+  if (ctx.arg === 'new') return newResidence(ctx.view);
+  if (/^\d+$/.test(ctx.arg || '')) return propertyEditor(ctx);
   const p = hashParams(ctx.arg);
   const filters = [['', 'All'], ['published', 'Live'], ['draft', 'Drafts'], ['unpublished', 'Hidden'], ['archived', 'Archived']];
   ctx.view.innerHTML = `<div class="adm-page">${head('Residences', '', `<a class="btn btn--sm" href="#properties/new">${icon('plus')} Add</a>`)}
@@ -718,6 +719,188 @@ async function analytics({ view, arg }) {
       ${section('Booking outcomes', r.status_breakdown.length ? `<div class="rows rows--flat">${r.status_breakdown.map((s) => `<div class="row"><span class="row__main">${statusBadge(s.status)}</span><span class="row__side"><b>${s.n}</b></span></div>`).join('')}</div>` : '<p class="adm-none">No bookings in this period.</p>')}
     </div></div>`;
   view.querySelector('#report-range').addEventListener('submit', (e) => { e.preventDefault(); location.hash = `analytics/${new URLSearchParams(formData(e.target))}`; });
+}
+
+// ---------------------------------------------------------------- Add a residence (simple, one page)
+const HOUSE_RULES = 'No smoking indoors\nNo parties or events\nQuiet hours from 10 pm to 7 am\nGuests must present a valid ID at check-in\nPets are not allowed';
+
+/** Phone photos can be huge: scale to at most 2000 px and re-encode as JPEG before upload. */
+async function shrinkImage(file, max = 2000) {
+  try {
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    if (scale === 1 && file.size < 2_500_000 && /jpeg|webp/.test(file.type)) return file;
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * scale);
+    c.height = Math.round(bmp.height * scale);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.86));
+    return blob ? new File([blob], `${file.name.replace(/\.[^.]+$/, '')}.jpg`, { type: 'image/jpeg' }) : file;
+  } catch { return file; }
+}
+
+const summaryFrom = (text) => {
+  const t = text.replace(/\s+/g, ' ').trim();
+  const stop = t.search(/[.!?](\s|$)/);
+  const first = stop > 30 ? t.slice(0, stop + 1) : t;
+  return first.length <= 280 ? first : `${first.slice(0, 277).replace(/\s+\S*$/, '')}…`;
+};
+
+async function newResidence(view) {
+  const amenities = await api.get('/admin/amenities');
+  let cover = null;
+  const photos = [];
+  const stepper = (name, label, ico, value, min, max) => `<div class="nr-step">
+      <span class="nr-step__ico">${icon(ico)}</span><span class="nr-step__label">${label}</span>
+      <div class="nr-step__ctl"><button type="button" data-step="-1" aria-label="Fewer ${label.toLowerCase()}">${icon('minus')}</button>
+        <input name="${name}" type="number" inputmode="numeric" min="${min}" max="${max}" value="${value}" aria-label="${label}">
+        <button type="button" data-step="1" aria-label="More ${label.toLowerCase()}">${icon('plus')}</button></div></div>`;
+  const sec = (n, title, hint, body) => `<section class="nr-sec"><div class="nr-sec__head"><span class="nr-sec__n">${String(n).padStart(2, '0')}</span><div><h2>${title}</h2>${hint ? `<p>${hint}</p>` : ''}</div></div>${body}</section>`;
+
+  view.innerHTML = `<div class="adm-page nr">
+    ${head('Add a residence', 'Nine quick sections. You can fine-tune anything later.', `<a class="btn btn--outline btn--sm" href="#properties">${icon('arrow-left')} Back</a>`)}
+    <form id="nr-form" class="nr-form" novalidate>
+      ${sec(1, 'Property name', '', `<div class="field"><input class="input nr-big" id="nr-name" name="name" maxlength="120" placeholder="e.g. The Onyx Residence" required></div>`)}
+      ${sec(2, 'Property category', '', `<fieldset class="pick nr-cats">${Object.entries(CATEGORY_LABELS).map(([k, l], i) => `<label><input type="radio" name="category" value="${k}" ${i === 0 ? 'checked' : ''}><span>${esc(l.replace(/s$/, ''))}</span></label>`).join('')}</fieldset>`)}
+      ${sec(3, 'Location', 'The neighbourhood and city guests will see.', `<div class="grid2">
+        <div class="field"><label for="nr-area">Neighbourhood</label><input class="input" id="nr-area" name="area" maxlength="80" placeholder="East Legon" required></div>
+        <div class="field"><label for="nr-city">City / town</label><input class="input" id="nr-city" name="city" maxlength="80" value="Accra" required></div></div>
+        <div class="field"><label for="nr-address">Street address <span class="muted">(optional, shown only after a booking is confirmed)</span></label><input class="input" id="nr-address" name="address_line" maxlength="200"></div>`)}
+      ${sec(4, 'Short description', 'A few sentences about the space and what makes it special.', `<div class="field"><textarea class="textarea" id="nr-desc" name="description" rows="5" maxlength="2000" placeholder="A bright two-bedroom apartment in a secure gated estate, minutes from Accra Mall…"></textarea><p class="field-hint"><span id="nr-count">0</span> characters · at least 40</p></div>`)}
+      ${sec(5, 'Rooms and guests', '', `<div class="nr-steps">
+        ${stepper('bedrooms', 'Bedrooms', 'bed', 1, 0, 30)}${stepper('bathrooms', 'Bathrooms', 'bath', 1, 0, 30)}
+        ${stepper('living_areas', 'Sitting areas', 'sofa', 1, 0, 20)}${stepper('max_guests', 'Guests', 'users', 2, 1, 50)}</div>`)}
+      ${sec(6, 'Price', 'All prices are per night.', `<div class="field"><div class="nr-price"><span class="nr-price__cur">GHS</span><input class="input" id="nr-price" name="nightly_rate_ghs" type="number" inputmode="decimal" min="1" step="1" placeholder="1200" required><span class="nr-price__per">per night</span></div></div>`)}
+      ${sec(7, 'Amenities', 'Tap to include or leave out.', `<div class="chips nr-amen">${amenities.map((a) => `<label class="chip"><input type="checkbox" name="amenity" value="${esc(a.code)}" checked><span>${icon(a.icon || 'check')} ${esc(a.name)}</span></label>`).join('')}</div>`)}
+      ${sec(8, 'Cover image', 'The main photo on the residence card and page.', `<label class="nr-cover" id="nr-cover"><input type="file" accept="image/*" class="visually-hidden" id="nr-cover-input">
+        <span class="nr-cover__empty">${icon('upload')}<strong>Choose cover photo</strong><small>Landscape works best</small></span></label>`)}
+      ${sec(9, 'Main images', 'Rooms, kitchen, bathrooms, views. Add as many as you like.', `<div class="nr-photos" id="nr-photos"></div>
+        <label class="nr-add"><input type="file" accept="image/*" multiple class="visually-hidden" id="nr-photos-input">${icon('plus')}<span>Add photos</span></label>`)}
+      <div class="nr-save">
+        <label class="nr-pub"><input type="checkbox" name="publish" checked><span class="nr-pub__sw"></span><span>Publish on the website now</span></label>
+        <button class="btn btn--block" type="submit">${icon('check')} Add residence</button>
+      </div>
+    </form></div>`;
+
+  const form = view.querySelector('#nr-form');
+  // A field's error goes away as soon as it is edited.
+  form.addEventListener('input', (e) => {
+    const field = e.target.closest('.field');
+    if (!field?.classList.contains('has-error')) return;
+    field.classList.toggle('has-error', false);
+    e.target.removeAttribute('aria-invalid');
+    field.querySelectorAll('.field-error').forEach((x) => { x.textContent = ''; x.hidden = true; });
+  });
+  const desc = form.querySelector('#nr-desc');
+  desc.addEventListener('input', () => { view.querySelector('#nr-count').textContent = desc.value.trim().length; });
+  form.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-step]');
+    if (!b) return;
+    const input = b.parentElement.querySelector('input');
+    input.value = Math.min(Number(input.max), Math.max(Number(input.min), (Number(input.value) || 0) + Number(b.dataset.step)));
+  });
+
+  const coverBox = view.querySelector('#nr-cover');
+  view.querySelector('#nr-cover-input').addEventListener('change', (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    cover = f;
+    coverBox.classList.add('has-img');
+    let img = coverBox.querySelector('.nr-cover__img');
+    if (!img) { img = document.createElement('img'); img.className = 'nr-cover__img'; img.alt = ''; coverBox.append(img); }
+    img.src = URL.createObjectURL(f);
+    coverBox.classList.remove('is-missing');
+    let tag = coverBox.querySelector('.nr-cover__tag');
+    if (!tag) { tag = document.createElement('span'); tag.className = 'nr-cover__tag'; coverBox.append(tag); }
+    tag.innerHTML = `${icon('edit')} Change`;
+  });
+
+  const grid = view.querySelector('#nr-photos');
+  const paintPhotos = () => {
+    grid.innerHTML = photos.map((f, i) => `<figure class="nr-ph"><img src="${f.url}" alt=""><button type="button" data-drop="${i}" aria-label="Take out this photo">${icon('close')}</button></figure>`).join('');
+  };
+  view.querySelector('#nr-photos-input').addEventListener('change', (e) => {
+    for (const f of e.target.files) photos.push(Object.assign(f, { url: URL.createObjectURL(f) }));
+    e.target.value = '';
+    paintPhotos();
+  });
+  grid.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-drop]');
+    if (!b) return;
+    photos.splice(Number(b.dataset.drop), 1);
+    paintPhotos();
+  });
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    clearFieldErrors(form);
+    const d = formData(form);
+    const publish = form.publish.checked;
+    const errs = {};
+    if ((d.name || '').trim().length < 3) errs.name = 'Enter the property name.';
+    if ((d.area || '').trim().length < 2) errs.area = 'Enter the neighbourhood.';
+    if ((d.city || '').trim().length < 2) errs.city = 'Enter the city or town.';
+    if ((d.description || '').trim().length < 40) errs.description = 'Write at least 40 characters.';
+    if (!(Number(d.nightly_rate_ghs) > 0)) errs.nightly_rate_ghs = 'Enter the price per night.';
+    if (!cover) errs.cover = 'Choose a cover photo.';
+    if (Object.keys(errs).length) {
+      showFieldErrors(form, errs);
+      if (errs.cover) coverBox.classList.add('is-missing');
+      toast(Object.values(errs)[0], 'error');
+      form.querySelector('[aria-invalid="true"], .is-missing')?.scrollIntoView({ block: 'center' });
+      return;
+    }
+    coverBox.classList.remove('is-missing');
+    const payload = {
+      name: d.name.trim(), category: d.category, area: d.area.trim(), city: d.city.trim(), region: '', address_line: (d.address_line || '').trim(),
+      description: d.description.trim(), summary: summaryFrom(d.description),
+      bedrooms: d.bedrooms, bathrooms: d.bathrooms, living_areas: d.living_areas, max_guests: d.max_guests,
+      nightly_rate_ghs: d.nightly_rate_ghs, amenities: $$('input[name="amenity"]:checked', form).map((i) => i.value),
+      house_rules: HOUSE_RULES, check_in_time: '14:00', check_out_time: '11:00', featured: false, fees: [],
+    };
+    const total = 1 + photos.length;
+    const m = openModal({
+      title: 'Adding residence',
+      content: `<div class="nr-prog"><div class="nr-prog__bar"><span id="nr-bar"></span></div><ul class="nr-prog__list">
+        <li data-s="save">${icon('check')} Saving details</li><li data-s="cover">${icon('check')} Uploading cover photo</li>
+        <li data-s="photos">${icon('check')} Uploading photos <b id="nr-n">0/${photos.length}</b></li>${publish ? `<li data-s="pub">${icon('check')} Publishing</li>` : ''}</ul></div>`,
+    });
+    m.el.querySelector('.modal__close')?.setAttribute('hidden', '');
+    const mark = (s, state = 'done') => m.el.querySelector(`[data-s="${s}"]`)?.setAttribute('data-state', state);
+    let done = 0;
+    const bump = () => { done += 1; m.el.querySelector('#nr-bar').style.width = `${Math.round((done / (total + 1)) * 100)}%`; };
+    let saved;
+    try {
+      mark('save', 'busy');
+      saved = await api.post('/admin/properties', payload);
+      mark('save'); bump();
+      mark('cover', 'busy');
+      await api.upload(`/admin/properties/${saved.id}/images?alt=${encodeURIComponent(`${saved.name}, cover photo`)}`, await shrinkImage(cover));
+      mark('cover'); bump();
+      mark('photos', 'busy');
+      let failed = 0;
+      for (const [i, f] of photos.entries()) {
+        try { await api.upload(`/admin/properties/${saved.id}/images?alt=${encodeURIComponent(`${saved.name}, photo ${i + 2}`)}`, await shrinkImage(f)); } catch { failed += 1; }
+        m.el.querySelector('#nr-n').textContent = `${i + 1}/${photos.length}`;
+        bump();
+      }
+      mark('photos', failed ? 'warn' : 'done');
+      if (publish) { mark('pub', 'busy'); await api.post(`/admin/properties/${saved.id}/status`, { status: 'published' }); mark('pub'); }
+      m.el.querySelector('#nr-bar').style.width = '100%';
+      m.el.querySelector('.modal__body').insertAdjacentHTML('beforeend', `<div class="nr-done">
+        <p class="nr-done__h">${icon('check')} ${esc(saved.name)} ${publish ? 'is live' : 'is saved as a draft'}</p>
+        ${failed ? `<p class="small muted">${plural(failed, 'photo')} could not be uploaded. You can add them from the residence page.</p>` : ''}
+        <div class="two">${publish ? `<a class="btn btn--sm" href="/properties/${esc(saved.slug)}" target="_blank" rel="noopener">${icon('eye')} View live</a>` : ''}<a class="btn btn--outline btn--sm" href="#properties/${saved.id}" data-close>${icon('edit')} Edit details</a></div>
+        <a class="text-btn" href="#properties/new" data-again>${icon('plus')} Add another residence</a></div>`);
+      m.el.querySelector('[data-again]').addEventListener('click', (ev) => { ev.preventDefault(); m.close(); route(); });
+      m.el.querySelector('.modal__close')?.removeAttribute('hidden');
+    } catch (err) {
+      m.close();
+      if (err.details) showFieldErrors(form, err.details);
+      toast(saved ? `${saved.name} was saved, but: ${err.message}` : err.message, 'error');
+      if (saved) location.hash = `properties/${saved.id}`;
+    }
+  });
 }
 
 async function propertyEditor({ view, arg }) {
@@ -771,7 +954,7 @@ async function propertyEditor({ view, arg }) {
     </form>
     ${isNew ? '' : `
     <section class="editor-section glass" style="margin-top:var(--space-5)" id="photos"><h2>Photographs</h2><p class="muted">JPEG, PNG or WebP up to 8 MB each. The first photo marked as cover appears on cards. Write short alt text describing each photo.</p>
-      <label class="dropzone" id="dropzone">${icon('upload')}<span><strong>Choose photos</strong> or drop them here</span><input type="file" id="photo-input" accept="image/jpeg,image/png,image/webp" multiple class="visually-hidden"></label>
+      <label class="dropzone" id="dropzone">${icon('upload')}<span><strong>Choose photos</strong> or drop them here</span><input type="file" id="photo-input" accept="image/*" multiple class="visually-hidden"></label>
       <div id="upload-progress" aria-live="polite" class="small muted"></div>
       <div class="photo-grid" id="photo-grid"></div>
     </section>
@@ -916,10 +1099,10 @@ function initPhotos(p) {
   const input = $('#photo-input');
   const progress = $('#upload-progress');
   const upload = async (files) => {
-    const list = [...files].filter((f) => /^image\/(jpeg|png|webp)$/.test(f.type));
-    if (!list.length) return toast('Choose JPEG, PNG or WebP images.', 'error');
+    const list = [...files].filter((f) => /^image\//.test(f.type));
+    if (!list.length) return toast('Choose photos (JPEG, PNG, WebP or HEIC).', 'error');
     for (let i = 0; i < list.length; i++) {
-      const f = list[i];
+      const f = await shrinkImage(list[i]);
       if (f.size > 8 * 1024 * 1024) { toast(`${f.name} is larger than 8 MB`, 'error'); continue; }
       progress.textContent = `Uploading ${i + 1} of ${list.length}: ${f.name}`;
       try {

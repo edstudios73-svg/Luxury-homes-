@@ -2,7 +2,7 @@
 import { config } from '../config.js';
 import { all, one } from '../db/index.js';
 import { addDays, eachNight, todayIso } from '../lib/dates.js';
-import { earliestCheckInDate } from './settings.js';
+import { earliestCheckInDate, lastCheckInDate } from './settings.js';
 
 export const CATEGORIES = {
   luxury_apartment: { label: 'Luxury Apartments', singular: 'Luxury apartment', type: 'Apartment' },
@@ -185,12 +185,15 @@ export async function unavailableNights(propertyId, from, to, { excludeBookingId
 export async function availabilityWindow(property, from, months = 3) {
   const earliestIso = await earliestCheckInDate();
   const start = from && from > earliestIso ? from : earliestIso;
-  const end = addDays(start > todayIso() ? start : todayIso(), Math.min(months, 12) * 31);
+  const last = await lastCheckInDate();
+  let end = addDays(start > todayIso() ? start : todayIso(), Math.min(months, 12) * 31);
+  if (last && addDays(last, 1) < end) end = addDays(last, 1);
   return {
     from: start,
     to: end,
     unavailable: await unavailableNights(property.id, start, end),
     earliest_check_in: earliestIso,
+    last_check_in: last,
     min_nights: config.rules.minNights,
     max_nights: config.rules.maxNights,
   };

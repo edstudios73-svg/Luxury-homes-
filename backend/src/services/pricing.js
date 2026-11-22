@@ -11,7 +11,7 @@ export class RuleError extends Error {
 }
 
 /** Validates dates/guests against the company's booking rules. Returns the number of nights. */
-export function checkStayRules({ checkIn, checkOut, guests, property, now = new Date(), earliest = null }) {
+export function checkStayRules({ checkIn, checkOut, guests, property, now = new Date(), earliest = null, latest = null }) {
   if (!isIsoDate(checkIn)) throw new RuleError('Choose a valid check-in date.', 'check_in');
   if (!isIsoDate(checkOut)) throw new RuleError('Choose a valid check-out date.', 'check_out');
   const nights = nightsBetween(checkIn, checkOut);
@@ -20,6 +20,10 @@ export function checkStayRules({ checkIn, checkOut, guests, property, now = new 
   const first = earliest || addDays(todayIso(now), config.rules.minAdvanceDays);
   if (checkIn < first) {
     throw new RuleError(first === todayIso(now) ? 'Check-in can be any date from today onwards.' : `Check-in can be any date from ${first} onwards.`, 'check_in');
+  }
+  // Bookings are open up to the last check-in date; that night's guests check out the next day.
+  if (latest && (checkIn > latest || checkOut > addDays(latest, 1))) {
+    throw new RuleError(`Bookings are open for check-in until ${latest}.`, checkIn > latest ? 'check_in' : 'check_out');
   }
   const g = Number(guests);
   if (!Number.isInteger(g) || g < 1) throw new RuleError('Choose the number of guests.', 'guests');

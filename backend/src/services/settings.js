@@ -33,6 +33,12 @@ export async function earliestCheckInDate(now = new Date()) {
   return typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && s < today ? s : today;
 }
 
+/** Last check-in date guests may choose (booking_window_end setting), or null for no limit. */
+export async function lastCheckInDate() {
+  const s = await getSetting('booking_window_end', null);
+  return typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null;
+}
+
 /** Settings that are safe to expose publicly. */
 export async function publicSettings() {
   const s = await getAllSettings();

@@ -16,6 +16,8 @@ export const { run, one, all, closeDb } = db;
 // Reset the schema, then apply migrations exactly as the server does on startup.
 await db.getPool().query('drop schema if exists public cascade; create schema public;');
 await db.initDb();
+// Tests book dates months ahead; the live booking window (end of December) is tested on its own.
+await db.run("DELETE FROM settings WHERE key = 'booking_window_end'");
 after(() => db.closeDb());
 
 export const isoDays = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);

@@ -497,3 +497,10 @@ div.row { cursor: default; }
 .og-frame img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .og-none { font-size: 0.75rem; color: var(--grey); }
 .og-frame img:not([hidden]) + .og-none { display: none; }
+
+/* Booking dates (Settings) */
+.bw__now { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(201, 179, 138, 0.4); background: rgba(201, 179, 138, 0.07); font-size: 0.8125rem; line-height: 1.5; color: var(--soft-white); }
+.bw__now .icon { flex: none; width: 17px; height: 17px; color: var(--champagne); margin-top: 1px; }
+.bw__now b { color: var(--white); }
+.bw__now.is-warn { border-color: rgba(242, 163, 163, 0.4); background: var(--danger-bg); }
+.bw__now.is-warn .icon { color: var(--danger); }

@@ -379,3 +379,20 @@ test('owner setting opens earlier check-in dates, even days already passed', asy
   await run("DELETE FROM settings WHERE key = 'earliest_bookable_date'");
   assert.equal((await call(`/api/properties/${p.slug}/availability`)).json.earliest_check_in, isoDays(0), 'without the setting it starts today');
 });
+
+test('booking window: check-in from today up to the last check-in date', async () => {
+  const p = await createProperty({ slug: 'window', overlap: true });
+  const last = isoDays(20);
+  await run("INSERT INTO settings (key, value) VALUES ('booking_window_end', :v) ON CONFLICT (key) DO UPDATE SET value = excluded.value", { v: JSON.stringify(last) });
+  const avail = (await call(`/api/properties/${p.slug}/availability`)).json;
+  assert.equal(avail.earliest_check_in, isoDays(0), 'opens today');
+  assert.equal(avail.last_check_in, last);
+  assert.equal(avail.to, isoDays(21), 'calendar ends the day after the last check-in');
+  const body = (ci, co, n) => ({ property: p.slug, check_in: ci, check_out: co, guests: 1, guest_name: 'Window Guest', guest_email: `window${n}@example.com`, guest_phone: '+233241234567', accept_policies: true });
+  resetRateLimits();
+  assert.equal((await call('/api/bookings', { method: 'POST', body: body(last, isoDays(21), 1) })).status, 201, 'last night (check out the next day) is bookable');
+  assert.equal((await call('/api/bookings', { method: 'POST', body: body(isoDays(21), isoDays(22), 2) })).status, 400, 'after the window');
+  assert.equal((await call('/api/bookings', { method: 'POST', body: body(isoDays(19), isoDays(23), 3) })).status, 400, 'cannot run past the window');
+  assert.equal((await call('/api/bookings', { method: 'POST', body: body(isoDays(-1), isoDays(1), 4) })).status, 400, 'yesterday is closed');
+  await run("DELETE FROM settings WHERE key = 'booking_window_end'");
+});

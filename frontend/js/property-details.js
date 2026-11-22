@@ -320,11 +320,12 @@ function initGallery(images) {
 function initBooking(p) {
   const minDate = availability.earliest_check_in || earliestCheckIn();
   const blocked = new Set(availability.unavailable);
-  if (!state.check_in || state.check_in < minDate || blocked.has(state.check_in) || !state.check_out || state.check_out <= state.check_in) {
+  const lastIn = availability.last_check_in || null;
+  if (!state.check_in || state.check_in < minDate || (lastIn && state.check_in > lastIn) || blocked.has(state.check_in) || !state.check_out || state.check_out <= state.check_in) {
     state.check_in = null;
     state.check_out = null;
   }
-  const calOpts = { minDate, unavailable: availability.unavailable, maxNights: availability.max_nights, maxDate: availability.to, start: state.check_in, end: state.check_out };
+  const calOpts = { minDate, lastCheckIn: lastIn, unavailable: availability.unavailable, maxNights: availability.max_nights, maxDate: availability.to, start: state.check_in, end: state.check_out };
   const inline = new RangeCalendar($('#inline-calendar'), { ...calOpts, onChange: (s, e) => setDates(s, e, 'inline') });
   const sheet = new RangeCalendar($('#sheet-calendar'), { ...calOpts, months: 1, onChange: (s, e) => setDates(s, e, 'sheet') });
   const popover = new DateRangePopover({

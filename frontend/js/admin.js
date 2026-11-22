@@ -1369,12 +1369,33 @@ async function settings({ view }) {
         <div class="form-row form-row--3"><div class="field"><label for="payment_hold_minutes">Payment deadline (minutes)</label><input class="input" id="payment_hold_minutes" name="payment_hold_minutes" type="number" min="10" max="10080" value="${esc(s.payment_hold_minutes)}"><p class="field-hint">How long unpaid reservations hold dates. 1440 = 24 hours, 2880 = 48 hours.</p></div>
         <div class="field"><label for="free_cancellation_hours">Free cancellation (hours before check-in)</label><input class="input" id="free_cancellation_hours" name="free_cancellation_hours" type="number" min="0" max="720" value="${esc(s.free_cancellation_hours)}"></div>
         <div class="field"><label for="late_cancellation_refund_percent">Late cancellation refund (%)</label><input class="input" id="late_cancellation_refund_percent" name="late_cancellation_refund_percent" type="number" min="0" max="100" value="${esc(s.late_cancellation_refund_percent)}"></div></div>
-        <div class="form-row form-row--2"><div class="field"><label for="earliest_bookable_date">Earliest check-in date guests can choose</label><input class="input" id="earliest_bookable_date" name="earliest_bookable_date" type="date" value="${esc(s.earliest_bookable_date || '')}"><p class="field-hint">Opens earlier dates, even days that have passed. Leave empty to start from today.</p></div></div>
+      </section>
+      <section class="editor-section glass bw"><h2>Booking dates</h2><p class="muted">Which dates guests can pick on every residence's calendar.</p>
+        <div class="bw__now" id="bw-now"></div>
+        <div class="form-row form-row--2">
+          <div class="field"><label for="earliest_bookable_date">Open bookings from</label><input class="input" id="earliest_bookable_date" name="earliest_bookable_date" type="date" value="${esc(s.earliest_bookable_date || '')}"><p class="field-hint">Leave empty to always start from today. Past days then close by themselves each night.</p></div>
+          <div class="field"><label for="booking_window_end">Last check-in date</label><input class="input" id="booking_window_end" name="booking_window_end" type="date" value="${esc(s.booking_window_end || '')}"><p class="field-hint">Guests checking in on this date check out the next day. Leave empty for no end date.</p></div>
+        </div>
         <p class="small muted">Fixed rules: stays of 1 to 30 nights.</p>
       </section>
       <section class="editor-section glass"><h2>Frequently asked questions</h2><div id="faq-rows" style="display:grid;gap:var(--space-3)"></div><div><button class="btn btn--outline btn--sm" type="button" id="add-faq">${icon('plus')} Add question</button></div></section>
       <div class="sticky-actions glass"><span class="small muted">Changes apply immediately on the website.</span><button class="btn" type="submit">Save settings</button></div>
     </form></div>`;
+  // Plain-language summary of the booking dates, updated as the fields change.
+  const bwNow = $('#bw-now');
+  const fmt = (iso) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`));
+  const paintWindow = () => {
+    const today = todayIso();
+    const from = $('#earliest_bookable_date').value;
+    const to = $('#booking_window_end').value;
+    const start = from && from < today ? from : today;
+    bwNow.innerHTML = to && to < start
+      ? `${icon('alert')}<span>The last check-in date is before the opening date, so nothing can be booked.</span>`
+      : `${icon('calendar')}<span>Guests can check in from <b>${fmt(start)}</b>${from && from < today ? '' : ' (today, moves forward each day)'} ${to ? `to <b>${fmt(to)}</b>` : 'with no end date'}.</span>`;
+    bwNow.classList.toggle('is-warn', Boolean(to && to < start));
+  };
+  ['#earliest_bookable_date', '#booking_window_end'].forEach((sel) => $(sel).addEventListener('input', paintWindow));
+  paintWindow();
   const faqRows = $('#faq-rows');
   const addFaq = (f = { q: '', a: '' }) => {
     const row = document.createElement('div');

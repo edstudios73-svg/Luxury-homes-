@@ -7,7 +7,7 @@ import { bookingReference, checkBookingAccessToken } from '../lib/security.js';
 import { bookingEmail, notify } from './notifications.js';
 import { calculatePrice, checkStayRules, RuleError } from './pricing.js';
 import { feesFor, toCard, unavailableNights } from './properties.js';
-import { earliestCheckInDate, getSetting } from './settings.js';
+import { earliestCheckInDate, getSetting, lastCheckInDate } from './settings.js';
 
 export const STATUS_LABELS = {
   pending_payment: 'Reserved — awaiting payment',
@@ -21,7 +21,7 @@ export const STATUS_LABELS = {
 export async function quoteStay(property, { checkIn, checkOut, guests }) {
   if (property.is_demo) throw badRequest('This is a demonstration listing and cannot be booked. Please choose one of our residences.');
   try {
-    const nights = checkStayRules({ checkIn, checkOut, guests, property, earliest: await earliestCheckInDate() });
+    const nights = checkStayRules({ checkIn, checkOut, guests, property, earliest: await earliestCheckInDate(), latest: await lastCheckInDate() });
     const blocked = await unavailableNights(property.id, checkIn, checkOut);
     if (blocked.length) {
       throw conflict('Some of these nights are no longer available. Choose different dates.', 'BOOKING_CONFLICT');

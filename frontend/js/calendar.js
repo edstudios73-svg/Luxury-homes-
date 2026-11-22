@@ -24,6 +24,7 @@ export class RangeCalendar {
     this.el = el;
     this.minDate = opts.minDate || todayIso();
     this.maxDate = opts.maxDate || addDays(todayIso(), 365);
+    this.lastCheckIn = opts.lastCheckIn || null;
     this.unavailable = new Set(opts.unavailable || []);
     this.maxNights = opts.maxNights || 30;
     this.start = opts.start || null;
@@ -71,7 +72,8 @@ export class RangeCalendar {
     if (selectingEnd && iso > this.start) {
       return { disabled: iso > this.maxEndFor(this.start), unavailable: false };
     }
-    // As a check-in date the night must be free.
+    // As a check-in date the night must be free and on or before the last check-in date.
+    if (this.lastCheckIn && iso > this.lastCheckIn) return { disabled: true };
     return { disabled: this.unavailable.has(iso), unavailable: this.unavailable.has(iso) };
   }
 
@@ -184,7 +186,7 @@ export class RangeCalendar {
  * Calls onChange(start, end) whenever the selection changes.
  */
 export class DateRangePopover {
-  constructor({ anchor, triggers, minDate, maxNights = 30, unavailable = [], start, end, onChange, onDone }) {
+  constructor({ anchor, triggers, minDate, maxDate, lastCheckIn, maxNights = 30, unavailable = [], start, end, onChange, onDone }) {
     this.anchor = anchor;
     this.triggers = triggers;
     this.onChange = onChange || (() => {});
@@ -201,7 +203,7 @@ export class DateRangePopover {
       </div>`;
     anchor.append(this.pop);
     this.calendar = new RangeCalendar(this.pop.querySelector('[data-cal]'), {
-      minDate, maxNights, unavailable, start, end,
+      minDate, maxDate, lastCheckIn, maxNights, unavailable, start, end,
       onChange: (s, e) => {
         this.#summary(s, e);
         this.onChange(s, e);

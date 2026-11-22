@@ -826,7 +826,7 @@ adminRoutes.put('/staff/:id', can('staff.manage'), async (ctx) => {
 });
 
 // ------------------------------------------------------------------ Settings
-const SETTING_FIELDS = ['company_name', 'contact_email', 'contact_phone', 'whatsapp_number', 'office_address', 'office_hours', 'social_links', 'payment_hold_minutes', 'free_cancellation_hours', 'late_cancellation_refund_percent', 'faqs', 'momo_payee', 'bank_payee', 'earliest_bookable_date'];
+const SETTING_FIELDS = ['company_name', 'contact_email', 'contact_phone', 'whatsapp_number', 'office_address', 'office_hours', 'social_links', 'payment_hold_minutes', 'free_cancellation_hours', 'late_cancellation_refund_percent', 'faqs', 'momo_payee', 'bank_payee', 'earliest_bookable_date', 'booking_window_end'];
 
 adminRoutes.get('/settings', can('settings.manage'), async () => {
   const s = await getAllSettings();
@@ -845,7 +845,8 @@ adminRoutes.put('/settings', can('settings.manage'), async (ctx) => {
     .int('payment_hold_minutes', { min: 10, max: 10080, label: 'Payment deadline (minutes)' })
     .int('free_cancellation_hours', { min: 0, max: 720, label: 'Free cancellation window (hours)' })
     .int('late_cancellation_refund_percent', { min: 0, max: 100, label: 'Late cancellation refund (%)' })
-    .date('earliest_bookable_date', { required: false, label: 'Earliest check-in date' });
+    .date('earliest_bookable_date', { required: false, label: 'Open bookings from' })
+    .date('booking_window_end', { required: false, label: 'Last check-in date' });
   const social = {};
   for (const key of ['instagram', 'facebook', 'x', 'tiktok', 'linkedin']) {
     const url = String(body.social_links?.[key] || '').trim();
@@ -871,6 +872,7 @@ adminRoutes.put('/settings', can('settings.manage'), async (ctx) => {
     if (bank.account_number && (!bank.bank_name || !bank.account_name)) v.fail('bank_payee.bank_name', 'Enter the bank and the account name.');
     payees.bank_payee = bank;
   }
+  if (body.earliest_bookable_date && body.booking_window_end && body.booking_window_end < body.earliest_bookable_date) v.fail('booking_window_end', 'The last check-in date must be after the opening date.');
   const data = v.done();
   for (const [k, val] of Object.entries({ ...data, social_links: social, faqs, ...payees })) await setSetting(k, val, ctx.user.id);
   audit(ctx.user.id, 'settings.update', 'settings', null);

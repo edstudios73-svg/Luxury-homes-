@@ -17,6 +17,10 @@ import { config } from '../config.js';
 export const adminRoutes = new Router();
 const can = requirePermission;
 
+// The admin works with paid bookings only. Unpaid reservations stay out of every list and count.
+const PAID_SQL = `(b.status IN ('confirmed', 'completed') OR (b.status = 'cancelled' AND EXISTS (
+  SELECT 1 FROM payments px WHERE px.booking_id = b.id AND px.status IN ('success', 'partially_refunded', 'refunded'))))`;
+
 // Guests book without accounts, so customers are grouped by the email used on their bookings.
 const GUEST_SQL = `SELECT lower(b.guest_email) AS email, (array_agg(b.guest_name ORDER BY b.created_at DESC))[1] AS full_name,
     (array_agg(b.guest_phone ORDER BY b.created_at DESC))[1] AS phone, MIN(b.created_at) AS created_at, MAX(b.created_at) AS last_booking_at,
@@ -30,7 +34,7 @@ adminRoutes.get('/overview', requireStaff, async () => {
     `SELECT
        (SELECT COUNT(*) FROM properties WHERE status <> 'archived') AS total_properties,
        (SELECT COUNT(*) FROM properties WHERE status = 'published') AS active_properties,
-       (SELECT COUNT(*) FROM bookings) AS total_bookings,
+       (SELECT COUNT(*) FROM bookings b WHERE ${PAID_SQL}) AS total_bookings,
        (SELECT COUNT(*) FROM bookings WHERE status = 'confirmed' AND check_in >= current_date) AS upcoming_stays,
        (SELECT COUNT(*) FROM bookings WHERE status = 'completed') AS completed_bookings,
        (SELECT COUNT(*) FROM bookings WHERE status IN ('pending_payment', 'payment_processing')) AS pending_payments,
@@ -40,7 +44,7 @@ adminRoutes.get('/overview', requireStaff, async () => {
        (SELECT COUNT(*) FROM reviews WHERE status = 'pending') AS reviews_pending,
        (SELECT COUNT(*) FROM contact_messages WHERE status = 'new') AS messages_new,
        (SELECT COALESCE(SUM(amount - amount_refunded), 0) FROM payments WHERE status IN ('success', 'partially_refunded', 'refunded') AND verified_at >= date_trunc('month', now())) AS month_revenue,
-       (SELECT COUNT(*) FROM bookings WHERE created_at >= date_trunc('month', now())) AS month_bookings,
+       (SELECT COUNT(*) FROM bookings b WHERE ${PAID_SQL} AND b.created_at >= date_trunc('month', now())) AS month_bookings,
        (SELECT COUNT(*) FROM bookings WHERE status = 'confirmed' AND check_in = current_date) AS arrivals_today,
        (SELECT COUNT(*) FROM invoices WHERE status = 'issued') AS invoices_open`,
   );
@@ -59,7 +63,7 @@ adminRoutes.get('/overview', requireStaff, async () => {
      FROM payments WHERE status IN ('success', 'partially_refunded', 'refunded') AND verified_at >= (date_trunc('month', now()) - interval '5 months')
      GROUP BY month ORDER BY month`,
   );
-  const recent = await Promise.all((await all('SELECT * FROM bookings ORDER BY created_at DESC LIMIT 6')).map(async (b) => await adminBookingRow(b)));
+  const recent = await Promise.all((await all(`SELECT * FROM bookings b WHERE ${PAID_SQL} ORDER BY COALESCE(b.confirmed_at, b.created_at) DESC LIMIT 6`)).map(async (b) => await adminBookingRow(b)));
   return { counts, arrivals, departures, revenue_by_month: revenueByMonth, recent_bookings: recent };
 });
 
@@ -355,7 +359,7 @@ async function adminBookingRow(b) {
 
 adminRoutes.get('/bookings', can('bookings.manage'), async (ctx) => {
   const q = ctx.query;
-  const where = ['1 = 1'];
+  const where = [PAID_SQL];
   const params = {};
   const status = q.get('status');
   if (status && STATUS_LABELS[status]) { where.push('b.status = :status'); params.status = status; }
@@ -481,6 +485,69 @@ adminRoutes.post('/bookings/clear-all', can('bookings.manage'), async (ctx) => {
   });
   audit(ctx.user.id, 'booking.clear_all', 'booking', null, { count: n });
   return { deleted: n };
+});
+
+// ------------------------------------------------------------------ Paystack (live from the gateway)
+// Only payments created by this website: their references start with the booking reference (AR-…),
+// and they carry booking_reference in the metadata. Other apps on the same Paystack account are left out.
+let paystackCache = { at: 0, data: null };
+const OURS = (t) => /^AR-[A-Z0-9]{4}-[A-Z0-9]{4}-/.test(t.reference || '') || Boolean(t.metadata?.booking_reference);
+
+async function paystackGet(pathAndQuery) {
+  const res = await fetch(`https://api.paystack.co${pathAndQuery}`, {
+    headers: { Authorization: `Bearer ${config.payments.paystackSecretKey}` },
+    signal: AbortSignal.timeout(15_000),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || json.status === false) throw new Error(json.message || `Paystack responded ${res.status}`);
+  return json;
+}
+
+adminRoutes.get('/paystack', can('reports.view'), async (ctx) => {
+  if (config.payments.provider !== 'paystack' || !config.payments.paystackSecretKey) {
+    return { connected: false };
+  }
+  if (paystackCache.data && Date.now() - paystackCache.at < 60_000 && ctx.query.get('fresh') !== '1') return paystackCache.data;
+  const [balance, ...pages] = await Promise.all([
+    paystackGet('/balance').then((j) => j.data).catch(() => null),
+    ...[1, 2, 3, 4, 5].map((n) => paystackGet(`/transaction?status=success&perPage=100&page=${n}`).then((j) => j.data).catch(() => [])),
+  ]);
+  const seen = new Set();
+  const txs = pages.flat().filter((t) => t && OURS(t) && !seen.has(t.id) && seen.add(t.id));
+  const refs = [...new Set(txs.map((t) => t.metadata?.booking_reference || String(t.reference).split('-').slice(0, 3).join('-')))];
+  const bookings = refs.length
+    ? await all(`SELECT b.reference, b.guest_name, b.guest_phone, b.check_in, b.check_out, b.nights, b.status, p.name AS property_name
+                 FROM bookings b JOIN properties p ON p.id = b.property_id WHERE b.reference IN (${refs.map((_, i) => `:r${i}`).join(', ')})`,
+      Object.fromEntries(refs.map((r, i) => [`r${i}`, r])))
+    : [];
+  const byRef = Object.fromEntries(bookings.map((b) => [b.reference, b]));
+  const items = txs.map((t) => {
+    const bookingRef = t.metadata?.booking_reference || String(t.reference).split('-').slice(0, 3).join('-');
+    const b = byRef[bookingRef] || null;
+    const a = t.authorization || {};
+    const c = t.customer || {};
+    const fees = Number(t.fees) || 0;
+    return {
+      id: t.id, reference: t.reference, booking_reference: bookingRef, amount: t.amount, fees, net: t.amount - fees, currency: t.currency,
+      paid_at: t.paid_at || t.paidAt, channel: t.channel,
+      method: t.channel === 'mobile_money' ? `${a.bank || 'Mobile Money'}${a.last4 ? ` •••${a.last4}` : ''}` : `${a.brand ? a.brand[0].toUpperCase() + a.brand.slice(1) : (t.channel || '').replace(/_/g, ' ')}${a.last4 ? ` ••••${a.last4}` : ''}`,
+      payer: { name: b?.guest_name || [c.first_name, c.last_name].filter(Boolean).join(' ') || c.email || '', email: c.email || '', phone: c.phone || b?.guest_phone || '' },
+      booking: b ? { property: b.property_name, check_in: b.check_in, check_out: b.check_out, nights: b.nights, status: b.status } : null,
+    };
+  }).sort((x, y) => String(y.paid_at).localeCompare(String(x.paid_at)));
+  const month = new Date().toISOString().slice(0, 7);
+  const sum = (list, k) => list.reduce((s, x) => s + x[k], 0);
+  const thisMonth = items.filter((x) => String(x.paid_at).startsWith(month));
+  const data = {
+    connected: true,
+    mode: String(config.payments.paystackSecretKey).includes('_live_') ? 'live' : 'test',
+    balance: balance ? balance.map((b) => ({ currency: b.currency, amount: b.balance })) : null,
+    totals: { count: items.length, gross: sum(items, 'amount'), fees: sum(items, 'fees'), net: sum(items, 'net'), month_gross: sum(thisMonth, 'amount'), month_count: thisMonth.length },
+    items,
+    fetched_at: new Date().toISOString(),
+  };
+  paystackCache = { at: Date.now(), data };
+  return data;
 });
 
 // ------------------------------------------------------------------ Invoices

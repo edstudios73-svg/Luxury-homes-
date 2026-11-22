@@ -407,3 +407,15 @@ test('many clients on one shared internet address can all reserve', async () => 
     assert.equal(r.status, 201, `client ${n + 1} reserved`);
   }
 });
+
+test('admin bookings list shows paid bookings only', async () => {
+  const p = await createProperty({ slug: 'paid-only', overlap: true });
+  const unpaid = await reserve(p.slug, 60, 'unpaid.guest@example.com');
+  const paid = await reserve(p.slug, 61, 'paid.guest@example.com');
+  const cookie = await staffCookie('paidonly@example.com', ['bookings.manage']);
+  assert.equal((await call(`/api/admin/bookings/${paid.booking.reference}/accept`, { method: 'POST', cookie, body: { method: 'cash' } })).status, 200);
+  const list = await call(`/api/admin/bookings?q=${encodeURIComponent('guest@example.com')}`, { cookie });
+  const refs = list.json.items.map((b) => b.reference);
+  assert.ok(refs.includes(paid.booking.reference), 'paid booking listed');
+  assert.ok(!refs.includes(unpaid.booking.reference), 'unpaid reservation hidden');
+});

@@ -195,12 +195,12 @@ async function home({ view }) {
       ${kpi('Revenue this month', money(c.month_revenue), 'Verified payments')}
       ${kpi('Bookings this month', c.month_bookings, `${plural(c.total_bookings, 'booking')} in total`)}
       ${kpi('Arrivals today', c.arrivals_today, `${plural(c.upcoming_stays, 'upcoming stay')}`)}
-      ${kpi('Awaiting payment', c.pending_payments, c.awaiting_verification ? `${c.awaiting_verification} to verify` : 'Nothing to verify')}
+      ${kpi('Paid bookings', c.total_bookings, `${plural(c.completed_bookings, 'completed stay')}`)}
     </div>
     <div class="quick">
       ${can('bookings.manage') ? `<a class="quick__btn" href="#invoice/new">${icon('receipt')}<span>New invoice</span></a>` : ''}
       ${can('properties.manage') ? `<a class="quick__btn" href="#properties/new">${icon('plus')}<span>Add residence</span></a>` : ''}
-      ${can('bookings.manage') ? `<a class="quick__btn" href="#bookings/status=pending_payment">${icon('clock')}<span>Unpaid</span></a>` : ''}
+      ${can('reports.view') ? `<a class="quick__btn" href="#money/paystack">${icon('card')}<span>Paystack</span></a>` : ''}
       ${can('reports.view') ? `<a class="quick__btn" href="#analytics">${icon('chart')}<span>Analytics</span></a>` : ''}
     </div>
     ${awaiting.length ? section(`To verify · ${awaiting.length}`, `<div class="vcards" id="verify-list">${awaiting.slice(0, 2).map(verifyCard).join('')}</div>`, awaiting.length > 2 ? '<a class="text-btn" href="#money/verify">See all</a>' : '') : ''}
@@ -321,9 +321,9 @@ async function deleteBookingsFlow(body, count) {
   } catch (err) { toast(err.message, 'error'); return false; }
 }
 
+// The admin lists paid bookings only; unpaid reservations never appear.
 const BOOKING_FILTERS = [
-  ['', 'All'], ['status=pending_payment', 'Unpaid'], ['status=payment_processing', 'Verifying'], ['status=confirmed', 'Confirmed'],
-  ['view=arrivals', 'Arriving'], ['status=completed', 'Completed'], ['status=cancelled', 'Cancelled'], ['status=expired', 'Expired'],
+  ['', 'All paid'], ['status=confirmed', 'Confirmed'], ['view=arrivals', 'Arriving'], ['status=completed', 'Completed'], ['status=cancelled', 'Cancelled'],
 ];
 
 async function bookings({ view, arg }) {
@@ -503,12 +503,12 @@ function adminCancel(parent, b) {
 // ======================================================================== Payments, receipts and invoices
 async function moneyView({ view, arg }) {
   const [tab0, ...rest] = (arg || '').split('/');
-  const tab = ['verify', 'records', 'invoices'].includes(tab0) ? tab0 : null;
+  const tab = ['paystack', 'verify', 'records', 'invoices'].includes(tab0) ? tab0 : null;
   const p = hashParams(rest.join('/'));
   const awaiting = await api.get('/admin/payments/awaiting').catch(() => []);
   counts.money = awaiting.length; renderNav();
-  const t = tab || (awaiting.length ? 'verify' : 'records');
-  const tabs = [['verify', `To verify${awaiting.length ? ` · ${awaiting.length}` : ''}`], ['records', 'Receipts'], ['invoices', 'Invoices']];
+  const t = tab || (awaiting.length ? 'verify' : can('reports.view') ? 'paystack' : 'records');
+  const tabs = [...(can('reports.view') ? [['paystack', 'Paystack']] : []), ...(awaiting.length ? [['verify', `To verify · ${awaiting.length}`]] : []), ['records', 'Receipts'], ['invoices', 'Invoices']];
   view.innerHTML = `<div class="adm-page">
     ${head('Payments', '', t === 'invoices' ? `<a class="btn btn--sm" href="#invoice/new">${icon('plus')} New invoice</a>` : can('reports.view') && t === 'records' ? `<a class="btn btn--outline btn--sm" href="/api/admin/payments/export.csv" download>${icon('download')} CSV</a>` : '')}
     <div class="seg seg--fill" role="tablist">${tabs.map(([k, l]) => `<a class="seg__item" href="#money/${k}" ${k === t ? 'aria-current="true"' : ''}>${l}</a>`).join('')}</div>
@@ -522,6 +522,7 @@ async function moneyView({ view, arg }) {
     return;
   }
   if (t === 'invoices') return invoiceList(box, p);
+  if (t === 'paystack') return paystackView(box, p.get('fresh') === '1');
   if (!can('reports.view')) { box.innerHTML = emptyState({ title: 'No access', text: 'Payment records need the reports permission.' }); return; }
   box.innerHTML = `<form class="adm-search" id="pay-search" role="search"><span>${icon('search')}</span><input name="q" type="search" placeholder="Guest, booking or receipt" value="${esc(p.get('q') || '')}" aria-label="Search payments"></form><div id="pay-list"><div class="loader"><span class="spinner"></span></div></div>`;
   const form = box.querySelector('#pay-search');
@@ -536,6 +537,64 @@ async function moneyView({ view, arg }) {
       <span class="row__side"><b>${money(r.amount)}</b>${statusBadge(r.status)}</span></${r.receipt_number && r.documents_reference ? 'a' : 'div'}>`).join('')}</div>
     ${pager(res, (n) => { const x = new URLSearchParams(p); x.set('page', n); return `#money/records/${x}`; })}`
     : emptyState({ title: 'No payments yet', text: 'Verified payments and their receipts appear here.' });
+}
+
+// ---------------------------------------------------------------- Paystack: this website's payments, live
+const CHANNEL = { mobile_money: 'Mobile Money', card: 'Card', bank: 'Bank', bank_transfer: 'Bank transfer', ussd: 'USSD', qr: 'QR' };
+async function paystackView(box, fresh = false) {
+  box.innerHTML = '<div class="loader"><span class="spinner"></span><span>Fetching from Paystack…</span></div>';
+  let d;
+  try { d = await api.get(`/admin/paystack${fresh ? '?fresh=1' : ''}`); } catch (err) {
+    box.innerHTML = emptyState({ title: 'Paystack could not be reached', text: err.message, action: '<button class="btn btn--sm" type="button" data-pst-retry>Try again</button>' });
+    box.querySelector('[data-pst-retry]').addEventListener('click', () => paystackView(box, true));
+    return;
+  }
+  if (!d.connected) { box.innerHTML = emptyState({ title: 'Paystack is not connected', text: 'Add your Paystack key to see payments here.' }); return; }
+  const ghs = (p) => money(p, true);
+  const bal = (d.balance || []).find((b) => b.currency === 'GHS') || (d.balance || [])[0];
+  const when = (iso) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Accra' }).format(new Date(iso));
+  box.innerHTML = `<div class="pst">
+    <div class="pst__head"><span class="pst__live ${d.mode === 'live' ? 'is-live' : ''}">${d.mode === 'live' ? 'Live' : 'Test'} · Paystack</span>
+      <span class="pst__time">Updated ${esc(when(d.fetched_at))}</span>
+      <button class="btn btn--outline btn--sm" type="button" data-pst-refresh>${icon('refresh')} Refresh</button></div>
+    <div class="kpis">
+      ${kpi('Paystack balance', bal ? ghs(bal.amount) : '—', bal ? 'Waiting to be paid out' : 'Not available for this key')}
+      ${kpi('Received via website', ghs(d.totals.gross), plural(d.totals.count, 'payment'))}
+      ${kpi('This month', ghs(d.totals.month_gross), plural(d.totals.month_count, 'payment'))}
+      ${kpi('You keep', ghs(d.totals.net), `After ${ghs(d.totals.fees)} Paystack fees`)}
+    </div>
+    <p class="adm-meta">Successful payments made through this website only. Payments from your other apps on the same Paystack account are not included. The balance is your whole Paystack account's balance.</p>
+    ${d.items.length ? `<div class="rows" id="pst-list">${d.items.map((x, i) => `<button class="row" type="button" data-tx="${i}">
+      <span class="row__main"><strong>${esc(x.payer.name || x.payer.email || 'Guest')}</strong><small>${esc(x.booking?.property || x.booking_reference)} · ${esc(when(x.paid_at))}</small><small>${esc(CHANNEL[x.channel] || x.channel || '')} · ${esc(x.method)}</small></span>
+      <span class="row__side"><b>${ghs(x.amount)}</b><span class="badge badge--success">Paid</span></span></button>`).join('')}</div>`
+    : emptyState({ title: 'No website payments yet', text: 'Successful Paystack payments from this website appear here.' })}
+  </div>`;
+  box.querySelector('[data-pst-refresh]').addEventListener('click', () => paystackView(box, true));
+  box.querySelector('#pst-list')?.addEventListener('click', (e) => {
+    const r = e.target.closest('[data-tx]');
+    if (!r) return;
+    const x = d.items[Number(r.dataset.tx)];
+    const m = openModal({
+      title: 'Paystack payment',
+      content: `<div class="sheet">
+        <div class="sheet__status"><span class="badge badge--success">Paid</span><span class="mono">${esc(x.reference)}</span></div>
+        <div class="sheet__card"><div class="lines">
+          <div class="lines__total"><span>Amount paid</span><span>${ghs(x.amount)}</span></div>
+          <div><span>Paystack fee</span><span>− ${ghs(x.fees)}</span></div>
+          <div><span>You receive</span><span>${ghs(x.net)}</span></div></div></div>
+        <div class="sheet__card"><dl class="vcard__kv">
+          <dt>Paid by</dt><dd>${esc(x.payer.name || '—')}</dd>
+          ${x.payer.email ? `<dt>Email</dt><dd>${esc(x.payer.email)}</dd>` : ''}${x.payer.phone ? `<dt>Phone</dt><dd>${esc(x.payer.phone)}</dd>` : ''}
+          <dt>Method</dt><dd>${esc(CHANNEL[x.channel] || x.channel || '')} · ${esc(x.method)}</dd>
+          <dt>Date and time</dt><dd>${esc(when(x.paid_at))}</dd>
+          <dt>Booking</dt><dd class="mono">${esc(x.booking_reference)}</dd>
+          ${x.booking ? `<dt>Residence</dt><dd>${esc(x.booking.property)}</dd><dt>Stay</dt><dd>${dateRangeLabel(x.booking.check_in, x.booking.check_out)}</dd>` : ''}
+          <dt>Paystack ID</dt><dd class="mono">${esc(x.id)}</dd></dl></div>
+        <div class="sheet__actions">${x.booking ? `<button class="btn btn--block" type="button" data-open-booking="${esc(x.booking_reference)}">${icon('calendar')} Open booking</button>` : ''}</div></div>`,
+    });
+    m.el.classList.add('modal--sheet');
+    m.el.querySelector('[data-open-booking]')?.addEventListener('click', (ev) => { const ref = ev.currentTarget.dataset.openBooking; m.close(); openAdminBooking(ref); });
+  });
 }
 
 const INV_STATUS = { draft: 'Draft', issued: 'Unpaid', paid: 'Paid', void: 'Void' };

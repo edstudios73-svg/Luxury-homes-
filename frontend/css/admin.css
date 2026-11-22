@@ -504,3 +504,13 @@ div.row { cursor: default; }
 .bw__now b { color: var(--white); }
 .bw__now.is-warn { border-color: rgba(242, 163, 163, 0.4); background: var(--danger-bg); }
 .bw__now.is-warn .icon { color: var(--danger); }
+
+/* Paystack payments */
+.pst { display: grid; gap: 14px; }
+.pst__head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pst__live { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: var(--r-pill); border: 1px solid var(--glass-border); font-size: 0.6875rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--grey); }
+.pst__live::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--warning); }
+.pst__live.is-live { color: var(--success); border-color: rgba(185, 220, 194, 0.4); }
+.pst__live.is-live::before { background: var(--success); }
+.pst__time { font-size: 0.6875rem; color: var(--grey-dim); margin-right: auto; }
+.pst .row__main small + small { color: var(--grey-dim); }

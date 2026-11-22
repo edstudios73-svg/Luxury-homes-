@@ -143,10 +143,11 @@ export async function sessionView(reference) {
       } : null,
       bank: bank ? { bank_name: bank.bank_name, account_name: bank.account_name, account_number: bank.account_number, branch: bank.branch || '', swift: bank.swift || '' } : null,
       card: cardAvailable(),
+      card_provider: cardAvailable() ? activeProvider().name : null,
     },
     payment: claim ? {
       status: claim.status, network: claim.sender_network, sender: claim.provider === 'momo_manual' ? mask(claim.sender_number) : claim.sender_number,
-      receipt_number: claim.receipt_number, amount: claim.amount, verified_at: claim.verified_at, submitted_at: claim.created_at, provider: claim.provider,
+      receipt_number: claim.receipt_number, amount: claim.amount, verified_at: claim.verified_at, submitted_at: claim.created_at, provider: claim.provider, channel: claim.channel,
     } : null,
   };
 }
@@ -217,7 +218,7 @@ export async function submitTransfer(reference, input) {
 /** Kept for the original Mobile Money route. */
 export const submitMomoTransfer = (reference, input) => submitTransfer(reference, { ...input, method: 'momo' });
 
-async function nextReceiptNumber() {
+export async function nextReceiptNumber() {
   const { n } = await one("SELECT nextval('receipt_number_seq') AS n");
   return `RCT-${new Date().getFullYear()}-${String(n).padStart(6, '0')}`;
 }
@@ -298,7 +299,7 @@ const STAFF_METHODS = {
 export const STAFF_METHOD_CODES = Object.keys(STAFF_METHODS);
 
 /** The payment session (and its /checkout link) a booking's documents live on, created if missing. */
-async function sessionForBooking(b) {
+export async function sessionForBooking(b) {
   const s = await one("SELECT * FROM payment_sessions WHERE booking_id = :id ORDER BY id DESC LIMIT 1", { id: b.id });
   if (s) return s;
   const reference = `PS${randomToken(18).replace(/[^A-Za-z0-9]/g, '')}`.slice(0, 26);

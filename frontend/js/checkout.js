@@ -77,7 +77,34 @@ const stepsHtml = (current) => {
 // ------------------------------------------------------------------ Open: choose method and pay
 const MANUAL = ['momo_manual', 'bank_transfer'];
 
+const ONLINE_NAME = { paystack: 'Paystack', flutterwave: 'Flutterwave', 'dev-sandbox': 'Paystack' };
+
+/** One button to the payment company's secure page; sending money yourself stays available below. */
+function onlinePanel(v) {
+  const name = ONLINE_NAME[v.methods.card_provider] || 'our payment partner';
+  const retry = v.payment && ['failed', 'abandoned'].includes(v.payment.status) && !MANUAL.includes(v.payment.provider);
+  return `<section class="pay glass ps" aria-labelledby="pay-title">
+    <header><p class="eyebrow">Secure payment</p><h1 id="pay-title">Pay securely with ${esc(name)}</h1>
+      <p class="lede-s">You'll pay on ${esc(name)}'s secure page, then come straight back here for your booking confirmation and receipt.</p></header>
+    ${retry ? `<p class="note note--error">${icon('alert')}<span>Your last payment was not completed and no money was taken. You can try again.</span></p>` : ''}
+    <div class="ps-box">
+      <div class="ps-amount"><span>Total to pay</span><strong>${money(v.amount, true)}</strong><small>${esc(v.description || '')}</small></div>
+      <div class="ps-ways"><span class="ps-way"><img src="/assets/brand/pay/mtn-momo.webp" alt="">MTN MoMo</span><span class="ps-way"><img src="/assets/brand/pay/telecel-cash.webp" alt="">Telecel Cash</span><span class="ps-way"><i>AT</i>AT Money</span><span class="ps-way"><img class="invert" src="/assets/brand/pay/card.webp" alt="">Visa · Mastercard</span></div>
+      <div id="pay-error" aria-live="assertive"></div>
+      <button class="btn btn--lg btn--block ps-btn" type="button" id="card-pay">${icon('shield')} Pay ${money(v.amount, true)} with ${esc(name)}</button>
+      <p class="ps-trust">${icon('shield')}<span>Secured by ${esc(name)}. We never see your card details or MoMo PIN. Your booking is confirmed automatically once the payment goes through.</span></p>
+    </div>
+    ${v.methods.momo || v.methods.bank ? `<details class="ps-other"><summary>Prefer to send Mobile Money or a bank transfer yourself?</summary>
+      <div class="mcards" role="tablist" aria-label="Payment method">
+        ${v.methods.momo ? `<button type="button" role="tab" class="mcard" data-method="momo" aria-selected="true"><span class="mcard__art"><img src="/assets/brand/pay/mtn-momo.webp" alt=""><img src="/assets/brand/pay/telecel-cash.webp" alt=""></span><span class="mcard__label">Send MoMo</span></button>` : ''}
+        ${v.methods.bank ? `<button type="button" role="tab" class="mcard" data-method="bank" aria-selected="${v.methods.momo ? 'false' : 'true'}"><span class="mcard__art">${icon('building')}</span><span class="mcard__label">Bank transfer</span></button>` : ''}
+      </div>
+      <div id="method-body">${bodyFor(v.methods.momo ? 'momo' : 'bank', v)}</div></details>` : ''}
+  </section>`;
+}
+
 function payPanel(v) {
+  if (v.methods.card) return onlinePanel(v);
   const failed = v.payment?.status === 'failed' && MANUAL.includes(v.payment.provider);
   const first = v.methods.momo ? 'momo' : v.methods.bank ? 'bank' : v.methods.card ? 'card' : 'momo';
   const tab = (key, label, art, enabled) => `<button type="button" role="tab" class="mcard" data-method="${key}" aria-selected="${key === first}" ${enabled ? '' : 'disabled'}>
@@ -235,6 +262,8 @@ function bindForms(v) {
       const res = await api.post(`/payments/sessions/${encodeURIComponent(v.reference)}/card`);
       const target = safeUrl(res.authorization_url);
       if (!target) throw new Error('The payment provider returned an invalid address.');
+      const name = ONLINE_NAME[v.methods.card_provider] || 'secure payment';
+      document.body.insertAdjacentHTML('beforeend', `<div class="ps-leaving" role="status"><img src="/assets/brand/logo-160.webp" alt="" height="40"><span class="spinner"></span><p>Taking you to ${esc(name)}…</p><small>Never share your MoMo PIN or card PIN with anyone.</small></div>`);
       location.href = target;
       await new Promise(() => {});
     } catch (err) { $('#pay-error').innerHTML = `<p class="note note--error">${icon('alert')}<span>${esc(err.message)}</span></p>`; }
@@ -300,7 +329,7 @@ function paidView(v) {
     ${receiptHtml({
       ...common, status: 'paid', receiptNumber: p.receipt_number, issuedAt: b.created_at, total: p.amount || v.amount,
       paid: p.amount || v.amount, breakdown: b.price_breakdown,
-      payment: { network: p.network, sender: p.sender, verifiedAt: p.verified_at, provider: p.provider },
+      payment: { network: p.network, sender: p.sender, verifiedAt: p.verified_at, provider: p.provider, channel: p.channel },
     })}
     ${receiptActions('<a class="btn btn--outline" href="/bookings">Manage booking</a>')}
   </section>`;

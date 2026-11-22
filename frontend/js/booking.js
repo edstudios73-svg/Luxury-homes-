@@ -178,7 +178,7 @@ function renderReserved(booking, key) {
       </dl>
       <div id="pay-message" aria-live="assertive"></div>
       <button class="btn btn--lg btn--block" type="button" id="pay-btn">${icon('card')} Continue to payment · ${money(booking.total_amount)}</button>
-      <p class="small muted">Pay by Mobile Money on our secure checkout. Your booking is confirmed once the payment is verified.</p>
+      <p class="small muted">Pay securely by Mobile Money or card. Your booking confirmation and receipt appear as soon as the payment goes through.</p>
       <p class="small muted">This booking is saved on this device under <a class="link" href="/bookings">Bookings</a>. Keep your reference: with your email it opens the booking on any device.</p>
     </div>`;
   // The guest gets a receipt straight away, marked "Pending payment" until the payment is verified.

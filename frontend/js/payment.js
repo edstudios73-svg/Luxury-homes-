@@ -25,7 +25,9 @@ async function callback() {
       continue;
     }
     if (result.booking_status === 'confirmed' || result.booking_status === 'completed') {
-      location.replace(`/confirmation?ref=${encodeURIComponent(result.booking_reference)}`);
+      location.replace(result.documents_reference
+        ? `/checkout/${encodeURIComponent(result.documents_reference)}`
+        : `/confirmation?ref=${encodeURIComponent(result.booking_reference)}`);
       return;
     }
     if (result.status === 'success') {

@@ -253,3 +253,26 @@ fieldset.nets { border: 0; padding: 0; margin: 0; min-width: 0; }
 
 /* Several Mobile Money wallets */
 .wallets { display: grid; gap: 0.6rem; }
+
+/* Paystack-first payment panel */
+.ps-box { display: grid; gap: 0.8rem; padding: 1rem; border-radius: 16px; border: 1px solid rgba(201, 179, 138, 0.35); background: linear-gradient(160deg, rgba(201, 179, 138, 0.08), rgba(255, 255, 255, 0.02)); }
+.ps-amount { display: grid; gap: 2px; }
+.ps-amount span { font-size: 0.625rem; letter-spacing: 0.2em; text-transform: uppercase; color: var(--champagne); font-weight: 700; }
+.ps-amount strong { font-family: var(--font-display); font-weight: 400; font-size: 2rem; line-height: 1.1; color: var(--white); }
+.ps-amount small { font-size: 0.71875rem; color: var(--grey); }
+.ps-ways { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.ps-way { display: flex; align-items: center; gap: 7px; padding: 7px 9px; border-radius: 10px; border: 1px solid var(--glass-border); background: rgba(0, 0, 0, 0.25); font-size: 0.6875rem; color: var(--soft-white); }
+.ps-way img { width: 20px; height: 20px; border-radius: 5px; object-fit: cover; }
+.ps-way img.invert { filter: invert(1); border-radius: 0; object-fit: contain; }
+.ps-way i { width: 20px; height: 20px; border-radius: 50%; background: #0b4ea2; color: #fff; font-style: normal; font-size: 0.5rem; font-weight: 800; display: grid; place-items: center; }
+.ps-btn { min-height: 54px; font-size: 0.9375rem; }
+.ps-btn .icon { width: 17px; height: 17px; }
+.ps-trust { display: flex; gap: 7px; font-size: 0.65625rem; color: var(--grey); line-height: 1.5; }
+.ps-trust .icon { flex: none; width: 13px; height: 13px; color: var(--champagne); margin-top: 2px; }
+.ps-other { margin-top: 0.9rem; border-top: 1px solid var(--line); padding-top: 0.8rem; }
+.ps-other summary { cursor: pointer; font-size: 0.75rem; color: var(--grey); list-style: none; text-align: center; text-decoration: underline; text-underline-offset: 3px; }
+.ps-other summary::-webkit-details-marker { display: none; }
+.ps-other[open] summary { margin-bottom: 0.8rem; color: var(--soft-white); }
+.ps-leaving { position: fixed; inset: 0; z-index: 200; display: grid; place-content: center; justify-items: center; gap: 14px; text-align: center; padding: 24px; background: rgba(5, 5, 5, 0.94); color: var(--white); }
+.ps-leaving p { font-family: var(--font-display); font-size: 1.5rem; }
+.ps-leaving small { color: var(--grey); font-size: 0.75rem; }

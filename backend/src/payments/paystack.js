@@ -33,7 +33,6 @@ export const paystack = {
       currency: 'GHS',
       email,
       callback_url: callbackUrl,
-      channels: ['mobile_money', 'card'],
       metadata,
     });
     return { authorizationUrl: data.authorization_url, providerData: { access_code: data.access_code } };

@@ -26,9 +26,13 @@ test('booking is confirmed only after server-side verification succeeds', async 
   r = await verifyPayment(init.reference);
   assert.equal(r.status, 'success');
   assert.equal(r.booking_status, 'confirmed');
-  // Idempotent
-  r = await verifyPayment(init.reference);
-  assert.equal(r.booking_status, 'confirmed');
+  assert.match(r.receipt_number, /^RCT-\d{4}-\d{6}$/, 'online payments get a numbered receipt');
+  assert.match(r.documents_reference, /^PS[A-Za-z0-9]+$/, 'the guest returns to the confirmation and receipt page');
+  assert.equal((await one('SELECT status FROM payment_sessions WHERE reference = :r', { r: r.documents_reference })).status, 'paid');
+  // Idempotent: same receipt number on a second verification
+  const again = await verifyPayment(init.reference);
+  assert.equal(again.booking_status, 'confirmed');
+  assert.equal(again.receipt_number, r.receipt_number);
 });
 
 test('a failed payment returns the reservation to pending so the guest can retry', async () => {

@@ -6,6 +6,7 @@ import { badRequest, conflict, HttpError, notFound } from '../lib/http.js';
 import { randomToken } from '../lib/security.js';
 import { activeProvider, getProvider } from '../payments/index.js';
 import { confirmBooking, holdDeadline } from './bookings.js';
+import { nextReceiptNumber, sessionForBooking } from './checkout.js';
 import { notify, sendEmailLater } from './notifications.js';
 
 export async function initializePayment(booking, user) {
@@ -32,7 +33,14 @@ export async function initializePayment(booking, user) {
       name: booking.guest_name,
       phone: booking.guest_phone,
       callbackUrl: `${config.appUrl}/payment-callback?reference=${encodeURIComponent(reference)}`,
-      metadata: { booking_reference: booking.reference },
+      metadata: {
+        booking_reference: booking.reference,
+        custom_fields: [
+          { display_name: 'Booking', variable_name: 'booking', value: booking.reference },
+          { display_name: 'Guest', variable_name: 'guest', value: booking.guest_name },
+          { display_name: 'Stay', variable_name: 'stay', value: `${booking.check_in} to ${booking.check_out} (${booking.nights} night${booking.nights === 1 ? '' : 's'})` },
+        ],
+      },
     });
     await run("UPDATE payments SET status = 'pending', updated_at = now() WHERE id = :id", { id: paymentId });
     await run("UPDATE bookings SET status = 'payment_processing', updated_at = now() WHERE id = :id AND status IN ('pending_payment', 'payment_processing')", { id: booking.id });
@@ -78,12 +86,16 @@ export async function verifyPayment(reference) {
         audit(null, 'payment.mismatch', 'payment', current.id, { result });
         return;
       }
+      const booking = await one('SELECT * FROM bookings WHERE id = :id', { id: current.booking_id });
+      // The booking confirmation and receipt live on its checkout page (/checkout/<session>).
+      const session = await sessionForBooking(booking);
       await run(
         `UPDATE payments SET status = 'success', provider_transaction_id = :tx, channel = :channel, gateway_response = :resp,
-           verified_at = now(), updated_at = now() WHERE id = :id`,
-        { id: current.id, tx: result.transactionId, channel: result.channel, resp: result.gatewayResponse ?? null },
+           verified_at = now(), updated_at = now(), receipt_number = COALESCE(receipt_number, :receipt), session_id = COALESCE(session_id, :session)
+         WHERE id = :id`,
+        { id: current.id, tx: result.transactionId, channel: result.channel, resp: result.gatewayResponse ?? null, receipt: await nextReceiptNumber(), session: session.id },
       );
-      const booking = await one('SELECT * FROM bookings WHERE id = :id', { id: current.booking_id });
+      await run("UPDATE payment_sessions SET status = 'paid', updated_at = now() WHERE id = :id", { id: session.id });
       const confirmable = ['pending_payment', 'payment_processing', 'expired'].includes(booking.status);
       if (confirmable && await confirmBooking(booking.id)) {
         notifyConfirmed = true;
@@ -122,7 +134,12 @@ export async function verifyPayment(reference) {
 }
 
 async function outcome(paymentId) {
-  const p = await one('SELECT p.reference, p.status, p.amount, p.channel, b.reference AS booking_reference, b.status AS booking_status FROM payments p JOIN bookings b ON b.id = p.booking_id WHERE p.id = :id', { id: paymentId });
+  const p = await one(
+    `SELECT p.reference, p.status, p.amount, p.channel, p.receipt_number, b.reference AS booking_reference, b.status AS booking_status,
+            (SELECT ps.reference FROM payment_sessions ps WHERE ps.booking_id = b.id ORDER BY ps.id DESC LIMIT 1) AS documents_reference
+     FROM payments p JOIN bookings b ON b.id = p.booking_id WHERE p.id = :id`,
+    { id: paymentId },
+  );
   return p;
 }
 

@@ -32,7 +32,8 @@ export const config = {
   isProduction: env.NODE_ENV === 'production',
   port: Number(env.PORT || 8080),
   appUrl: (env.APP_URL || `http://localhost:${env.PORT || 8080}`).replace(/\/$/, ''),
-  trustProxy: env.TRUST_PROXY === '1',
+  // On Vercel every request arrives through Vercel's edge, which passes the visitor's real address.
+  trustProxy: env.TRUST_PROXY === '1' || env.VERCEL === '1',
   backendRoot,
   frontendRoot: path.resolve(backendRoot, '..', 'frontend'),
   // PostgreSQL connection string. For Supabase use the pooler URI from

@@ -66,7 +66,7 @@ publicRoutes.get('/properties/:slug/availability', async (ctx) => {
 });
 
 publicRoutes.post('/properties/:slug/quote', async (ctx) => {
-  rateLimit(`quote:${ctx.ip}`, 120, 60_000);
+  rateLimit(`quote:${ctx.ip}`, 1200, 60_000);
   const p = await findPublishedBySlug(ctx.params.slug);
   if (!p) throw notFound('This property is not available.');
   const body = await readJson(ctx.req);

@@ -27,7 +27,7 @@ async function accessible(ctx, reference, body) {
 // Create a reservation (temporary hold) — instant, no account or manual approval needed.
 bookingRoutes.post('/bookings', async (ctx) => {
   // Holds block dates for other guests, so limit how many one visitor can create.
-  rateLimit(`book-ip:${ctx.ip}`, 6, 3600_000);
+  rateLimit(`book-ip:${ctx.ip}`, 300, 3600_000); // many phones share one mobile-network address
   const body = await readJson(ctx.req);
   const data = new Validator(body)
     .string('property', { max: 120, label: 'Property' })
@@ -44,7 +44,7 @@ bookingRoutes.post('/bookings', async (ctx) => {
   }
   // Clients may hold several unpaid reservations at once (staff decide which to accept); this only
   // stops automated abuse.
-  rateLimit(`book-email:${data.guest_email}`, 20, 3600_000);
+  rateLimit(`book-email:${data.guest_email}`, 60, 3600_000);
   const property = await findPublishedBySlug(data.property);
   if (!property) throw notFound('This residence is not available.');
   const booking = await createReservation(ctx.user, property, data);
@@ -54,7 +54,7 @@ bookingRoutes.post('/bookings', async (ctx) => {
 
 // Recover access on another device: reference + the email used when booking.
 bookingRoutes.post('/bookings/lookup', async (ctx) => {
-  rateLimit(`lookup:${ctx.ip}`, 10, 15 * 60_000);
+  rateLimit(`lookup:${ctx.ip}`, 120, 15 * 60_000);
   const body = await readJson(ctx.req);
   const reference = String(body.reference || '').trim().toUpperCase();
   const email = String(body.email || '').trim().toLowerCase();
@@ -97,7 +97,7 @@ bookingRoutes.post('/bookings/:reference/review', async (ctx) => {
 // The booking key opens a checkout session; after that the unguessable session reference is the
 // capability for /checkout/<reference>. The amount is always taken from the booking on the server.
 bookingRoutes.post('/payments/sessions', async (ctx) => {
-  rateLimit(`paysession:${ctx.ip}`, 30, 3600_000);
+  rateLimit(`paysession:${ctx.ip}`, 600, 3600_000);
   const body = await readJson(ctx.req);
   const b = await accessible(ctx, body.booking_reference, body);
   const s = await openSession(b);
@@ -106,37 +106,37 @@ bookingRoutes.post('/payments/sessions', async (ctx) => {
 });
 
 bookingRoutes.get('/payments/sessions/:reference', async (ctx) => {
-  rateLimit(`payview:${ctx.ip}`, 240, 3600_000);
+  rateLimit(`payview:${ctx.ip}`, 5000, 3600_000);
   return await sessionView(ctx.params.reference);
 });
 
 // The guest has sent Mobile Money to the business wallet and gives the transaction details.
 bookingRoutes.post('/payments/sessions/:reference/momo', async (ctx) => {
-  rateLimit(`paymomo:${ctx.ip}`, 10, 3600_000);
+  rateLimit(`paymomo:${ctx.ip}`, 300, 3600_000);
   return await submitMomoTransfer(ctx.params.reference, await readJson(ctx.req));
 });
 
 // Mobile Money or bank transfer sent directly to the business: the guest gives the payer details.
 bookingRoutes.post('/payments/sessions/:reference/transfer', async (ctx) => {
-  rateLimit(`paymomo:${ctx.ip}`, 10, 3600_000);
+  rateLimit(`paymomo:${ctx.ip}`, 300, 3600_000);
   return await submitTransfer(ctx.params.reference, await readJson(ctx.req));
 });
 
 // Card (or any connected gateway): starts the provider's hosted payment page.
 bookingRoutes.post('/payments/sessions/:reference/card', async (ctx) => {
-  rateLimit(`payinit:${ctx.ip}`, 20, 3600_000);
+  rateLimit(`payinit:${ctx.ip}`, 300, 3600_000);
   const view = await sessionView(ctx.params.reference);
   const b = await one('SELECT * FROM bookings WHERE reference = :r', { r: view.booking.reference });
   return await initializePayment(b, null);
 });
 
 bookingRoutes.get('/payments/sessions/:reference/receipt', async (ctx) => {
-  rateLimit(`payview:${ctx.ip}`, 240, 3600_000);
+  rateLimit(`payview:${ctx.ip}`, 5000, 3600_000);
   return await receiptFor(ctx.params.reference);
 });
 
 bookingRoutes.post('/payments/initialize', async (ctx) => {
-  rateLimit(`payinit:${ctx.ip}`, 20, 3600_000);
+  rateLimit(`payinit:${ctx.ip}`, 300, 3600_000);
   const body = await readJson(ctx.req);
   const b = await accessible(ctx, body.booking_reference, body);
   return await initializePayment(b, ctx.user);
@@ -145,7 +145,7 @@ bookingRoutes.post('/payments/initialize', async (ctx) => {
 // Called by the payment callback page. Verification happens server-to-server with the gateway and
 // is idempotent; payment references are unguessable, and only the outcome is returned.
 bookingRoutes.post('/payments/verify', async (ctx) => {
-  rateLimit(`payverify:${ctx.ip}`, 60, 3600_000);
+  rateLimit(`payverify:${ctx.ip}`, 1200, 3600_000);
   const { reference } = await readJson(ctx.req);
   if (typeof reference !== 'string' || reference.length > 80) throw notFound('Payment not found.');
   return await verifyPayment(reference);

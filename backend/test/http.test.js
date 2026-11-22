@@ -396,3 +396,12 @@ test('booking window: check-in from today up to the last check-in date', async (
   assert.equal((await call('/api/bookings', { method: 'POST', body: body(isoDays(-1), isoDays(1), 4) })).status, 400, 'yesterday is closed');
   await run("DELETE FROM settings WHERE key = 'booking_window_end'");
 });
+
+test('many clients on one shared internet address can all reserve', async () => {
+  resetRateLimits();
+  const p = await createProperty({ slug: 'busy-day', overlap: true });
+  for (let n = 0; n < 15; n++) {
+    const r = await call('/api/bookings', { method: 'POST', body: { property: p.slug, check_in: isoDays(30 + (n % 5)), check_out: isoDays(32 + (n % 5)), guests: 2, guest_name: `Client ${n + 1}`, guest_email: `busy${n}@example.com`, guest_phone: '+233241234567', accept_policies: true } });
+    assert.equal(r.status, 201, `client ${n + 1} reserved`);
+  }
+});

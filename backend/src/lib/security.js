@@ -79,7 +79,7 @@ export function rateLimit(key, limit, windowMs) {
   b.count++;
   if (b.count > limit) {
     const retry = Math.ceil((b.resetAt - now) / 1000);
-    const err = new HttpError(429, `Too many requests. Try again in ${retry} seconds.`, 'RATE_LIMITED');
+    const err = new HttpError(429, retry > 120 ? 'We are receiving a lot of requests right now. Please try again in a few minutes.' : 'Please wait a moment and try again.', 'RATE_LIMITED');
     err.retryAfter = retry;
     throw err;
   }

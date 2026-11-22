@@ -93,6 +93,8 @@ export function appendCookie(res, cookie) {
 
 export function clientIp(req) {
   if (config.trustProxy) {
+    const real = req.headers['x-real-ip'];
+    if (real) return String(real).trim();
     const fwd = req.headers['x-forwarded-for'];
     if (fwd) return String(fwd).split(',')[0].trim();
   }

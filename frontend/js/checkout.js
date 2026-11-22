@@ -89,17 +89,10 @@ function onlinePanel(v) {
     ${retry ? `<p class="note note--error">${icon('alert')}<span>Your last payment was not completed and no money was taken. You can try again.</span></p>` : ''}
     <div class="ps-box">
       <div class="ps-amount"><span>Total to pay</span><strong>${money(v.amount, true)}</strong><small>${esc(v.description || '')}</small></div>
-      <div class="ps-ways"><span class="ps-way"><img src="/assets/brand/pay/mtn-momo.webp" alt="">MTN MoMo</span><span class="ps-way"><img src="/assets/brand/pay/telecel-cash.webp" alt="">Telecel Cash</span><span class="ps-way"><i>AT</i>AT Money</span><span class="ps-way"><img class="invert" src="/assets/brand/pay/card.webp" alt="">Visa · Mastercard</span></div>
       <div id="pay-error" aria-live="assertive"></div>
       <button class="btn btn--lg btn--block ps-btn" type="button" id="card-pay">${icon('shield')} Pay ${money(v.amount, true)} with ${esc(name)}</button>
-      <p class="ps-trust">${icon('shield')}<span>Secured by ${esc(name)}. We never see your card details or MoMo PIN. Your booking is confirmed automatically once the payment goes through.</span></p>
+      <p class="ps-trust">${icon('shield')}<span>Pay by Mobile Money, card or bank on ${esc(name)}'s page. We never see your card details or MoMo PIN. Your booking is confirmed automatically once the payment goes through.</span></p>
     </div>
-    ${v.methods.momo || v.methods.bank ? `<details class="ps-other"><summary>Prefer to send Mobile Money or a bank transfer yourself?</summary>
-      <div class="mcards" role="tablist" aria-label="Payment method">
-        ${v.methods.momo ? `<button type="button" role="tab" class="mcard" data-method="momo" aria-selected="true"><span class="mcard__art"><img src="/assets/brand/pay/mtn-momo.webp" alt=""><img src="/assets/brand/pay/telecel-cash.webp" alt=""></span><span class="mcard__label">Send MoMo</span></button>` : ''}
-        ${v.methods.bank ? `<button type="button" role="tab" class="mcard" data-method="bank" aria-selected="${v.methods.momo ? 'false' : 'true'}"><span class="mcard__art">${icon('building')}</span><span class="mcard__label">Bank transfer</span></button>` : ''}
-      </div>
-      <div id="method-body">${bodyFor(v.methods.momo ? 'momo' : 'bank', v)}</div></details>` : ''}
   </section>`;
 }
 
@@ -215,7 +208,7 @@ function cardBody(v) {
 const trustFoot = () => `<div class="foot"><span>${icon('shield')} Verified by our team</span><span>${icon('receipt')} Receipt on screen and by email</span></div>`;
 
 function bindOpen(v) {
-  $('.mcards').addEventListener('click', (e) => {
+  $('.mcards')?.addEventListener('click', (e) => {
     const b = e.target.closest('[data-method]');
     if (!b || b.disabled) return;
     document.querySelectorAll('[data-method].mcard').forEach((x) => x.setAttribute('aria-selected', String(x === b)));

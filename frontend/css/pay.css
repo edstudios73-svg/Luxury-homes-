@@ -250,3 +250,6 @@ fieldset.nets { border: 0; padding: 0; margin: 0; min-width: 0; }
 .fixing__ico .icon { width: 16px; height: 16px; }
 .fixing strong { display: block; font-family: var(--font-display); font-weight: 400; font-size: 1.05rem; color: var(--white); }
 .fixing p { font-size: 0.71875rem; color: var(--grey); line-height: 1.5; margin: 0.25rem 0 0.6rem; }
+
+/* Several Mobile Money wallets */
+.wallets { display: grid; gap: 0.6rem; }

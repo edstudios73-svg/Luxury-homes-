@@ -106,16 +106,21 @@ const referenceBox = (v) => `<div class="refbox"><div><span>Payment reference</s
 function momoBody(v) {
   const m = v.methods.momo;
   if (!m) return '<p class="note">Mobile Money is not available right now. Please contact us to complete your booking.</p>';
-  const payeeLogo = /telecel/i.test(m.payee_network) ? '/assets/brand/pay/telecel-cash.webp' : /mtn/i.test(m.payee_network) ? '/assets/brand/pay/mtn-momo.webp' : null;
+  const list = m.wallets?.length ? m.wallets : [{ name: m.payee_name, number: m.payee_number, network: m.payee_network }];
+  const logoFor = (n) => (/telecel/i.test(n) ? '/assets/brand/pay/telecel-cash.webp' : /mtn/i.test(n) ? '/assets/brand/pay/mtn-momo.webp' : null);
+  // MTN first: most guests are on MTN.
+  const sorted = [...list].sort((a, b) => Number(/mtn/i.test(b.network)) - Number(/mtn/i.test(a.network)));
+  const wallet = (w) => `<div class="payee">
+      <div class="payee__head">${logoFor(w.network) ? `<img src="${logoFor(w.network)}" alt="">` : ''}<div><span>${esc(w.network || 'Mobile Money')}</span><strong>${esc(w.name)}</strong></div></div>
+      ${copyRow('Wallet number', localPhone(w.number), localPhone(w.number).replace(/\s/g, ''))}
+    </div>`;
   return `<form id="pay-form" class="pay-form" data-method="momo" novalidate>
-    <p class="step-h"><b>1</b>Send ${money(v.amount, true)} to our Mobile Money wallet</p>
-    <div class="payee">
-      <div class="payee__head">${payeeLogo ? `<img src="${payeeLogo}" alt="">` : ''}<div><span>${esc(m.payee_network || 'Mobile Money')}</span><strong>${esc(m.payee_name)}</strong></div></div>
-      ${copyRow('Wallet number', localPhone(m.payee_number), localPhone(m.payee_number).replace(/\s/g, ''))}
-      ${copyRow('Amount', money(v.amount, true), (v.amount / 100).toFixed(2))}
-    </div>
+    <p class="step-h"><b>1</b>Send ${money(v.amount, true)} to ${sorted.length > 1 ? 'either of our Mobile Money wallets' : 'our Mobile Money wallet'}</p>
+    ${sorted.length > 1 ? '<p class="lede-s">Send to the wallet on your own network: it is quicker and usually cheaper. Pay one wallet only.</p>' : ''}
+    <div class="wallets">${sorted.map(wallet).join('')}</div>
+    <div class="payee">${copyRow('Amount', money(v.amount, true), (v.amount / 100).toFixed(2))}</div>
     ${referenceBox(v)}
-    <p class="lede-s">Use your MoMo app or USSD menu. MTN, Telecel and AT wallets can all send to this number.</p>
+    <p class="lede-s">Use your MoMo app or USSD menu. MTN, Telecel and AT wallets can all send to ${sorted.length > 1 ? 'these numbers' : 'this number'}.</p>
     <p class="step-h"><b>2</b>Confirm the number you paid from</p>
     <fieldset class="nets"><legend class="visually-hidden">Network you paid from</legend>
       ${NETS.map((n) => `<label class="net"><input type="radio" name="network" value="${n.code}" required>${n.logo ? `<img src="${n.logo}" alt="">` : '<i>AT</i>'}${esc(n.name)}</label>`).join('')}

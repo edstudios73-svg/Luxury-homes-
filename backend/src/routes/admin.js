@@ -826,7 +826,7 @@ adminRoutes.put('/staff/:id', can('staff.manage'), async (ctx) => {
 });
 
 // ------------------------------------------------------------------ Settings
-const SETTING_FIELDS = ['company_name', 'contact_email', 'contact_phone', 'whatsapp_number', 'office_address', 'office_hours', 'social_links', 'payment_hold_minutes', 'free_cancellation_hours', 'late_cancellation_refund_percent', 'faqs', 'momo_payee', 'bank_payee', 'earliest_bookable_date', 'booking_window_end'];
+const SETTING_FIELDS = ['company_name', 'contact_email', 'contact_phone', 'whatsapp_number', 'office_address', 'office_hours', 'social_links', 'payment_hold_minutes', 'free_cancellation_hours', 'late_cancellation_refund_percent', 'faqs', 'momo_payee', 'momo_payee_2', 'bank_payee', 'earliest_bookable_date', 'booking_window_end'];
 
 adminRoutes.get('/settings', can('settings.manage'), async () => {
   const s = await getAllSettings();
@@ -865,6 +865,18 @@ adminRoutes.put('/settings', can('settings.manage'), async (ctx) => {
     const name = txt(body.momo_payee, 'name', 80);
     if (name.length < 2) v.fail('momo_payee.name', 'Enter the name on the wallet.');
     payees.momo_payee = { name, number, network: txt(body.momo_payee, 'network', 40) };
+  }
+  // Optional second wallet; leaving its number empty removes it from the checkout.
+  if (body.momo_payee_2 && typeof body.momo_payee_2 === 'object') {
+    const raw = txt(body.momo_payee_2, 'number', 20);
+    if (!raw) payees.momo_payee_2 = null;
+    else {
+      const number = normaliseGhanaPhone(raw);
+      if (!number) v.fail('momo_payee_2.number', 'Enter a valid Ghana mobile number.');
+      const name = txt(body.momo_payee_2, 'name', 80);
+      if (name.length < 2) v.fail('momo_payee_2.name', 'Enter the name on the wallet.');
+      payees.momo_payee_2 = { name, number, network: txt(body.momo_payee_2, 'network', 40) };
+    }
   }
   if (body.bank_payee && typeof body.bank_payee === 'object') {
     const bank = { bank_name: txt(body.bank_payee, 'bank_name', 80), account_name: txt(body.bank_payee, 'account_name', 120), account_number: txt(body.bank_payee, 'account_number', 34).replace(/\s/g, ''), branch: txt(body.bank_payee, 'branch', 80), swift: txt(body.bank_payee, 'swift', 20) };

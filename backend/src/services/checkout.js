@@ -38,8 +38,13 @@ export function normaliseGhanaPhone(input) {
 }
 
 async function payee() {
-  const p = await getSetting('momo_payee', null);
-  return p?.number ? p : null;
+  return (await wallets())[0] || null;
+}
+
+/** Business Mobile Money wallets guests can pay into (momo_payee, then momo_payee_2). */
+async function wallets() {
+  const list = [await getSetting('momo_payee', null), await getSetting('momo_payee_2', null)];
+  return list.filter((w) => w?.number);
 }
 
 /** The business bank account for direct transfers, once the owner has provided it. */
@@ -132,7 +137,10 @@ export async function sessionView(reference) {
     property: { id: p.id, name: p.name, slug: p.slug, area: p.area, city: p.city, reference: `AUR-${String(p.id).padStart(3, '0')}`, cover_url: p.cover_url },
     business: { name: settings.company_name || 'Aurelia Residence', phone: settings.contact_phone || '', email: settings.contact_email || '' },
     methods: {
-      momo: wallet ? { payee_name: wallet.name, payee_number: wallet.number, payee_network: wallet.network || '' } : null,
+      momo: wallet ? {
+        payee_name: wallet.name, payee_number: wallet.number, payee_network: wallet.network || '',
+        wallets: (await wallets()).map((w) => ({ name: w.name, number: w.number, network: w.network || '' })),
+      } : null,
       bank: bank ? { bank_name: bank.bank_name, account_name: bank.account_name, account_number: bank.account_number, branch: bank.branch || '', swift: bank.swift || '' } : null,
       card: cardAvailable(),
     },

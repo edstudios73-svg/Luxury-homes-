@@ -196,6 +196,8 @@ test('checkout: session, Mobile Money claim, staff approval, receipt', async () 
   assert.equal(view.json.amount, booking.total_amount);
   assert.equal(view.json.status, 'open');
   assert.equal(view.json.methods.momo.payee_number, '+233506192590');
+  assert.deepEqual(view.json.methods.momo.wallets.map((w) => w.number), ['+233506192590', '+233247004120'], 'Telecel and MTN wallets');
+  assert.equal(view.json.methods.momo.wallets[1].name, 'DORIS MENSAH');
   assert.equal(view.json.methods.bank.bank_name, 'GCB Bank', 'company bank account shown');
   assert.equal(view.json.methods.bank.account_number, '1011101978210');
   assert.equal(view.json.booking.guest_email, undefined, 'no contact details on the checkout');

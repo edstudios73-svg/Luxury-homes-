@@ -1357,6 +1357,10 @@ async function settings({ view }) {
         <div class="form-row form-row--3"><div class="field"><label for="momo-name">MoMo wallet name</label><input class="input" id="momo-name" name="momo_payee.name" value="${esc(s.momo_payee?.name || '')}"></div>
         <div class="field"><label for="momo-number">MoMo number</label><input class="input" id="momo-number" name="momo_payee.number" type="tel" value="${esc(String(s.momo_payee?.number || '').replace(/^\+233/, '0'))}"></div>
         <div class="field"><label for="momo-network">Network</label><input class="input" id="momo-network" name="momo_payee.network" placeholder="Telecel Cash" value="${esc(s.momo_payee?.network || '')}"></div></div>
+        <p class="small muted" style="margin-top:4px">Second Mobile Money wallet (optional; leave the number empty to hide it)</p>
+        <div class="form-row form-row--3"><div class="field"><label for="momo2-name">MoMo wallet name</label><input class="input" id="momo2-name" name="momo_payee_2.name" value="${esc(s.momo_payee_2?.name || '')}"></div>
+        <div class="field"><label for="momo2-number">MoMo number</label><input class="input" id="momo2-number" name="momo_payee_2.number" type="tel" value="${esc(String(s.momo_payee_2?.number || '').replace(/^\+233/, '0'))}"></div>
+        <div class="field"><label for="momo2-network">Network</label><input class="input" id="momo2-network" name="momo_payee_2.network" placeholder="MTN MoMo" value="${esc(s.momo_payee_2?.network || '')}"></div></div>
         <div class="form-row form-row--2"><div class="field"><label for="bank-name">Bank</label><input class="input" id="bank-name" name="bank_payee.bank_name" placeholder="GCB Bank" value="${esc(s.bank_payee?.bank_name || '')}"></div>
         <div class="field"><label for="bank-account-name">Account name</label><input class="input" id="bank-account-name" name="bank_payee.account_name" value="${esc(s.bank_payee?.account_name || '')}"></div></div>
         <div class="form-row form-row--2"><div class="field"><label for="bank-number">Account number</label><input class="input" id="bank-number" name="bank_payee.account_number" inputmode="numeric" value="${esc(s.bank_payee?.account_number || '')}"><p class="field-hint">Leave empty to hide bank transfer.</p></div>
@@ -1415,7 +1419,7 @@ async function settings({ view }) {
     const payload = { social_links: {}, faqs: $$('.fee-row', faqRows).map((r) => ({ q: $('[data-faq="q"]', r).value, a: $('[data-faq="a"]', r).value })) };
     for (const [k, v] of Object.entries(d)) {
       if (k.startsWith('social_links.')) payload.social_links[k.split('.')[1]] = v;
-      else if (k.startsWith('momo_payee.') || k.startsWith('bank_payee.')) { const [o, f] = k.split('.'); (payload[o] ||= {})[f] = v; } else payload[k] = v;
+      else if (k.startsWith('momo_payee.') || k.startsWith('momo_payee_2.') || k.startsWith('bank_payee.')) { const [o, f] = k.split('.'); (payload[o] ||= {})[f] = v; } else payload[k] = v;
     }
     withLoading(form.querySelector('[type="submit"]'), async () => {
       try { await api.put('/admin/settings', payload); toast('Settings saved', 'success'); } catch (err) { if (err.details) showFieldErrors(form, err.details); toast(err.message, 'error'); }

@@ -218,10 +218,14 @@ export async function processRefund(refundId, actor, action, notes = '') {
 
 /** Before releasing a processing hold, ask the gateway one last time whether payment succeeded. */
 export async function reconcileProcessingPayments() {
+  // Ask the gateway about online payments that have been waiting a couple of minutes, so a booking is
+  // confirmed even when the guest closes the page before returning (and no webhook arrives).
   const due = await all(
     `SELECT p.reference FROM payments p JOIN bookings b ON b.id = p.booking_id
-     WHERE b.status = 'payment_processing' AND p.status IN ('initialized', 'pending') AND p.provider NOT IN ('momo_manual', 'bank_transfer')
-       AND (b.hold_expires_at + interval '${config.rules.processingGraceMinutes} minutes') <= (now() + interval '2 minutes')`,
+     WHERE b.status IN ('payment_processing', 'pending_payment', 'expired') AND p.status IN ('initialized', 'pending')
+       AND p.provider NOT IN ('momo_manual', 'bank_transfer', 'cash', 'card_terminal')
+       AND p.created_at <= now() - interval '2 minutes' AND p.created_at >= now() - interval '3 days'
+     ORDER BY p.created_at DESC LIMIT 25`,
   );
   for (const { reference } of due) {
     try { await verifyPayment(reference); } catch (err) { console.error('[payments] reconcile', reference, err.message); }

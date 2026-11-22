@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import { test } from 'node:test';
 import { createProperty, createUser, guestInput, isoDays, one, run } from './helpers.js';
 import { createReservation, expireUnpaidHolds } from '../src/services/bookings.js';
-import { handleWebhook, initializePayment, processRefund, verifyPayment } from '../src/services/payments.js';
+import { handleWebhook, initializePayment, processRefund, reconcileProcessingPayments, verifyPayment } from '../src/services/payments.js';
 import { getProvider } from '../src/payments/index.js';
 
 const sandbox = getProvider('dev-sandbox');
@@ -100,4 +100,13 @@ test('payment cannot start once the hold has expired', async () => {
   const b = await createReservation(u, p, guestInput(p, isoDays(30), isoDays(31)));
   await run("UPDATE bookings SET hold_expires_at = (now() - interval '1 minute') WHERE id = :id", { id: b.id });
   await assert.rejects(async () => await initializePayment(await one('SELECT * FROM bookings WHERE id = :id', { id: b.id }), u), (err) => err.status === 409);
+});
+
+test('a paid booking confirms by itself even if the guest never returns to the site', async () => {
+  const { b, init } = await reserveAndInit(40);
+  await sandbox.complete(init.reference, 'success'); // paid on the gateway; no callback, no webhook
+  await run("UPDATE payments SET created_at = now() - interval '5 minutes' WHERE reference = :r", { r: init.reference });
+  await reconcileProcessingPayments();
+  assert.equal((await one('SELECT status FROM bookings WHERE id = :id', { id: b.id })).status, 'confirmed');
+  assert.match((await one('SELECT receipt_number FROM payments WHERE reference = :r', { r: init.reference })).receipt_number, /^RCT-/);
 });

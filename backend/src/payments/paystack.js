@@ -59,8 +59,9 @@ export const paystack = {
   /** Paystack signs the raw body with HMAC-SHA512 using the secret key. */
   parseWebhook(headers, rawBody) {
     const signature = headers['x-paystack-signature'];
-    const expected = crypto.createHmac('sha512', config.payments.paystackSecretKey).update(rawBody).digest('hex');
-    const valid = Boolean(signature && config.payments.paystackSecretKey && safeEqual(signature, expected));
+    const secret = config.payments.paystackWebhookSecret;
+    const expected = crypto.createHmac('sha512', secret || 'unset').update(rawBody).digest('hex');
+    const valid = Boolean(signature && secret && safeEqual(signature, expected));
     let payload = {};
     try { payload = JSON.parse(rawBody.toString('utf8')); } catch { /* invalid */ }
     return { valid, event: payload.event || 'unknown', reference: payload.data?.reference || payload.data?.transaction_reference || null, payload };

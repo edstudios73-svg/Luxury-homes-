@@ -54,6 +54,8 @@ export const config = {
   payments: {
     provider: env.PAYMENT_PROVIDER || 'paystack',
     paystackSecretKey: env.PAYSTACK_SECRET_KEY || '',
+    // Paystack signs webhooks with the account's main secret key (sk_...). Needed when PAYSTACK_SECRET_KEY is a restricted key (rk_...).
+    paystackWebhookSecret: env.PAYSTACK_WEBHOOK_SECRET || env.PAYSTACK_SECRET_KEY || '',
     flutterwaveSecretKey: env.FLUTTERWAVE_SECRET_KEY || '',
     flutterwaveWebhookHash: env.FLUTTERWAVE_WEBHOOK_HASH || '',
   },

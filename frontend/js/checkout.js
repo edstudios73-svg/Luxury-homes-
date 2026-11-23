@@ -86,13 +86,33 @@ function onlinePanel(v) {
   return `<section class="pay glass ps" aria-labelledby="pay-title">
     <header><p class="eyebrow">Secure payment</p><h1 id="pay-title">Pay securely with ${esc(name)}</h1>
       <p class="lede-s">You'll pay on ${esc(name)}'s secure page, then come straight back here for your booking confirmation and receipt.</p></header>
-    ${retry ? `<p class="note note--error">${icon('alert')}<span>Your last payment was not completed and no money was taken. You can try again.</span></p>` : ''}
+    ${retry ? `<p class="note note--error">${icon('alert')}<span>Your last payment did not go through and no money was taken. Try again, choose another way to pay on ${esc(name)}'s page, or send Mobile Money directly below.</span></p>` : ''}
+    ${(v.methods.notices || []).map((n) => {
+      const t = (iso) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Accra' }).format(new Date(iso));
+      const live = new Date(n.start) <= new Date();
+      const net = n.network === 'VODAFONE' ? 'Telecel' : n.network === 'AT' ? 'AT Money' : n.network || 'Mobile Money';
+      return `<p class="note note--warn">${icon('alert')}<span><b>${esc(net)} ${net === 'Mobile Money' ? '' : 'MoMo '}${live ? 'is under maintenance' : `maintenance from ${esc(t(n.start))} GMT`}${n.end ? ` until about ${esc(t(n.end))} GMT` : ''}.</b> ${live ? 'Payments on it may fail, so please use' : 'Pay before then, or use'} another wallet (Telecel Cash, AT Money), a card or bank on ${esc(name)}'s page.</span></p>`;
+    }).join('')}
     <div class="ps-box">
       <div class="ps-amount"><span>Total to pay</span><strong>${money(v.amount, true)}</strong><small>${esc(v.description || '')}</small></div>
       <div id="pay-error" aria-live="assertive"></div>
       <button class="btn btn--lg btn--block ps-btn" type="button" id="card-pay">${icon('shield')} Pay ${money(v.amount, true)} with ${esc(name)}</button>
       <p class="ps-trust">${icon('shield')}<span>Pay by Mobile Money, card or bank on ${esc(name)}'s page. We never see your card details or MoMo PIN. Your booking is confirmed automatically once the payment goes through.</span></p>
     </div>
+    <details class="ps-help"${retry ? ' open' : ''}><summary>${icon('info')} Paying with Mobile Money? Read this</summary>
+      <ol>
+        <li>Choose your network and enter the MoMo number <b>registered on your phone</b>.</li>
+        <li>A prompt appears on your phone. Enter your MoMo PIN <b>within about a minute</b>.</li>
+        <li><b>MTN: no prompt?</b> Dial <b>*170#</b> → <b>My Wallet</b> → <b>My Approvals</b>, and approve the payment there.</li>
+        <li>Make sure the wallet has enough money for the amount and is within your daily limit.</li>
+        <li>If you see <b>"Unable to perform transaction"</b>, try another wallet or network, or pay by card or bank.</li>
+      </ol></details>
+    ${retry && (v.methods.momo || v.methods.bank) ? `<details class="ps-other" open><summary>Still not working? Send Mobile Money directly</summary>
+      <div class="mcards" role="tablist" aria-label="Payment method">
+        ${v.methods.momo ? `<button type="button" role="tab" class="mcard" data-method="momo" aria-selected="true"><span class="mcard__art"><img src="/assets/brand/pay/mtn-momo.webp" alt=""><img src="/assets/brand/pay/telecel-cash.webp" alt=""></span><span class="mcard__label">Send MoMo</span></button>` : ''}
+        ${v.methods.bank ? `<button type="button" role="tab" class="mcard" data-method="bank" aria-selected="${v.methods.momo ? 'false' : 'true'}"><span class="mcard__art">${icon('building')}</span><span class="mcard__label">Bank transfer</span></button>` : ''}
+      </div>
+      <div id="method-body">${bodyFor(v.methods.momo ? 'momo' : 'bank', v)}</div></details>` : ''}
   </section>`;
 }
 

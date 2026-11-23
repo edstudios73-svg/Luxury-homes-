@@ -91,6 +91,27 @@ async function sessionRow(reference) {
   return await one('SELECT * FROM payment_sessions WHERE reference = :reference', { reference });
 }
 
+let statusCache = { at: 0, notices: [] };
+/** Ghana Mobile Money maintenance or incidents on Paystack's status page, happening now or within 2 hours. */
+export async function paymentNotices(now = Date.now()) {
+  if (now - statusCache.at < 5 * 60_000) return statusCache.notices;
+  let notices = [];
+  try {
+    const res = await fetch('https://status.paystack.com/api/v2/summary.json', { signal: AbortSignal.timeout(4000) });
+    const d = await res.json();
+    const items = [...(d.activeMaintenances || []).map((m) => ({ ...m, kind: 'maintenance' })), ...(d.activeIncidents || []).map((m) => ({ ...m, kind: 'incident' }))];
+    notices = items.filter((m) => /ghana/i.test(m.name || '') && /(mtn|telecel|vodafone|airtel|\bat\b|mobile money|momo)/i.test(m.name || ''))
+      .map((m) => {
+        const start = new Date(m.start || m.started || now).getTime();
+        const end = m.duration ? start + Number(m.duration) * 60_000 : null;
+        return { name: m.name, kind: m.kind, start: new Date(start).toISOString(), end: end ? new Date(end).toISOString() : null, network: (/(mtn|telecel|vodafone|airtel|\bat\b)/i.exec(m.name) || [''])[0].toUpperCase() };
+      })
+      .filter((n) => (!n.end || new Date(n.end).getTime() > now) && new Date(n.start).getTime() - now < 2 * 3600_000);
+  } catch { notices = statusCache.notices; }
+  statusCache = { at: now, notices };
+  return notices;
+}
+
 /** What the checkout page shows. Contains no guest contact details. */
 export async function sessionView(reference) {
   const s = await sessionRow(reference);
@@ -144,6 +165,7 @@ export async function sessionView(reference) {
       bank: bank ? { bank_name: bank.bank_name, account_name: bank.account_name, account_number: bank.account_number, branch: bank.branch || '', swift: bank.swift || '' } : null,
       card: cardAvailable(),
       card_provider: cardAvailable() ? activeProvider().name : null,
+      notices: cardAvailable() ? await paymentNotices() : [],
     },
     payment: claim ? {
       status: claim.status, network: claim.sender_network, sender: claim.provider === 'momo_manual' ? mask(claim.sender_number) : claim.sender_number,

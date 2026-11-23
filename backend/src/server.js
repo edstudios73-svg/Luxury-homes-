@@ -71,7 +71,7 @@ const CSP = [
   "form-action 'self'",
   "object-src 'none'",
   "manifest-src 'self'",
-  "worker-src 'none'",
+  "worker-src 'self'", // the admin's notification service worker
   ...(config.isProduction ? ['upgrade-insecure-requests'] : []),
 ].join('; ');
 

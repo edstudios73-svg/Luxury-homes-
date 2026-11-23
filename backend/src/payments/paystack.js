@@ -22,6 +22,17 @@ async function call(method, path, body) {
   return json.data;
 }
 
+/** Read-only Paystack API call (used by the admin's Paystack tab and the payout watcher). */
+export async function paystackApi(pathAndQuery) {
+  const res = await fetch(BASE + pathAndQuery, {
+    headers: { Authorization: `Bearer ${config.payments.paystackSecretKey}` },
+    signal: AbortSignal.timeout(15_000),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || json.status === false) throw new Error(json.message || `Paystack responded ${res.status}`);
+  return json;
+}
+
 export const paystack = {
   name: 'paystack',
   isConfigured: () => Boolean(config.payments.paystackSecretKey),

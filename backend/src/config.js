@@ -59,6 +59,12 @@ export const config = {
     flutterwaveSecretKey: env.FLUTTERWAVE_SECRET_KEY || '',
     flutterwaveWebhookHash: env.FLUTTERWAVE_WEBHOOK_HASH || '',
   },
+  // Web Push for staff notifications (keys generated once; public key is shared with browsers).
+  push: {
+    publicKey: env.VAPID_PUBLIC_KEY || '',
+    privateKey: env.VAPID_PRIVATE_KEY || '',
+    subject: env.VAPID_SUBJECT || env.APP_URL || 'https://aurelia-residence-zeta.vercel.app',
+  },
   email: {
     provider: env.EMAIL_PROVIDER || 'log',
     resendApiKey: env.RESEND_API_KEY || '',

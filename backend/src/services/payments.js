@@ -7,6 +7,7 @@ import { randomToken } from '../lib/security.js';
 import { activeProvider, getProvider } from '../payments/index.js';
 import { confirmBooking, holdDeadline } from './bookings.js';
 import { nextReceiptNumber, sessionForBooking } from './checkout.js';
+import { notifyStaff } from './push.js';
 import { notify, sendEmailLater } from './notifications.js';
 
 export async function initializePayment(booking, user) {
@@ -128,7 +129,18 @@ export async function verifyPayment(reference) {
       await run("UPDATE bookings SET status = 'pending_payment', updated_at = now() WHERE id = :id AND status = 'payment_processing'", { id: current.booking_id });
     }
   });
-  if (notifyConfirmed) audit(null, 'booking.confirmed', 'booking', payment.booking_id, { payment: reference });
+  if (notifyConfirmed) {
+    audit(null, 'booking.confirmed', 'booking', payment.booking_id, { payment: reference });
+    const x = await one(`SELECT p.amount, p.channel, b.guest_name, b.reference, pr.name AS property FROM payments p JOIN bookings b ON b.id = p.booking_id
+                         JOIN properties pr ON pr.id = b.property_id WHERE p.id = :id`, { id: payment.id });
+    const how = { mobile_money: 'Mobile Money', card: 'card', bank: 'bank', bank_transfer: 'bank transfer' }[x.channel] || 'Paystack';
+    await notifyStaff('payments', {
+      title: `GHS ${(x.amount / 100).toLocaleString('en-GH', { minimumFractionDigits: 2 })} received via Paystack`,
+      body: `${x.guest_name} paid by ${how} for ${x.property} (${x.reference}). It will be paid out to your account tomorrow.`,
+      url: '/admin#money/paystack',
+      tag: `payment-${reference}`,
+    });
+  }
   if (lostDates) sendEmailLater({ to: (await one('SELECT guest_email FROM bookings WHERE id = :id', { id: payment.booking_id })).guest_email, subject: 'Your payment will be refunded', text: 'Your payment arrived after your reservation expired and the dates were no longer available. A full refund has been requested and our team will process it shortly.\n\nAurelia Residence' });
   return await outcome(payment.id);
 }

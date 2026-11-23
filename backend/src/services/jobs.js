@@ -2,6 +2,7 @@
 import { run } from '../db/index.js';
 import { completeFinishedStays, expireUnpaidHolds } from './bookings.js';
 import { reconcileProcessingPayments } from './payments.js';
+import { checkPayouts } from './payouts.js';
 
 let running = false;
 
@@ -10,6 +11,7 @@ export async function runMaintenance() {
   running = true;
   try {
     await reconcileProcessingPayments();
+    await checkPayouts();
     const expired = await expireUnpaidHolds();
     const completed = await completeFinishedStays();
     await run("DELETE FROM sessions WHERE expires_at <= now()");

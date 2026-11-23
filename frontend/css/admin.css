@@ -514,3 +514,27 @@ div.row { cursor: default; }
 .pst__live.is-live::before { background: var(--success); }
 .pst__time { font-size: 0.6875rem; color: var(--grey-dim); margin-right: auto; }
 .pst .row__main small + small { color: var(--grey-dim); }
+
+/* Payout countdown */
+.payout { display: grid; gap: 4px; padding: 16px; border-radius: 16px; border: 1px solid rgba(201, 179, 138, 0.45);
+  background: linear-gradient(160deg, rgba(201, 179, 138, 0.14), rgba(201, 179, 138, 0.03)); }
+.payout__top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.payout__label { font-size: 0.625rem; letter-spacing: 0.18em; text-transform: uppercase; color: var(--champagne); font-weight: 700; }
+.payout__est { font-size: 0.625rem; padding: 2px 8px; border-radius: var(--r-pill); border: 1px solid rgba(201, 179, 138, 0.5); color: var(--champagne); }
+.payout__amount { font-family: var(--font-display); font-size: 2rem; line-height: 1.1; color: var(--white); }
+.payout__clock { font-family: var(--font-display); font-size: 1.5rem; color: var(--champagne); font-variant-numeric: tabular-nums; }
+.payout__note { font-size: 0.6875rem; color: var(--grey); }
+.payout--clear { display: flex; gap: 12px; align-items: center; border-color: rgba(185, 220, 194, 0.35); background: rgba(185, 220, 194, 0.05); }
+.payout--clear .payout__label { color: var(--success); }
+.payout__ico { flex: none; width: 34px; height: 34px; border-radius: 50%; border: 1px solid rgba(185, 220, 194, 0.5); display: grid; place-items: center; color: var(--success); }
+.payout__ico .icon { width: 16px; height: 16px; }
+.payout__title { font-size: 0.875rem; font-weight: 600; }
+/* Notifications */
+.ntf__row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--adm-line); background: rgba(0, 0, 0, 0.25); }
+.ntf__row strong { display: block; font-size: 0.875rem; }
+.ntf__row small { display: block; font-size: 0.71875rem; color: var(--grey); margin-top: 2px; line-height: 1.45; }
+.ntf__topics { display: grid; gap: 8px; }
+.ntf__topics .check { align-items: flex-start; }
+.ntf__topics .check span { display: grid; gap: 1px; }
+.ntf__topics b { font-size: 0.8125rem; font-weight: 600; }
+.ntf__topics small { font-size: 0.6875rem; color: var(--grey); }

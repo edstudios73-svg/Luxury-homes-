@@ -419,3 +419,31 @@ test('admin bookings list shows paid bookings only', async () => {
   assert.ok(refs.includes(paid.booking.reference), 'paid booking listed');
   assert.ok(!refs.includes(unpaid.booking.reference), 'unpaid reservation hidden');
 });
+
+test('a long stay over New Year (28 Dec to 7 Jan) can be booked', async () => {
+  const p = await createProperty({ slug: 'new-year', overlap: true });
+  resetRateLimits();
+  const r = await call('/api/bookings', { method: 'POST', body: { property: p.slug, check_in: '2026-12-28', check_out: '2027-01-07', guests: 2, guest_name: 'New Year Guest', guest_email: 'newyear@example.com', guest_phone: '+233241234567', accept_policies: true } });
+  assert.equal(r.status, 201);
+  assert.equal(r.json.booking.nights, 10);
+});
+
+test('payout schedule: paid today, paid out tomorrow at the usual time', async () => {
+  const { expectedPayout, usualPayoutMinute } = await import('../src/services/payouts.js');
+  const minute = usualPayoutMinute([{ createdAt: '2026-11-23T00:49:30Z' }, { createdAt: '2026-11-21T00:49:03Z' }, { createdAt: '2026-11-08T00:47:21Z' }]);
+  assert.equal(minute, 49);
+  assert.equal(expectedPayout('2026-11-22T20:44:42Z', minute).toISOString(), '2026-11-23T00:49:00.000Z');
+  assert.equal(usualPayoutMinute([]), 50, 'default when there is no history');
+});
+
+test('admin devices can turn notifications on and off', async () => {
+  const cookie = await staffCookie('notify@example.com', ['bookings.manage']);
+  const sub = { endpoint: 'https://push.example.com/send/abc123', keys: { p256dh: 'BPublicKeyForTest', auth: 'authsecret' } };
+  assert.equal((await call('/api/admin/push/subscribe', { method: 'POST', body: { subscription: sub } })).status, 401);
+  const on = await call('/api/admin/push/subscribe', { method: 'POST', cookie, body: { subscription: sub, topics: ['orders', 'payouts', 'nonsense'] } });
+  assert.deepEqual(on.json.topics, ['orders', 'payouts']);
+  assert.deepEqual((await call('/api/admin/push/status', { method: 'POST', cookie, body: { endpoint: sub.endpoint } })).json, { subscribed: true, topics: ['orders', 'payouts'] });
+  assert.equal((await call('/api/admin/push/subscribe', { method: 'POST', cookie, body: { subscription: { endpoint: 'http://insecure' } } })).status, 400);
+  await call('/api/admin/push/unsubscribe', { method: 'POST', cookie, body: { endpoint: sub.endpoint } });
+  assert.equal((await call('/api/admin/push/status', { method: 'POST', cookie, body: { endpoint: sub.endpoint } })).json.subscribed, false);
+});

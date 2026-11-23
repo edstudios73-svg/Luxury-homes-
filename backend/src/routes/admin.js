@@ -13,6 +13,9 @@ import { amenitiesFor, CATEGORIES, feesFor, imagesFor } from '../services/proper
 import { getAllSettings, setSetting } from '../services/settings.js';
 import { deleteImageFile, MAX_UPLOAD_BYTES, saveImage } from '../services/uploads.js';
 import { config } from '../config.js';
+import { paystackApi } from '../payments/paystack.js';
+import { expectedPayout, recentSettlements, usualPayoutMinute } from '../services/payouts.js';
+import { pushConfigured, removeSubscription, saveSubscription, sendTest, subscriptionFor, TOPICS } from '../services/push.js';
 
 export const adminRoutes = new Router();
 const can = requirePermission;
@@ -493,24 +496,14 @@ adminRoutes.post('/bookings/clear-all', can('bookings.manage'), async (ctx) => {
 let paystackCache = { at: 0, data: null };
 const OURS = (t) => /^AR-[A-Z0-9]{4}-[A-Z0-9]{4}-/.test(t.reference || '') || Boolean(t.metadata?.booking_reference);
 
-async function paystackGet(pathAndQuery) {
-  const res = await fetch(`https://api.paystack.co${pathAndQuery}`, {
-    headers: { Authorization: `Bearer ${config.payments.paystackSecretKey}` },
-    signal: AbortSignal.timeout(15_000),
-  });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok || json.status === false) throw new Error(json.message || `Paystack responded ${res.status}`);
-  return json;
-}
-
 adminRoutes.get('/paystack', can('reports.view'), async (ctx) => {
   if (config.payments.provider !== 'paystack' || !config.payments.paystackSecretKey) {
     return { connected: false };
   }
   if (paystackCache.data && Date.now() - paystackCache.at < 60_000 && ctx.query.get('fresh') !== '1') return paystackCache.data;
   const [balance, ...pages] = await Promise.all([
-    paystackGet('/balance').then((j) => j.data).catch(() => null),
-    ...[1, 2, 3, 4, 5].map((n) => paystackGet(`/transaction?status=success&perPage=100&page=${n}`).then((j) => j.data).catch(() => [])),
+    paystackApi('/balance').then((j) => j.data).catch(() => null),
+    ...[1, 2, 3, 4, 5].map((n) => paystackApi(`/transaction?status=success&perPage=100&page=${n}`).then((j) => j.data).catch(() => [])),
   ]);
   const seen = new Set();
   const txs = pages.flat().filter((t) => t && OURS(t) && !seen.has(t.id) && seen.add(t.id));
@@ -535,6 +528,26 @@ adminRoutes.get('/paystack', can('reports.view'), async (ctx) => {
       booking: b ? { property: b.property_name, check_in: b.check_in, check_out: b.check_out, nights: b.nights, status: b.status } : null,
     };
   }).sort((x, y) => String(y.paid_at).localeCompare(String(x.paid_at)));
+  // Payouts: each day's payments reach the account the next day at the usual payout time.
+  const settlements = await recentSettlements(20).catch(() => []);
+  const minute = usualPayoutMinute(settlements);
+  const paidOut = Object.fromEntries(settlements.filter((x) => x.status === 'success').map((x) => [String(x.settlement_date).slice(0, 10), x]));
+  for (const it of items) {
+    const due = expectedPayout(it.paid_at, minute);
+    const settled = paidOut[due.toISOString().slice(0, 10)];
+    it.payout = settled
+      ? { status: 'paid', at: settled.createdAt, settlement_id: settled.id }
+      : { status: due > new Date() ? 'scheduled' : 'processing', at: due.toISOString() };
+  }
+  const pending = items.filter((x) => x.payout.status !== 'paid').sort((x, y) => x.payout.at.localeCompare(y.payout.at));
+  const nextAt = pending[0]?.payout.at || null;
+  const nextGroup = nextAt ? pending.filter((x) => x.payout.at === nextAt) : [];
+  const payouts = {
+    usual_time_utc: `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`,
+    next: nextAt ? { at: nextAt, amount: nextGroup.reduce((t, x) => t + x.net, 0), count: nextGroup.length, status: nextGroup[0].payout.status } : null,
+    pending_amount: pending.reduce((t, x) => t + x.net, 0),
+    recent: settlements.slice(0, 8).map((x) => ({ id: x.id, status: x.status, amount: x.total_amount, fees: x.total_fees || 0, date: String(x.settlement_date).slice(0, 10), at: x.createdAt })),
+  };
   const month = new Date().toISOString().slice(0, 7);
   const sum = (list, k) => list.reduce((s, x) => s + x[k], 0);
   const thisMonth = items.filter((x) => String(x.paid_at).startsWith(month));
@@ -544,10 +557,41 @@ adminRoutes.get('/paystack', can('reports.view'), async (ctx) => {
     balance: balance ? balance.map((b) => ({ currency: b.currency, amount: b.balance })) : null,
     totals: { count: items.length, gross: sum(items, 'amount'), fees: sum(items, 'fees'), net: sum(items, 'net'), month_gross: sum(thisMonth, 'amount'), month_count: thisMonth.length },
     items,
+    payouts,
     fetched_at: new Date().toISOString(),
   };
   paystackCache = { at: Date.now(), data };
   return data;
+});
+
+// ------------------------------------------------------------------ Notifications (Web Push)
+adminRoutes.get('/push', requireStaff, async () => ({ configured: pushConfigured(), public_key: config.push.publicKey, topics: TOPICS }));
+
+adminRoutes.post('/push/status', requireStaff, async (ctx) => {
+  const { endpoint } = await readJson(ctx.req);
+  if (typeof endpoint !== 'string') return { subscribed: false };
+  const s = await subscriptionFor(endpoint);
+  return s ? { subscribed: true, topics: s.topics } : { subscribed: false };
+});
+
+adminRoutes.post('/push/subscribe', requireStaff, async (ctx) => {
+  const { subscription: sub, topics } = await readJson(ctx.req);
+  if (!sub || typeof sub.endpoint !== 'string' || !/^https:\/\//.test(sub.endpoint) || !sub.keys?.p256dh || !sub.keys?.auth) throw badRequest('This browser did not provide a valid subscription.');
+  const saved = await saveSubscription(ctx.user.id, { ...sub, userAgent: String(ctx.req.headers['user-agent'] || '').slice(0, 200) }, Array.isArray(topics) ? topics : TOPICS);
+  audit(ctx.user.id, 'push.subscribe', 'user', ctx.user.id, { topics: saved });
+  return { subscribed: true, topics: saved };
+});
+
+adminRoutes.post('/push/unsubscribe', requireStaff, async (ctx) => {
+  const { endpoint } = await readJson(ctx.req);
+  if (typeof endpoint === 'string') await removeSubscription(endpoint);
+  return { subscribed: false };
+});
+
+adminRoutes.post('/push/test', requireStaff, async (ctx) => {
+  const { endpoint } = await readJson(ctx.req);
+  await sendTest(String(endpoint || ''));
+  return { sent: true };
 });
 
 // ------------------------------------------------------------------ Invoices

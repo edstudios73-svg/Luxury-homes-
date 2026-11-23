@@ -1,5 +1,6 @@
 // Reservation lifecycle: create (temporary hold) → pay → confirm, plus expiry, cancellation and completion.
 import { config } from '../config.js';
+import { notifyStaff } from './push.js';
 import { all, audit, isConflictError, one, run, savepoint, sqlNow, transaction } from '../db/index.js';
 import { checkInMoment, todayIso } from '../lib/dates.js';
 import { badRequest, conflict, HttpError } from '../lib/http.js';
@@ -240,6 +241,13 @@ export async function confirmBooking(bookingId) {
     link: `/bookings?booking=${b.reference}`,
   });
   await bookingEmail('confirmed', bookingId);
+  const info = await one('SELECT b.reference, b.guest_name, b.check_in, b.check_out, b.nights, b.total_amount, p.name AS property FROM bookings b JOIN properties p ON p.id = b.property_id WHERE b.id = :id', { id: bookingId });
+  await notifyStaff('orders', {
+    title: `New booking: ${info.property}`,
+    body: `${info.guest_name} · ${info.check_in} to ${info.check_out} (${info.nights} night${info.nights === 1 ? '' : 's'}) · GHS ${(info.total_amount / 100).toLocaleString('en-GH')}`,
+    url: `/admin#bookings/q=${encodeURIComponent(info.reference)}`,
+    tag: `order-${info.reference}`,
+  });
   return true;
 }
 

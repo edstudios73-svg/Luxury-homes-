@@ -539,6 +539,44 @@ async function moneyView({ view, arg }) {
     : emptyState({ title: 'No payments yet', text: 'Verified payments and their receipts appear here.' });
 }
 
+// ---------------------------------------------------------------- Payout countdown
+const fmtLeft = (ms) => {
+  if (ms <= 0) return 'any moment now';
+  const s = Math.floor(ms / 1000);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return h ? `${h}h ${String(m).padStart(2, '0')}m ${String(s % 60).padStart(2, '0')}s` : `${m}m ${String(s % 60).padStart(2, '0')}s`;
+};
+function payoutCard(d) {
+  const p = d.payouts;
+  if (!p) return '';
+  if (!p.next) {
+    return `<div class="payout payout--clear"><span class="payout__ico">${icon('check')}</span><div><p class="payout__label">Next payout</p>
+      <p class="payout__title">All website payments have been paid out</p><p class="payout__note">Paystack pays out daily at about ${esc(p.usual_time_utc)} GMT.</p></div></div>`;
+  }
+  const at = new Date(p.next.at);
+  const day = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Accra' }).format(at);
+  return `<div class="payout"><div class="payout__top"><p class="payout__label">Next payout to your bank / MoMo</p><span class="payout__est">${p.next.status === 'processing' ? 'Due now' : 'Estimated'}</span></div>
+    <p class="payout__amount">${money(p.next.amount, true)}</p>
+    <p class="payout__clock" data-payout-at="${esc(p.next.at)}">${esc(fmtLeft(at - Date.now()))}</p>
+    <p class="payout__note">${esc(day)} GMT · from ${plural(p.next.count, 'payment')} · based on your usual payout time (${esc(p.usual_time_utc)} GMT)</p></div>`;
+}
+const payoutChip = (po) => (!po ? '<span class="badge badge--success">Paid</span>'
+  : po.status === 'paid' ? '<span class="badge badge--success">Paid out</span>'
+    : `<span class="badge badge--pending" data-payout-at="${esc(po.at)}" data-short>${esc(fmtLeft(new Date(po.at) - Date.now()).replace(/ \d+s$/, ''))}</span>`);
+let payoutTimer;
+function startPayoutClock(box) {
+  clearInterval(payoutTimer);
+  payoutTimer = setInterval(() => {
+    const els = box.querySelectorAll('[data-payout-at]');
+    if (!els.length || !document.body.contains(box)) { clearInterval(payoutTimer); return; }
+    els.forEach((el) => {
+      const left = new Date(el.dataset.payoutAt) - Date.now();
+      el.textContent = el.hasAttribute('data-short') ? `Payout ${fmtLeft(left).replace(/ \d+s$/, '')}` : fmtLeft(left);
+    });
+  }, 1000);
+}
+
 // ---------------------------------------------------------------- Paystack: this website's payments, live
 const CHANNEL = { mobile_money: 'Mobile Money', card: 'Card', bank: 'Bank', bank_transfer: 'Bank transfer', ussd: 'USSD', qr: 'QR' };
 async function paystackView(box, fresh = false) {
@@ -558,17 +596,23 @@ async function paystackView(box, fresh = false) {
       <span class="pst__time">Updated ${esc(when(d.fetched_at))}</span>
       <button class="btn btn--outline btn--sm" type="button" data-pst-refresh>${icon('refresh')} Refresh</button></div>
     <div class="kpis">
-      ${kpi('Paystack balance', bal ? ghs(bal.amount) : '—', bal ? 'Waiting to be paid out' : 'Not available for this key')}
+      ${kpi('On its way to you', ghs(d.payouts?.pending_amount || 0), `Paystack balance ${bal ? ghs(bal.amount) : '—'}`)}
       ${kpi('Received via website', ghs(d.totals.gross), plural(d.totals.count, 'payment'))}
       ${kpi('This month', ghs(d.totals.month_gross), plural(d.totals.month_count, 'payment'))}
       ${kpi('You keep', ghs(d.totals.net), `After ${ghs(d.totals.fees)} Paystack fees`)}
     </div>
+    ${payoutCard(d)}
     <p class="adm-meta">Successful payments made through this website only. Payments from your other apps on the same Paystack account are not included. The balance is your whole Paystack account's balance.</p>
     ${d.items.length ? `<div class="rows" id="pst-list">${d.items.map((x, i) => `<button class="row" type="button" data-tx="${i}">
       <span class="row__main"><strong>${esc(x.payer.name || x.payer.email || 'Guest')}</strong><small>${esc(x.booking?.property || x.booking_reference)} · ${esc(when(x.paid_at))}</small><small>${esc(CHANNEL[x.channel] || x.channel || '')} · ${esc(x.method)}</small></span>
-      <span class="row__side"><b>${ghs(x.amount)}</b><span class="badge badge--success">Paid</span></span></button>`).join('')}</div>`
+      <span class="row__side"><b>${ghs(x.amount)}</b>${payoutChip(x.payout)}</span></button>`).join('')}</div>`
     : emptyState({ title: 'No website payments yet', text: 'Successful Paystack payments from this website appear here.' })}
+    ${d.payouts?.recent?.length ? `<section class="adm-sec"><div class="adm-sec__head"><h2>Recent payouts to your account</h2></div><div class="rows rows--flat">${d.payouts.recent.map((s) => `<div class="row">
+      <span class="row__main"><strong>${ghs(s.amount)}</strong><small>${esc(when(s.at))}${s.fees ? ` · ${ghs(s.fees)} fees` : ''}</small></span>
+      <span class="row__side"><span class="badge badge--${s.status === 'success' ? 'success' : 'pending'}">${s.status === 'success' ? 'Paid out' : esc(s.status)}</span></span></div>`).join('')}</div>
+      <p class="adm-meta">Payouts cover your whole Paystack account, including your other apps.</p></section>` : ''}
   </div>`;
+  startPayoutClock(box);
   box.querySelector('[data-pst-refresh]').addEventListener('click', () => paystackView(box, true));
   box.querySelector('#pst-list')?.addEventListener('click', (e) => {
     const r = e.target.closest('[data-tx]');
@@ -589,7 +633,8 @@ async function paystackView(box, fresh = false) {
           <dt>Date and time</dt><dd>${esc(when(x.paid_at))}</dd>
           <dt>Booking</dt><dd class="mono">${esc(x.booking_reference)}</dd>
           ${x.booking ? `<dt>Residence</dt><dd>${esc(x.booking.property)}</dd><dt>Stay</dt><dd>${dateRangeLabel(x.booking.check_in, x.booking.check_out)}</dd>` : ''}
-          <dt>Paystack ID</dt><dd class="mono">${esc(x.id)}</dd></dl></div>
+          <dt>Paystack ID</dt><dd class="mono">${esc(x.id)}</dd>
+          <dt>Payout</dt><dd>${x.payout.status === 'paid' ? `Paid out ${esc(when(x.payout.at))}` : `Expected ${esc(when(x.payout.at))}`}</dd></dl></div>
         <div class="sheet__actions">${x.booking ? `<button class="btn btn--block" type="button" data-open-booking="${esc(x.booking_reference)}">${icon('calendar')} Open booking</button>` : ''}</div></div>`,
     });
     m.el.classList.add('modal--sheet');
@@ -1403,6 +1448,17 @@ async function staff({ view }) {
 async function settings({ view }) {
   const s = await api.get('/admin/settings');
   view.innerHTML = `<div>${head('Settings', 'Company details shown on the website, and booking policy.')}
+    <section class="editor-section glass ntf" id="ntf"><h2>Notifications</h2>
+      <p class="muted">Get an alert on this phone or computer, even when the admin is closed.</p>
+      <div class="ntf__row"><div><strong id="ntf-state">Checking…</strong><small id="ntf-hint"></small></div>
+        <label class="nr-pub"><input type="checkbox" id="ntf-on"><span class="nr-pub__sw"></span></label></div>
+      <div class="ntf__topics">
+        <label class="check"><input type="checkbox" value="orders" checked> <span><b>New paid bookings</b><small>Guest, residence, dates and amount</small></span></label>
+        <label class="check"><input type="checkbox" value="payments" checked> <span><b>Paystack payments received</b><small>Who paid, how much and how (MoMo, card or bank)</small></span></label>
+        <label class="check"><input type="checkbox" value="payouts" checked> <span><b>Payouts to your bank / MoMo</b><small>When Paystack sends your money to your account</small></span></label>
+      </div>
+      <div class="button-row"><button class="btn btn--outline btn--sm" type="button" id="ntf-test" disabled>${icon('bell')} Send a test notification</button></div>
+    </section>
     <form class="editor" id="settings-form" novalidate>
       <section class="editor-section glass"><h2>Contact details</h2><p class="muted">Shown in the footer and on the contact page. Leave a field empty to hide it.</p>
         <div class="form-row form-row--2"><div class="field"><label for="company_name">Company name</label><input class="input" id="company_name" name="company_name" required value="${esc(s.company_name)}"></div>
@@ -1444,6 +1500,7 @@ async function settings({ view }) {
       <section class="editor-section glass"><h2>Frequently asked questions</h2><div id="faq-rows" style="display:grid;gap:var(--space-3)"></div><div><button class="btn btn--outline btn--sm" type="button" id="add-faq">${icon('plus')} Add question</button></div></section>
       <div class="sticky-actions glass"><span class="small muted">Changes apply immediately on the website.</span><button class="btn" type="submit">Save settings</button></div>
     </form></div>`;
+  initNotifications();
   // Plain-language summary of the booking dates, updated as the fields change.
   const bwNow = $('#bw-now');
   const fmt = (iso) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`));
@@ -1484,6 +1541,67 @@ async function settings({ view }) {
       try { await api.put('/admin/settings', payload); toast('Settings saved', 'success'); } catch (err) { if (err.details) showFieldErrors(form, err.details); toast(err.message, 'error'); }
     });
   });
+}
+
+// ---------------------------------------------------------------- Notifications on this device (Web Push)
+const b64ToBytes = (b64) => {
+  const pad = '='.repeat((4 - (b64.length % 4)) % 4);
+  const raw = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)));
+};
+
+async function initNotifications() {
+  const state = $('#ntf-state');
+  const hint = $('#ntf-hint');
+  const toggle = $('#ntf-on');
+  const test = $('#ntf-test');
+  const boxes = $$('.ntf__topics input');
+  const topics = () => boxes.filter((b) => b.checked).map((b) => b.value);
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const show = (on, text, sub = '') => { toggle.checked = on; state.textContent = text; hint.textContent = sub; test.disabled = !on; };
+  if (!supported) {
+    toggle.disabled = true;
+    show(false, 'Not available in this browser', ios && !standalone
+      ? 'On iPhone: tap Share → Add to Home Screen, open "Aurelia Admin" from your home screen, then turn this on.'
+      : 'Use Chrome, Edge, Firefox or Safari (on iPhone, from the Home Screen app).');
+    return;
+  }
+  const cfg = await api.get('/admin/push').catch(() => ({ configured: false }));
+  if (!cfg.configured) { toggle.disabled = true; show(false, 'Not set up on the server yet'); return; }
+  const reg = await navigator.serviceWorker.register('/js/admin-sw.js', { scope: '/js/' });
+  let sub = await reg.pushManager.getSubscription();
+  if (sub) {
+    const st = await api.post('/admin/push/status', { endpoint: sub.endpoint }).catch(() => ({ subscribed: false }));
+    if (st.subscribed) { boxes.forEach((b) => { b.checked = st.topics.includes(b.value); }); show(true, 'On for this device', 'You can choose what to be told about below.'); } else show(false, 'Off for this device');
+  } else show(false, Notification.permission === 'denied' ? 'Blocked in this browser' : 'Off for this device', Notification.permission === 'denied' ? 'Allow notifications for this site in your browser settings, then try again.' : '');
+
+  const save = async () => {
+    if (!sub) return;
+    const res = await api.post('/admin/push/subscribe', { subscription: sub.toJSON(), topics: topics() });
+    boxes.forEach((b) => { b.checked = res.topics.includes(b.value); });
+  };
+  toggle.addEventListener('change', async () => {
+    toggle.disabled = true;
+    try {
+      if (toggle.checked) {
+        const perm = await Notification.requestPermission();
+        if (perm !== 'granted') { show(false, 'Permission not given', 'Allow notifications when your browser asks, or in its settings.'); return; }
+        sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(cfg.public_key) });
+        await save();
+        show(true, 'On for this device', 'You will get alerts even when the admin is closed.');
+        toast('Notifications are on for this device', 'success');
+      } else {
+        if (sub) { await api.post('/admin/push/unsubscribe', { endpoint: sub.endpoint }).catch(() => {}); await sub.unsubscribe().catch(() => {}); sub = null; }
+        show(false, 'Off for this device');
+      }
+    } catch (err) { toast(err.message || 'Notifications could not be turned on', 'error'); show(Boolean(sub), sub ? 'On for this device' : 'Off for this device'); } finally { toggle.disabled = false; }
+  });
+  boxes.forEach((b) => b.addEventListener('change', () => save().then(() => toast('Notification choices saved', 'success')).catch((err) => toast(err.message, 'error'))));
+  test.addEventListener('click', () => withLoading(test, async () => {
+    try { await api.post('/admin/push/test', { endpoint: sub?.endpoint }); toast('Test sent. It should appear in a few seconds.', 'success'); } catch (err) { toast(err.message, 'error'); }
+  }));
 }
 
 // ======================================================================== Start

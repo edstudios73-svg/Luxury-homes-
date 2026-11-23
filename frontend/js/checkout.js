@@ -90,8 +90,9 @@ function onlinePanel(v) {
     ${(v.methods.notices || []).map((n) => {
       const t = (iso) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Accra' }).format(new Date(iso));
       const live = new Date(n.start) <= new Date();
-      const net = n.network === 'VODAFONE' ? 'Telecel' : n.network === 'AT' ? 'AT Money' : n.network || 'Mobile Money';
-      return `<p class="note note--warn">${icon('alert')}<span><b>${esc(net)} ${net === 'Mobile Money' ? '' : 'MoMo '}${live ? 'is under maintenance' : `maintenance from ${esc(t(n.start))} GMT`}${n.end ? ` until about ${esc(t(n.end))} GMT` : ''}.</b> ${live ? 'Payments on it may fail, so please use' : 'Pay before then, or use'} another wallet (Telecel Cash, AT Money), a card or bank on ${esc(name)}'s page.</span></p>`;
+      const net = { MTN: 'MTN MoMo', TELECEL: 'Telecel Cash', VODAFONE: 'Telecel Cash', AT: 'AT Money', AIRTEL: 'AT Money' }[n.network] || 'Mobile Money';
+      const alt = net === 'Mobile Money' ? 'a card or bank' : `${['MTN MoMo', 'Telecel Cash', 'AT Money'].filter((w) => w !== net).join(' or ')}, a card or bank`;
+      return `<p class="note note--warn">${icon('alert')}<span><b>${esc(net)} ${live ? 'is under maintenance' : `has maintenance from ${esc(t(n.start))} GMT`}${n.end ? ` until about ${esc(t(n.end))} GMT` : ''}.</b> ${live ? 'Payments on it may fail, so please use' : 'Pay before then, or use'} ${esc(alt)} on ${esc(name)}'s page.</span></p>`;
     }).join('')}
     <div class="ps-box">
       <div class="ps-amount"><span>Total to pay</span><strong>${money(v.amount, true)}</strong><small>${esc(v.description || '')}</small></div>

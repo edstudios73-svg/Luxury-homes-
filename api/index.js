@@ -29,6 +29,14 @@ function ensureReady() {
   return ready;
 }
 
+/** Vercel's built-in waitUntil (the same hook the @vercel/functions package wraps). */
+function keepAlive(promise) {
+  try {
+    const ctx = globalThis[Symbol.for('@vercel/request-context')]?.get?.();
+    if (ctx?.waitUntil) ctx.waitUntil(promise);
+  } catch { /* not on Vercel: the promise still runs */ }
+}
+
 export default async function handler(req, res) {
   const url = new URL(req.url, 'http://localhost');
 
@@ -108,7 +116,10 @@ export default async function handler(req, res) {
 
   if (config.databaseUrl && Date.now() - lastMaintenance > 60_000) {
     lastMaintenance = Date.now();
-    runMaintenance().catch((err) => console.error('[jobs]', err.message));
+    const job = runMaintenance().catch((err) => console.error('[jobs]', err.message));
+    // Keep the function alive until the background work finishes. Without this, Vercel pauses the
+    // function as soon as the response is sent and the Paystack calls time out.
+    keepAlive(job);
   }
   return handleApi(req, res, url);
 }

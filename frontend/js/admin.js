@@ -579,6 +579,46 @@ function startPayoutClock(box) {
 
 // ---------------------------------------------------------------- Paystack: this website's payments, live
 const CHANNEL = { mobile_money: 'Mobile Money', card: 'Card', bank: 'Bank', bank_transfer: 'Bank transfer', ussd: 'USSD', qr: 'QR' };
+/** Why a Paystack attempt did not go through, in plain words, from Paystack's own log. */
+function attemptReason(x) {
+  const steps = x.steps.map((s) => s.message).join(' | ');
+  const net = x.network ? x.network.replace(/^Vodafone$/i, 'Telecel') : 'The network';
+  if (/resend OTP/i.test(steps) || (/Waiting for customer to submit OTP/i.test(steps) && !/submitted OTP/i.test(steps))) return 'Waited for the one-time code (OTP), then gave up';
+  if (/unable to perform transaction/i.test(x.gateway_response)) return `${net} refused the payment`;
+  if (/in progress|timed? ?out|pending/i.test(x.gateway_response)) return `${net} did not confirm the payment in time`;
+  if (/not approved|declined|insufficient/i.test(x.gateway_response)) return x.gateway_response;
+  if (x.channel === 'bank_transfer') return 'Chose bank transfer, did not send it';
+  if (x.channel === 'card' && x.status === 'abandoned') return 'Opened card payment, did not finish';
+  if (x.channel === 'mobile_money' && x.status === 'abandoned') return 'Started Mobile Money, did not approve';
+  if (x.status === 'abandoned') return 'Opened Paystack, did not pay';
+  return x.gateway_response || 'Did not go through';
+}
+
+async function attemptsView(sec, when) {
+  if (!sec) return;
+  const body = (html) => { sec.querySelector('.loader, .rows, .empty, .adm-meta')?.remove(); sec.insertAdjacentHTML('beforeend', html); };
+  let d;
+  try { d = await api.get('/admin/paystack/attempts?days=3'); } catch { body('<p class="adm-meta">Could not load the attempts from Paystack right now.</p>'); return; }
+  // Hide attempts whose booking was paid in the end.
+  // One row per booking (its latest try), with the number of tries.
+  const latest = new Map();
+  for (const x of d.items || []) {
+    if (x.booking && ['confirmed', 'completed'].includes(x.booking.status)) continue;
+    const k = x.booking_reference;
+    if (latest.has(k)) latest.get(k).tries += 1; else latest.set(k, { ...x, tries: 1 });
+  }
+  const open = [...latest.values()];
+  if (!open.length) { body('<p class="adm-meta">No failed or unfinished payments.</p>'); return; }
+  body(`<div class="rows rows--flat">${open.map((x) => {
+    const name = x.booking?.guest_name || x.payer || 'Guest';
+    const phone = x.booking?.phone || '';
+    return `<div class="row">
+      <span class="row__main"><strong>${esc(name)}</strong><small>${esc(attemptReason(x))}${x.tries > 1 ? ` · ${x.tries} tries` : ''}</small><small>${esc(x.booking?.property || x.booking_reference)} · ${esc(when(x.created_at))}</small></span>
+      <span class="row__side"><b>${money(x.amount, true)}</b>${phone ? `<span class="person__act"><a class="round" href="https://wa.me/${esc(waNumber(phone))}" target="_blank" rel="noopener" aria-label="WhatsApp ${esc(name)}">${icon('whatsapp')}</a><a class="round" href="tel:${esc(phone.replace(/[^+\d]/g, ''))}" aria-label="Call ${esc(name)}">${icon('phone')}</a></span>` : ''}</span></div>`;
+  }).join('')}</div>
+  <p class="adm-meta">From Paystack's own records. No money was taken for these. Call the client to help them finish, or ask them to send Mobile Money directly from their booking link.</p>`);
+}
+
 async function paystackView(box, fresh = false) {
   box.innerHTML = '<div class="loader"><span class="spinner"></span><span>Fetching from Paystack…</span></div>';
   let d;
@@ -611,8 +651,10 @@ async function paystackView(box, fresh = false) {
       <span class="row__main"><strong>${ghs(s.amount)}</strong><small>${esc(when(s.at))}${s.fees ? ` · ${ghs(s.fees)} fees` : ''}</small></span>
       <span class="row__side"><span class="badge badge--${s.status === 'success' ? 'success' : 'pending'}">${s.status === 'success' ? 'Paid out' : esc(s.status)}</span></span></div>`).join('')}</div>
       <p class="adm-meta">Payouts cover your whole Paystack account, including your other apps.</p></section>` : ''}
+    <section class="adm-sec" id="pst-attempts"><div class="adm-sec__head"><h2>Didn't go through · last 3 days</h2></div><div class="loader"><span class="spinner"></span><span>Checking Paystack…</span></div></section>
   </div>`;
   startPayoutClock(box);
+  attemptsView(box.querySelector('#pst-attempts'), when);
   box.querySelector('[data-pst-refresh]').addEventListener('click', () => paystackView(box, true));
   box.querySelector('#pst-list')?.addEventListener('click', (e) => {
     const r = e.target.closest('[data-tx]');

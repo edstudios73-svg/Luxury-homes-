@@ -518,6 +518,17 @@ adminRoutes.get('/paystack/attempts', can('reports.view'), async (ctx) => {
       steps: (tl?.history || []).map((h) => ({ type: h.type, message: h.message, time: h.time })),
     };
   }));
+  // Guest name, phone and booking state from our records, so staff can call the client.
+  const refs = [...new Set(items.map((x) => x.booking_reference))];
+  const rows = refs.length
+    ? await all(`SELECT b.reference, b.guest_name, b.guest_phone, b.status, p.name AS property FROM bookings b JOIN properties p ON p.id = b.property_id
+                 WHERE b.reference IN (${refs.map((_, i) => `:r${i}`).join(', ')})`, Object.fromEntries(refs.map((r, i) => [`r${i}`, r])))
+    : [];
+  const byRef = Object.fromEntries(rows.map((r) => [r.reference, r]));
+  for (const x of items) {
+    const b = byRef[x.booking_reference];
+    x.booking = b ? { guest_name: b.guest_name, phone: b.guest_phone, status: b.status, property: b.property } : null;
+  }
   return { connected: true, days, items };
 });
 

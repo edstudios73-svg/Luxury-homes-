@@ -538,3 +538,19 @@ div.row { cursor: default; }
 .ntf__topics .check span { display: grid; gap: 1px; }
 .ntf__topics b { font-size: 0.8125rem; font-weight: 600; }
 .ntf__topics small { font-size: 0.6875rem; color: var(--grey); }
+
+/* Website order of residences */
+.ord { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.ord__item { display: grid; grid-template-columns: 1.5rem 52px 1fr auto; align-items: center; gap: 0.7rem; padding: 0.6rem 0.7rem; border-radius: 14px; border: 1px solid var(--glass-border); background: rgba(255, 255, 255, 0.03); }
+.ord__n { font-weight: 700; color: var(--champagne); text-align: center; font-variant-numeric: tabular-nums; }
+.ord__img { width: 52px; height: 52px; border-radius: 10px; overflow: hidden; background: rgba(255, 255, 255, 0.06); }
+.ord__img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ord__body { min-width: 0; display: grid; gap: 2px; }
+.ord__body strong { font-size: 0.875rem; line-height: 1.3; overflow-wrap: anywhere; }
+.ord__body small { color: var(--grey); font-size: 0.75rem; }
+.ord__jump { display: flex; flex-wrap: wrap; gap: 0.2rem 0.8rem; }
+.ord__jump .text-btn { font-size: 0.72rem; padding: 0; }
+.ord__btns { display: grid; gap: 0.35rem; }
+.ord__btns .round:disabled { opacity: 0.3; }
+.icon--up { transform: rotate(180deg); }
+.ord__bar { position: sticky; bottom: calc(76px + env(safe-area-inset-bottom)); margin-top: 1rem; }

@@ -447,3 +447,32 @@ test('admin devices can turn notifications on and off', async () => {
   await call('/api/admin/push/unsubscribe', { method: 'POST', cookie, body: { endpoint: sub.endpoint } });
   assert.equal((await call('/api/admin/push/status', { method: 'POST', cookie, body: { endpoint: sub.endpoint } })).json.subscribed, false);
 });
+
+test('admin: website order of residences, and bookings open up to the last check-in date', async () => {
+  const a = await createProperty({ slug: 'order-a', name: 'Order A' });
+  const b = await createProperty({ slug: 'order-b', name: 'Order B' });
+  const c = await createProperty({ slug: 'order-c', name: 'Order C' });
+  const cookie = await staffCookie('order.admin@example.com', ['properties.manage']);
+  assert.equal((await call('/api/admin/properties/order', { method: 'PUT', body: { ids: [c.id] } })).status, 401);
+  assert.equal((await call('/api/admin/properties/order', { method: 'PUT', cookie, body: { ids: [c.id, c.id] } })).status, 400);
+  assert.equal((await call('/api/admin/properties/order', { method: 'PUT', cookie, body: { ids: [c.id, 999999] } })).status, 400);
+  // C first, A second, B last among the three.
+  assert.equal((await call('/api/admin/properties/order', { method: 'PUT', cookie, body: { ids: [c.id, a.id, b.id] } })).status, 200);
+  const list = await call('/api/admin/properties/order', { cookie });
+  assert.deepEqual(list.json.slice(0, 3).map((r) => r.id), [c.id, a.id, b.id]);
+  const site = (await call('/api/properties')).json.items.map((r) => r.slug);
+  assert.deepEqual(site.slice(0, 3), ['order-c', 'order-a', 'order-b']);
+  await run('UPDATE properties SET pin_order = NULL');
+
+  // Rolling window: from today to the last check-in date, about 8 months ahead.
+  const last = isoDays(245);
+  await run("INSERT INTO settings (key, value) VALUES ('booking_window_end', :v) ON CONFLICT (key) DO UPDATE SET value = excluded.value", { v: JSON.stringify(last) });
+  try {
+    const w = (await call(`/api/properties/${a.slug}/availability?months=12`)).json;
+    assert.equal(w.earliest_check_in, isoDays(0));
+    assert.equal(w.last_check_in, last);
+    assert.equal(w.to, isoDays(246), 'the calendar reaches the checkout after the last check-in');
+  } finally {
+    await run("DELETE FROM settings WHERE key = 'booking_window_end'");
+  }
+});

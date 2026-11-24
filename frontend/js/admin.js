@@ -828,9 +828,10 @@ async function invoiceEditor(view, inv, bookingRef) {
 async function properties(ctx) {
   if (ctx.arg === 'new') return newResidence(ctx.view);
   if (/^\d+$/.test(ctx.arg || '')) return propertyEditor(ctx);
+  if (ctx.arg === 'order') return reorderResidences(ctx.view);
   const p = hashParams(ctx.arg);
   const filters = [['', 'All'], ['published', 'Live'], ['draft', 'Drafts'], ['unpublished', 'Hidden'], ['archived', 'Archived']];
-  ctx.view.innerHTML = `<div class="adm-page">${head('Residences', '', `<a class="btn btn--sm" href="#properties/new">${icon('plus')} Add</a>`)}
+  ctx.view.innerHTML = `<div class="adm-page">${head('Residences', '', `<a class="btn btn--outline btn--sm" href="#properties/order">${icon('grid')} Reorder</a><a class="btn btn--sm" href="#properties/new">${icon('plus')} Add</a>`)}
     <div class="seg" role="tablist">${filters.map(([k, l]) => `<a class="seg__item" href="#properties/${k ? `status=${k}` : ''}" ${(p.get('status') || '') === k ? 'aria-current="true"' : ''}>${l}</a>`).join('')}</div>
     <div id="prop-list"><div class="loader"><span class="spinner"></span></div></div></div>`;
   const rows = await api.get(`/admin/properties${toQuery({ status: p.get('status') })}`);
@@ -841,6 +842,44 @@ async function properties(ctx) {
         <small>${plural(r.upcoming, 'upcoming stay')}</small></span>
       <span class="home__go">${icon('edit')}</span></a>`).join('')}</div>`
     : emptyState({ title: 'No residences here', text: 'Add a residence to start taking bookings.', action: '<a class="btn btn--sm" href="#properties/new">Add residence</a>' });
+}
+
+/** The order residences show on the website: move them up or down, then save. */
+async function reorderResidences(view) {
+  view.innerHTML = `<div class="adm-page">${head('Website order', 'The first residence shows first on the website and on the home page.', '<a class="btn btn--outline btn--sm" href="#properties">Cancel</a>')}
+    <div id="ord-list"><div class="loader"><span class="spinner"></span></div></div></div>`;
+  let list = await api.get('/admin/properties/order');
+  const saved = JSON.stringify(list.map((r) => r.id));
+  const box = view.querySelector('#ord-list');
+  const paint = () => {
+    const dirty = JSON.stringify(list.map((r) => r.id)) !== saved;
+    box.innerHTML = `<ol class="ord">${list.map((r, i) => `<li class="ord__item">
+        <span class="ord__n">${i + 1}</span>
+        <span class="ord__img">${r.cover ? `<img src="${esc(safeUrl(r.cover))}" alt="" loading="lazy" decoding="async">` : ''}</span>
+        <span class="ord__body"><strong>${esc(r.name)}</strong><small>${esc(r.area || r.city || '')}${r.status === 'published' ? '' : ` · ${esc(r.status === 'unpublished' ? 'Hidden' : r.status === 'draft' ? 'Draft' : r.status)}`}</small>
+          <span class="ord__jump">${i ? `<button type="button" class="text-btn" data-top="${i}">Move to top</button>` : ''}${i < list.length - 1 ? `<button type="button" class="text-btn" data-bottom="${i}">Move to bottom</button>` : ''}</span></span>
+        <span class="ord__btns"><button type="button" class="round" data-up="${i}" aria-label="Move ${esc(r.name)} up" ${i ? '' : 'disabled'}>${icon('chevron-down', 'icon--up')}</button>
+          <button type="button" class="round" data-down="${i}" aria-label="Move ${esc(r.name)} down" ${i < list.length - 1 ? '' : 'disabled'}>${icon('chevron-down')}</button></span></li>`).join('')}</ol>
+      <div class="ord__bar"><button class="btn btn--block" type="button" id="ord-save" ${dirty ? '' : 'disabled'}>${dirty ? 'Save order' : 'Order saved'}</button></div>`;
+  };
+  const move = (from, to) => { const [x] = list.splice(from, 1); list.splice(to, 0, x); paint(); };
+  box.addEventListener('click', async (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.up) move(+b.dataset.up, +b.dataset.up - 1);
+    else if (b.dataset.down) move(+b.dataset.down, +b.dataset.down + 1);
+    else if (b.dataset.top) move(+b.dataset.top, 0);
+    else if (b.dataset.bottom) move(+b.dataset.bottom, list.length - 1);
+    else if (b.id === 'ord-save') {
+      b.disabled = true; b.textContent = 'Saving…';
+      try {
+        await api.put('/admin/properties/order', { ids: list.map((r) => r.id) });
+        toast('Order saved. The website shows it within a few minutes.');
+        location.hash = 'properties';
+      } catch (err) { toast(err.message, 'error'); b.disabled = false; b.textContent = 'Save order'; }
+    }
+  });
+  paint();
 }
 
 // ======================================================================== Analytics

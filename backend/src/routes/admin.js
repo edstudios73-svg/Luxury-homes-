@@ -167,6 +167,33 @@ adminRoutes.get('/properties', can('properties.manage'), async (ctx) => {
   );
 });
 
+// The order residences appear in on the website (pin_order). Residences without a position come after,
+// newest first.
+adminRoutes.get('/properties/order', can('properties.manage'), async () => {
+  return await all(
+    `SELECT p.id, p.name, p.area, p.city, p.status, p.pin_order,
+       (SELECT url FROM property_images i WHERE i.property_id = p.id ORDER BY is_cover DESC, sort_order LIMIT 1) AS cover
+     FROM properties p WHERE p.status <> 'archived'
+     ORDER BY (p.pin_order IS NULL), p.pin_order, p.pinned DESC, p.featured DESC, p.created_at DESC, p.id`,
+  );
+});
+
+adminRoutes.put('/properties/order', can('properties.manage'), async (ctx) => {
+  const body = await readJson(ctx.req);
+  const ids = Array.isArray(body.ids) ? body.ids.map(Number) : [];
+  if (!ids.length || ids.length > 500 || ids.some((n) => !Number.isInteger(n) || n <= 0) || new Set(ids).size !== ids.length) {
+    throw badRequest('Send the residences in the order you want them.');
+  }
+  const found = await all(`SELECT id FROM properties WHERE id IN (${ids.map((_, i) => `:i${i}`).join(', ')})`, Object.fromEntries(ids.map((id, i) => [`i${i}`, id])));
+  if (found.length !== ids.length) throw badRequest('One of these residences no longer exists. Reload the page and try again.');
+  await transaction(async () => {
+    await run('UPDATE properties SET pin_order = NULL WHERE pin_order IS NOT NULL');
+    for (const [i, id] of ids.entries()) await run('UPDATE properties SET pin_order = :n WHERE id = :id', { n: i + 1, id });
+  });
+  audit(ctx.user.id, 'property.reorder', 'property', null, { ids });
+  return { ok: true };
+});
+
 adminRoutes.get('/properties/:id', can('properties.manage'), async (ctx) => {
   const p = await one('SELECT * FROM properties WHERE id = :id', { id: Number(ctx.params.id) });
   if (!p) throw notFound('Property not found.');

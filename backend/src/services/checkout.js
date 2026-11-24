@@ -15,6 +15,7 @@ import { badRequest, conflict, notFound } from '../lib/http.js';
 import { randomToken } from '../lib/security.js';
 import { activeProvider } from '../payments/index.js';
 import { confirmBooking, holdDeadline } from './bookings.js';
+import { notifyStaff } from './push.js';
 import { sendEmailLater } from './notifications.js';
 import { getAllSettings, getSetting } from './settings.js';
 
@@ -225,6 +226,14 @@ export async function submitTransfer(reference, input) {
     await run("UPDATE payment_sessions SET status = 'submitted', updated_at = now() WHERE id = :id", { id: s.id });
   });
   audit(null, `payment.${provider}_submitted`, 'payment', paymentId, { network });
+  // Phone alert so staff can check the wallet and approve quickly.
+  const who = await one('SELECT b.reference, b.guest_name FROM bookings b WHERE b.id = :id', { id: s.booking_id });
+  await notifyStaff('payments', {
+    title: `Check your ${method === 'bank' ? 'bank account' : 'MoMo'}: ${cedis(s.amount)} sent directly`,
+    body: `${who.guest_name} says they sent ${cedis(s.amount)} ${method === 'bank' ? `from ${sender} (${network})` : `from ${NETWORKS[network]} ${sender}`} for ${who.reference}. Approve it in Payments → To verify.`,
+    url: '/admin#money/verify',
+    tag: `verify-${paymentId}`,
+  });
   const staff = (await getAllSettings()).contact_email;
   if (staff) {
     const booking = await one('SELECT reference FROM bookings WHERE id = :id', { id: s.booking_id });

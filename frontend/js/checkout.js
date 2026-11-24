@@ -83,6 +83,8 @@ const ONLINE_NAME = { paystack: 'Paystack', flutterwave: 'Flutterwave', 'dev-san
 function onlinePanel(v) {
   const name = ONLINE_NAME[v.methods.card_provider] || 'our payment partner';
   const retry = v.payment && ['failed', 'abandoned'].includes(v.payment.status) && !MANUAL.includes(v.payment.provider);
+  // Any earlier Paystack attempt that did not go through, including one left waiting for a code or prompt.
+  const tried = v.payment && v.payment.status !== 'success' && !MANUAL.includes(v.payment.provider);
   return `<section class="pay glass ps" aria-labelledby="pay-title">
     <header><p class="eyebrow">Secure payment</p><h1 id="pay-title">Pay securely with ${esc(name)}</h1>
       <p class="lede-s">You'll pay on ${esc(name)}'s secure page, then come straight back here for your booking confirmation and receipt.</p></header>
@@ -100,15 +102,17 @@ function onlinePanel(v) {
       <button class="btn btn--lg btn--block ps-btn" type="button" id="card-pay">${icon('shield')} Pay ${money(v.amount, true)} with ${esc(name)}</button>
       <p class="ps-trust">${icon('shield')}<span>Pay by Mobile Money, card or bank on ${esc(name)}'s page. We never see your card details or MoMo PIN. Your booking is confirmed automatically once the payment goes through.</span></p>
     </div>
-    <details class="ps-help"${retry ? ' open' : ''}><summary>${icon('info')} Paying with Mobile Money? Read this</summary>
+    <details class="ps-help"${tried ? ' open' : ''}><summary>${icon('info')} Paying with Mobile Money? Read this</summary>
       <ol>
-        <li>Choose your network and enter the MoMo number <b>registered on your phone</b>.</li>
-        <li>A prompt appears on your phone. Enter your MoMo PIN <b>within about a minute</b>.</li>
+        <li>Choose your network and enter the MoMo number <b>registered on your phone</b>. Check the number carefully: the code is sent to it.</li>
+        <li>If ${esc(name)} asks for a <b>one-time code</b>, it comes by SMS and can take <b>up to 2–3 minutes</b> when networks are busy. Keep ${esc(name)}'s page open while you wait; do not press back.</li>
+        <li>Then a prompt appears on your phone. Enter your MoMo PIN <b>within about a minute</b>.</li>
         <li><b>MTN: no prompt?</b> Dial <b>*170#</b> → <b>My Wallet</b> → <b>My Approvals</b>, and approve the payment there.</li>
         <li>Make sure the wallet has enough money for the amount and is within your daily limit.</li>
         <li>If you see <b>"Unable to perform transaction"</b>, try another wallet or network, or pay by card or bank.</li>
+        <li><b>Code or prompt still not coming?</b> Send Mobile Money directly below instead. No code is needed, and we confirm your booking as soon as we see the money.</li>
       </ol></details>
-    ${retry && (v.methods.momo || v.methods.bank) ? `<details class="ps-other" open><summary>Still not working? Send Mobile Money directly</summary>
+    ${v.methods.momo || v.methods.bank ? `<details class="ps-other"${tried ? ' open' : ''}><summary>Code or prompt not coming? Send Mobile Money directly</summary>
       <div class="mcards" role="tablist" aria-label="Payment method">
         ${v.methods.momo ? `<button type="button" role="tab" class="mcard" data-method="momo" aria-selected="true"><span class="mcard__art"><img src="/assets/brand/pay/mtn-momo.webp" alt=""><img src="/assets/brand/pay/telecel-cash.webp" alt=""></span><span class="mcard__label">Send MoMo</span></button>` : ''}
         ${v.methods.bank ? `<button type="button" role="tab" class="mcard" data-method="bank" aria-selected="${v.methods.momo ? 'false' : 'true'}"><span class="mcard__art">${icon('building')}</span><span class="mcard__label">Bank transfer</span></button>` : ''}

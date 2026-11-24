@@ -496,6 +496,31 @@ adminRoutes.post('/bookings/clear-all', can('bookings.manage'), async (ctx) => {
 let paystackCache = { at: 0, data: null };
 const OURS = (t) => /^AR-[A-Z0-9]{4}-[A-Z0-9]{4}-/.test(t.reference || '') || Boolean(t.metadata?.booking_reference);
 
+// Payment attempts that did not go through (failed or abandoned), with Paystack's step-by-step log,
+// so staff can see where clients get stuck (code not entered, prompt not approved, network refused...).
+adminRoutes.get('/paystack/attempts', can('reports.view'), async (ctx) => {
+  if (config.payments.provider !== 'paystack' || !config.payments.paystackSecretKey) return { connected: false, items: [] };
+  const days = Math.min(Math.max(Number(ctx.query.get('days')) || 3, 1), 14);
+  const from = new Date(Date.now() - days * 86_400_000).toISOString();
+  const pages = await Promise.all([1, 2, 3].map((n) => paystackApi(`/transaction?perPage=100&page=${n}&from=${from}`).then((j) => j.data).catch(() => [])));
+  const seen = new Set();
+  const list = pages.flat().filter((t) => t && OURS(t) && t.status !== 'success' && !seen.has(t.id) && seen.add(t.id))
+    .sort((a, b) => String(b.created_at || b.createdAt).localeCompare(String(a.created_at || a.createdAt))).slice(0, 25);
+  const items = await Promise.all(list.map(async (t) => {
+    const tl = await paystackApi(`/transaction/timeline/${t.id}`).then((j) => j.data).catch(() => null);
+    const a = t.authorization || {};
+    return {
+      id: t.id, reference: t.reference, booking_reference: t.metadata?.booking_reference || String(t.reference).split('-').slice(0, 3).join('-'),
+      amount: t.amount, status: t.status, channel: t.channel, created_at: t.created_at || t.createdAt,
+      gateway_response: t.gateway_response || '', network: a.bank || '', last4: a.last4 || '',
+      payer: [t.customer?.first_name, t.customer?.last_name].filter(Boolean).join(' ') || t.customer?.email || '',
+      time_spent: tl?.time_spent ?? null, attempts: tl?.attempts ?? null, errors: tl?.errors ?? null, success: tl?.success ?? null,
+      steps: (tl?.history || []).map((h) => ({ type: h.type, message: h.message, time: h.time })),
+    };
+  }));
+  return { connected: true, days, items };
+});
+
 adminRoutes.get('/paystack', can('reports.view'), async (ctx) => {
   if (config.payments.provider !== 'paystack' || !config.payments.paystackSecretKey) {
     return { connected: false };

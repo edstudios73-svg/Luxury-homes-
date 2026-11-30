@@ -516,3 +516,76 @@ html { overflow-x: clip; }
 .pq-foot__sub a, .pq-foot__base a { color: var(--soft-white); border-bottom: 1px solid rgba(201, 179, 138, 0.45); transition: color var(--dur-2) var(--ease); }
 .pq-foot__sub a:hover, .pq-foot__base a:hover { color: var(--pq-gold); }
 @media (min-width: 900px) { .pq-foot__in { grid-template-columns: 1.5fr 1fr 1fr 0.9fr; } }
+
+/* =========================================================== Map v4: controls */
+.pq-uber__map .maplibregl-ctrl-group { display: none !important; }
+.pq-ctrls { position: absolute; z-index: 7; right: 10px; top: calc(env(safe-area-inset-top) + 62px); display: grid; gap: 8px; justify-items: end; }
+.pq-ctrls__zoom { display: grid; border-radius: 16px; overflow: hidden; }
+.pq-ctrls__zoom button { width: 44px; height: 44px; display: grid; place-items: center; color: var(--white); transition: background var(--dur-1) var(--ease); }
+.pq-ctrls__zoom button + button { border-top: 1px solid var(--line); }
+.pq-ctrls__zoom button:active, .pq-ctrls__me:active { background: rgba(255, 255, 255, 0.12); }
+.pq-ctrls__zoom .icon { width: 18px; height: 18px; }
+.pq-ctrls__me { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 16px; color: var(--grey); }
+.pq-ctrls__me svg { width: 19px; height: 19px; }
+.pq-ctrls__me[aria-pressed="true"] { color: #4c9bff; }
+.pq-ctrls__me.is-follow { color: #fff; background: #2f7ff0 !important; border-color: transparent; }
+.pq-uber.is-nav .pq-ctrls { top: auto; bottom: calc(110px + env(safe-area-inset-bottom)); }
+@media (min-width: 900px) { .pq-ctrls { top: 74px; right: 16px; } .pq-uber.is-nav .pq-ctrls { bottom: 24px; } }
+.pq-live-badge { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; padding: 0 0.8rem; border-radius: var(--r-pill); font-size: 0.72rem; font-weight: 700; color: #8fc1ff; letter-spacing: 0.04em; }
+.pq-live-badge[hidden] { display: none; }
+.pq-live-badge i { width: 8px; height: 8px; border-radius: 50%; background: #4c9bff; box-shadow: 0 0 0 0 rgba(76, 155, 255, 0.6); animation: pq-live 1.6s infinite; }
+@keyframes pq-live { 0% { box-shadow: 0 0 0 0 rgba(76, 155, 255, 0.6); } 70% { box-shadow: 0 0 0 9px rgba(76, 155, 255, 0); } 100% { box-shadow: 0 0 0 0 rgba(76, 155, 255, 0); } }
+
+/* Price pins with a tiny photo; they pop in one after another */
+.pq-pin > .pq-pin__in { padding: 3px 10px 3px 3px; gap: 6px; animation: pq-pop 0.7s var(--ease-out) both; transform-origin: bottom center; }
+.pq-pin__in img { width: 24px; height: 24px; border-radius: 50%; object-fit: cover; border: 1.5px solid rgba(0, 0, 0, 0.15); }
+.pq-pin::after { animation: pq-fadein 0.4s 0.6s both; }
+.pq-pin.is-on > .pq-pin__in { box-shadow: 0 0 0 4px rgba(201, 179, 138, 0.35), 0 12px 26px -8px rgba(0, 0, 0, 0.8); }
+@keyframes pq-pop { 0% { transform: translateY(14px) scale(0.3); opacity: 0; } 60% { transform: translateY(-4px) scale(1.08); opacity: 1; } 100% { transform: none; } }
+@keyframes pq-fadein { from { opacity: 0; } }
+
+/* Destination: the property's photo in a gold pin that drops in and pulses */
+.pq-dest { width: auto; height: auto; background: none; box-shadow: none; transform: none; border-radius: 0; display: block; }
+.pq-dest__in { position: relative; display: block; width: 58px; height: 70px; animation: pq-drop 0.9s var(--ease-out) both; transform-origin: bottom center; }
+.pq-dest__pic { position: absolute; left: 0; top: 0; width: 58px; height: 58px; border-radius: 50% 50% 50% 6px; transform: rotate(-45deg); background: var(--pq-gold); padding: 3px; box-shadow: 0 16px 30px -10px rgba(0, 0, 0, 0.85); overflow: hidden; }
+.pq-dest__pic img, .pq-dest__pic b { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 50% 50% 50% 4px; object-fit: cover; transform: rotate(45deg) scale(1.35); font-family: var(--font-display); font-size: 1.4rem; color: var(--black); background: #222; }
+.pq-dest__pic b { background: var(--pq-gold-2); transform: rotate(45deg); }
+.pq-dest__ring { position: absolute; left: 50%; bottom: -6px; width: 26px; height: 12px; margin-left: -13px; border-radius: 50%; background: rgba(201, 179, 138, 0.45); animation: pq-ring 1.8s var(--ease-out) infinite; }
+@keyframes pq-drop { 0% { transform: translateY(-60px) scale(0.6); opacity: 0; } 55% { transform: translateY(4px) scale(1.04); opacity: 1; } 75% { transform: translateY(-3px); } 100% { transform: none; } }
+@keyframes pq-ring { 0% { transform: scale(0.6); opacity: 0.9; } 100% { transform: scale(2.6); opacity: 0; } }
+
+/* Your location: blue dot with a soft pulse and a heading cone */
+.pq-me { width: 22px; height: 22px; background: none; border: 0; box-shadow: none; }
+.pq-me::before { inset: -14px; }
+.pq-me__dot { position: absolute; inset: 0; border-radius: 50%; background: #4c9bff; border: 3px solid #fff; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5); }
+.pq-me__cone { position: absolute; left: 50%; top: 50%; width: 70px; height: 70px; margin: -35px 0 0 -35px; opacity: 0; transition: transform 0.6s var(--ease-out), opacity 0.4s; background: conic-gradient(from -30deg at 50% 50%, rgba(76, 155, 255, 0.45), rgba(76, 155, 255, 0) 60deg, transparent 60deg); border-radius: 50%; -webkit-mask: radial-gradient(circle, #000 0 34px, transparent 35px); mask: radial-gradient(circle, #000 0 34px, transparent 35px); }
+.pq-me__cone.is-on { opacity: 1; }
+
+/* Directions panel: a handle to shrink it to a slim bar, like a ride app */
+.pq-route { position: relative; transition: padding var(--dur-3) var(--ease-out); }
+.pq-route__grab { display: grid; place-items: center; width: 100%; height: 16px; margin: -0.5rem 0 -0.35rem; cursor: grab; }
+.pq-route__grab i { width: 40px; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.28); transition: background var(--dur-2) var(--ease); }
+.pq-route__grab:hover i { background: rgba(255, 255, 255, 0.5); }
+.pq-route > * { transition: opacity var(--dur-2) var(--ease); }
+.pq-route.is-min { gap: 0.55rem; padding-bottom: 0.8rem; }
+.pq-route.is-min .pq-route__modes, .pq-route.is-min .pq-route__from, .pq-route.is-min .pq-route__msg, .pq-route.is-min #loc-help, .pq-route.is-min .pq-route__note { display: none; }
+.pq-route.is-min .pq-route__eta { padding: 0.55rem 0.8rem; }
+.pq-route.is-min .pq-route__time strong { font-size: 1.7rem; }
+.pq-route.is-min .pq-route__go .btn { min-height: 42px; }
+
+/* Cards slide up one after another when the map opens */
+.pq-rides .pq-ride { animation: pq-rise 0.7s var(--ease-out) both; }
+.pq-rides .pq-ride:nth-child(1) { animation-delay: 0.9s; }
+.pq-rides .pq-ride:nth-child(2) { animation-delay: 1.02s; }
+.pq-rides .pq-ride:nth-child(3) { animation-delay: 1.14s; }
+.pq-sheet__bar { animation: pq-rise 0.6s 0.8s var(--ease-out) both; }
+.pq-uber__top { animation: pq-down 0.6s 0.2s var(--ease-out) both; }
+.pq-ctrls { animation: pq-fadein 0.6s 1s both; }
+@keyframes pq-rise { from { transform: translateY(26px); opacity: 0; } }
+.pq-turn img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.pq-turn--end { padding: 3px; overflow: hidden; }
+@media (prefers-reduced-motion: reduce) { .pq-pin > .pq-pin__in, .pq-dest__in, .pq-rides .pq-ride, .pq-sheet__bar, .pq-uber__top, .pq-ctrls { animation: none; } .pq-dest__ring, .pq-live-badge i { animation: none; } }
+/* Map credits (i): top-left under the back button, clear of the controls and panels. */
+.pq-uber__map .maplibregl-ctrl-bottom-right { top: calc(env(safe-area-inset-top) + 58px) !important; bottom: auto !important; right: auto !important; left: 4px; }
+@media (min-width: 900px) { .pq-uber__map .maplibregl-ctrl-bottom-right { top: auto !important; bottom: 10px !important; left: auto; right: 10px !important; } }
+.pq-uber.is-nav .pq-uber__map .maplibregl-ctrl-bottom-right { top: auto !important; bottom: calc(100px + env(safe-area-inset-bottom)) !important; }

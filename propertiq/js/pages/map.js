@@ -3,7 +3,7 @@
 // with the time, distance and arrival time, by car or on foot. "Start" turns the page into live
 // navigation with turn-by-turn instructions, so visitors never have to leave for another app.
 import {
-  $, $$, PROPERTIES, distanceKm, distanceText, esc, hasPlace, icon, locateMe, placeLabel, priceText, savedHere,
+  $, $$, PROPERTIES, distanceKm, distanceText, esc, hasPlace, icon, placeLabel, priceText, savedHere,
   specs, toast, typeLabel, urlFor,
 } from '../core.js';
 import { addAreaCircle, createMap } from '../maps.js';
@@ -33,6 +33,7 @@ root.innerHTML = `
     <a class="round-btn pq-float" href="/homes" aria-label="Back to all properties">${icon('chevron-left')}</a>
     <a class="pq-uber__brand pq-float" href="/homes" aria-label="Propertiq, all properties"><img src="/assets/brand/propertiq-logo.webp" alt="Propertiq"><span>${ON_MAP.length} on the map · Accra</span></a>
     <span class="pq-uber__spacer"></span>
+    <button class="pq-live-badge pq-float" type="button" id="live-badge" hidden aria-label="Turn off live location"><i></i>Live</button>
     <div class="pq-styles pq-float" role="group" aria-label="Map style">
       <button type="button" data-style="map" aria-pressed="true">Dark</button><button type="button" data-style="satellite" aria-pressed="false">Satellite</button>
     </div>
@@ -40,10 +41,14 @@ root.innerHTML = `
   <div class="pq-sheet" id="sheet">
     <div class="pq-sheet__bar">
       <span class="pq-sheet__count pq-float"><b>${ON_MAP.length}</b> ${ON_MAP.length === 1 ? 'property' : 'properties'}<span class="pq-phone-only"> · swipe to explore</span></span>
-      <button class="pq-sheet__locate pq-float" type="button" id="locate">${icon('compass')} Where am I?</button>
+      <button class="pq-sheet__locate pq-float" type="button" id="locate">${icon('compass')} Live location</button>
     </div>
     <div class="pq-rides" id="rides">${ON_MAP.map(rideCard).join('')}</div>
     <section class="pq-route pq-float" id="route" hidden aria-live="polite"></section>
+  </div>
+  <div class="pq-ctrls" id="ctrls" aria-label="Map controls">
+    <div class="pq-ctrls__zoom pq-float"><button type="button" data-zoom="1" aria-label="Zoom in">${icon('plus')}</button><button type="button" data-zoom="-1" aria-label="Zoom out">${icon('minus')}</button></div>
+    <button class="pq-ctrls__me pq-float" type="button" id="live-btn" aria-label="Show my live location" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 3.5 3.8 10.3c-.8.3-.7 1.5.1 1.7l6.6 1.5 1.5 6.6c.2.8 1.4.9 1.7.1z" fill="currentColor"/></svg></button>
   </div>
   <div class="pq-navtop pq-float" id="navtop" hidden aria-live="polite"></div>
   <div class="pq-navbar pq-float" id="navbar" hidden></div>`;
@@ -77,8 +82,8 @@ async function start() {
   try {
     const first = ON_MAP.find((p) => p.slug === state.selected) || ON_MAP[0];
     api = await createMap($('#map'), {
-      center: first ? first.location : { lat: 5.6, lng: -0.18 },
-      zoom: 12.4,
+      center: { lat: 5.62, lng: -0.19 },
+      zoom: 9.6,
       base: 'map',
       onStyle: (m) => { addRouteLayers(m); if (lastRoute) drawRoute(lastRoute, { animate: false }); },
     });
@@ -87,13 +92,15 @@ async function start() {
       el.type = 'button';
       el.className = 'pq-pin';
       el.setAttribute('aria-label', `${p.title}, ${priceText(p)}`);
-      el.innerHTML = `<span>${esc(priceText(p, { short: true }).replace('Price on request', 'On request'))}</span>`;
+      const thumb = p.photos?.[0]?.thumb || p.photos?.[0]?.src;
+      el.innerHTML = `<span class="pq-pin__in" style="animation-delay:${(ON_MAP.indexOf(p) * 0.14 + 0.5).toFixed(2)}s">${thumb ? `<img src="${esc(thumb)}" alt="">` : ''}${esc(priceText(p, { short: true }).replace('Price on request', 'On request'))}</span>`;
       el.addEventListener('click', (e) => { e.stopPropagation(); select(p.slug, { scroll: true }); });
       pins.set(p.slug, new api.ml.Marker({ element: el, anchor: 'bottom' }).setLngLat([p.location.lng, p.location.lat]).addTo(api.map));
     }
     if (state.here) showMe(state.here);
+    void first;
     api.map.once('load', () => {
-      fitAll();
+      fitAll({ duration: params.get('directions') === '1' ? 0 : 2200 });
       select(state.selected, { scroll: true, fly: false });
       if (params.get('directions') === '1' && state.selected) openRoute(state.selected);
     });
@@ -111,12 +118,12 @@ const padding = () => {
   return { top: 80, bottom: Math.min(covered + 30, window.innerHeight - 200), left: 40, right: 40 };
 };
 
-function fitAll() {
+function fitAll({ duration = 0 } = {}) {
   if (!api || !ON_MAP.length) return;
   const b = new api.ml.LngLatBounds();
   ON_MAP.forEach((p) => b.extend([p.location.lng, p.location.lat]));
   if (state.here && distanceKm(state.here, ON_MAP[0].location) < 60) b.extend([state.here.lng, state.here.lat]);
-  api.map.fitBounds(b, { padding: padding(), maxZoom: 13.4, duration: 0 });
+  api.map.fitBounds(b, { padding: padding(), maxZoom: 13.4, duration, essential: true });
 }
 
 function select(slug, { scroll = false, fly = true } = {}) {
@@ -133,13 +140,79 @@ function select(slug, { scroll = false, fly = true } = {}) {
   history.replaceState(null, '', url);
 }
 
-function showMe(here) {
+function showMe(here, { accuracy = null, heading = null } = {}) {
   if (!api) return;
-  const el = document.createElement('div');
-  el.className = 'pq-me';
-  el.setAttribute('aria-label', 'You are here');
-  meMarker?.remove();
-  meMarker = new api.ml.Marker({ element: el }).setLngLat([here.lng, here.lat]).addTo(api.map);
+  if (!meMarker) {
+    const el = document.createElement('div');
+    el.className = 'pq-me';
+    el.setAttribute('aria-label', 'You are here');
+    el.innerHTML = '<i class="pq-me__cone"></i><b class="pq-me__dot"></b>';
+    meMarker = new api.ml.Marker({ element: el }).setLngLat([here.lng, here.lat]).addTo(api.map);
+  } else glide(meMarker, here);
+  const cone = meMarker.getElement().querySelector('.pq-me__cone');
+  if (heading != null && !Number.isNaN(heading)) { cone.style.transform = `rotate(${heading}deg)`; cone.classList.add('is-on'); }
+  if (accuracy != null) setAccuracy(here, accuracy);
+}
+// Moves a marker smoothly instead of jumping.
+function glide(marker, to, ms = 800) {
+  const from = marker.getLngLat();
+  const t0 = performance.now();
+  cancelAnimationFrame(marker._glide);
+  const step = (now) => {
+    const k = Math.min(1, (now - t0) / ms);
+    const e = 1 - (1 - k) ** 3;
+    marker.setLngLat([from.lng + (to.lng - from.lng) * e, from.lat + (to.lat - from.lat) * e]);
+    if (k < 1) marker._glide = requestAnimationFrame(step);
+  };
+  marker._glide = requestAnimationFrame(step);
+}
+// A soft blue circle showing how precise the location is.
+let lastAccuracy = null;
+function setAccuracy(here, metresR) {
+  lastAccuracy = { here, metresR };
+  const m = api?.map;
+  if (!m?.getSource('acc')) return;
+  const r = Math.max(8, Math.min(metresR, 400));
+  const pts = [];
+  for (let k = 0; k <= 48; k++) {
+    const a = (k / 48) * 2 * Math.PI;
+    pts.push([here.lng + (r / (111320 * Math.cos((here.lat * Math.PI) / 180))) * Math.cos(a), here.lat + (r / 110540) * Math.sin(a)]);
+  }
+  m.getSource('acc').setData({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [pts] }, properties: {} });
+}
+
+// ------------------------------------------------------------------- Live location
+// Like a ride app: one tap shows the blue dot moving with you and the map following it. Moving the
+// map stops the following; tapping the button again brings you back. "Live" at the top turns it off.
+const live = { watch: null, follow: true };
+async function startLive() {
+  const here = await getMyLocation();
+  if (!here) { toast('Location is not allowed. Tap again and choose Allow.'); return; }
+  state.here = here;
+  showMe(here);
+  fillEtas();
+  live.follow = true;
+  api?.map.flyTo({ center: [here.lng, here.lat], zoom: Math.max(api.map.getZoom(), 14.5), duration: 1400, padding: padding() });
+  if (live.watch == null) {
+    live.watch = navigator.geolocation.watchPosition((pos) => {
+      const h = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+      state.here = h;
+      showMe(h, { accuracy: pos.coords.accuracy, heading: pos.coords.heading });
+      if (live.follow && !nav.on && !state.routing) api?.map.easeTo({ center: [h.lng, h.lat], duration: 800, padding: padding() });
+    }, () => {}, { enableHighAccuracy: true, maximumAge: 3000, timeout: 20000 });
+  }
+  setLiveUi(true);
+}
+function stopLive() {
+  if (live.watch != null) navigator.geolocation.clearWatch(live.watch);
+  live.watch = null;
+  setLiveUi(false);
+}
+function setLiveUi(on) {
+  $('#live-badge').hidden = !on;
+  $('#live-btn').setAttribute('aria-pressed', String(on));
+  $('#live-btn').classList.toggle('is-follow', on && live.follow);
+  $('#locate').innerHTML = `${icon('compass')} ${on ? 'Live location on' : 'Live location'}`;
 }
 
 // ------------------------------------------------------------------- Route drawing
@@ -152,6 +225,10 @@ function addRouteLayers(m) {
   const empty = { type: 'FeatureCollection', features: [] };
   if (!m.getSource('route')) m.addSource('route', { type: 'geojson', data: empty, lineMetrics: true });
   if (!m.getSource('comet')) m.addSource('comet', { type: 'geojson', data: empty });
+  if (!m.getSource('acc')) m.addSource('acc', { type: 'geojson', data: empty });
+  if (!m.getLayer('acc-fill')) m.addLayer({ id: 'acc-fill', type: 'fill', source: 'acc', paint: { 'fill-color': '#4c9bff', 'fill-opacity': 0.12 } });
+  if (!m.getLayer('acc-line')) m.addLayer({ id: 'acc-line', type: 'line', source: 'acc', paint: { 'line-color': '#4c9bff', 'line-opacity': 0.4, 'line-width': 1 } });
+  if (lastAccuracy) setTimeout(() => setAccuracy(lastAccuracy.here, lastAccuracy.metresR));
   if (!m.getLayer('route-glow')) m.addLayer({ id: 'route-glow', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': GOLD, 'line-width': 16, 'line-blur': 10, 'line-opacity': 0.35 } });
   if (!m.getLayer('route-casing')) m.addLayer({ id: 'route-casing', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#0a0a0a', 'line-width': 9, 'line-opacity': 0.75 } });
   if (!m.getLayer('route-line')) m.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-width': 5, 'line-gradient': traceGradient(1) } });
@@ -294,7 +371,9 @@ function renderRoute(p, r = null, msg = '') {
   const t = r ? timeText(r.duration) : null;
   const box = $('#route');
   box.hidden = false;
+  box.classList.toggle('is-min', Boolean(state.routeMin));
   box.innerHTML = `
+    <button class="pq-route__grab" type="button" data-toggle-route aria-label="${state.routeMin ? 'Open directions' : 'Shrink directions'}"><i></i></button>
     <div class="pq-route__head">
       ${photo ? `<img src="${esc(photo.thumb || photo.src)}" alt="">` : `<span class="pq-mono pq-mono--sm"><span>${esc(p.title.charAt(0))}</span></span>`}
       <div class="pq-route__to"><small>Directions to</small><strong>${esc(p.title)}</strong></div>
@@ -333,9 +412,7 @@ async function route(p) {
     renderRoute(p, r);
     showDest(p);
     drawRoute(r);
-    const b = new api.ml.LngLatBounds();
-    r.geometry.coordinates.forEach((c) => b.extend(c));
-    api.map.fitBounds(b, { padding: padding(), maxZoom: 15.5, duration: 900 });
+    fitRoute(r);
   } catch (err) {
     renderRoute(p, null, state.from?.mine && distanceKm(state.from, p.location) > 80
       ? 'You seem to be far from Accra. Pick a starting point in Accra instead.'
@@ -343,13 +420,29 @@ async function route(p) {
   }
 }
 
+function fitRoute(r = lastRoute, duration = 900) {
+  if (!r || !api) return;
+  const b = new api.ml.LngLatBounds();
+  r.geometry.coordinates.forEach((c) => b.extend(c));
+  api.map.fitBounds(b, { padding: padding(), maxZoom: 15.5, duration });
+}
+function toggleRoutePanel(min = !state.routeMin) {
+  state.routeMin = min;
+  const box = $('#route');
+  box.classList.toggle('is-min', min);
+  box.querySelector('[data-toggle-route]')?.setAttribute('aria-label', min ? 'Open directions' : 'Shrink directions');
+  setTimeout(() => fitRoute(lastRoute, 600), 320);
+}
+
 function showDest(p) {
   destMarker?.remove();
   const el = document.createElement('div');
   el.className = 'pq-dest';
-  el.innerHTML = icon('home');
+  const photo = p.photos?.[0]?.thumb || p.photos?.[0]?.src;
+  el.innerHTML = `<span class="pq-dest__in"><span class="pq-dest__ring"></span><span class="pq-dest__pic">${photo ? `<img src="${esc(photo)}" alt="">` : `<b>${esc(p.title.charAt(0))}</b>`}</span></span>`;
+  el.setAttribute('aria-label', p.title);
   destMarker = new api.ml.Marker({ element: el, anchor: 'bottom' }).setLngLat([p.location.lng, p.location.lat]).addTo(api.map);
-  pins.forEach((m, s) => { m.getElement().style.visibility = s === p.slug ? 'hidden' : ''; });
+  pins.forEach((m, s2) => { m.getElement().style.visibility = s2 === p.slug ? 'hidden' : ''; });
   if (!api.map.getSource('area')) addAreaCircle(api.map, p.location, 450);
 }
 
@@ -440,6 +533,7 @@ root.addEventListener('click', (e) => {
   const go = e.target.closest('[data-go]');
   if (go) { openRoute(go.dataset.go); return; }
   if (e.target.closest('[data-close-route]')) { closeRoute(); return; }
+  if (e.target.closest('[data-toggle-route]')) { toggleRoutePanel(); return; }
   if (e.target.closest('[data-allow-location]')) { const q = ON_MAP.find((x) => x.slug === state.selected); if (q) useMyLocation(q); return; }
   if (e.target.closest('[data-start-nav]')) { startNav(); return; }
   const p = ON_MAP.find((x) => x.slug === state.selected);
@@ -462,13 +556,23 @@ root.addEventListener('click', (e) => {
   const card = e.target.closest('.pq-ride');
   if (card && !e.target.closest('a, button')) select(card.dataset.slug);
 });
-$('#locate').addEventListener('click', async () => {
-  try {
-    state.here = await locateMe();
-    showMe(state.here);
-    api?.map.flyTo({ center: [state.here.lng, state.here.lat], zoom: 13, padding: padding() });
-    fillEtas();
-  } catch (err) { toast(err.message); }
+$('#locate').addEventListener('click', () => (live.watch == null ? startLive() : stopLive()));
+$('#live-badge').addEventListener('click', stopLive);
+$('#live-btn').addEventListener('click', () => {
+  if (live.watch == null) { startLive(); return; }
+  // Already live: bring the map back to you (and keep following).
+  live.follow = true;
+  setLiveUi(true);
+  if (nav.on) { nav.follow = true; if (nav.at) onPosition({ coords: { latitude: nav.at.lat, longitude: nav.at.lng, heading: null, speed: 0 } }); return; }
+  if (state.here) api?.map.flyTo({ center: [state.here.lng, state.here.lat], zoom: Math.max(api.map.getZoom(), 15), duration: 900, padding: padding() });
+});
+// Zoom in and out, also while navigating (the chosen zoom is kept).
+$('#ctrls').addEventListener('click', (e) => {
+  const z = e.target.closest('[data-zoom]');
+  if (!z || !api) return;
+  const target = Math.max(3, Math.min(19, api.map.getZoom() + Number(z.dataset.zoom)));
+  if (nav.on) nav.zoom = target;
+  api.map.easeTo({ zoom: target, duration: 350 });
 });
 // Swiping the cards moves the map to the property in the middle (phones).
 const rides = $('#rides');
@@ -550,7 +654,7 @@ function instruction(st, p) {
 }
 const arrowFor = (st) => {
   const m = st?.maneuver || {};
-  if (m.type === 'arrive') return `<span class="pq-turn pq-turn--end">${icon('home')}</span>`;
+  if (m.type === 'arrive') { const ph = nav.p?.photos?.[0]?.thumb; return `<span class="pq-turn pq-turn--end">${ph ? `<img src="${esc(ph)}" alt="">` : icon('home')}</span>`; }
   if (['roundabout', 'rotary', 'roundabout turn'].includes(m.type)) return `<span class="pq-turn">${icon('refresh')}</span>`;
   return `<span class="pq-turn"><svg viewBox="0 0 24 24" aria-hidden="true" style="transform:rotate(${TURN[m.modifier || 'straight'] ?? 0}deg)"><path d="M12 20V5M5.5 11.5 12 5l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>`;
 };
@@ -582,7 +686,7 @@ async function onPosition(pos) {
   nav.at = here;
   nav.lastFix = Date.now();
   state.here = here;
-  if (meMarker) meMarker.setLngLat([here.lng, here.lat]); else showMe(here);
+  showMe(here, { accuracy: pos.coords.accuracy ?? null, heading: pos.coords.heading ?? null });
   const pr = project(here);
   // Off the route twice in a row: find a new route from here.
   if (pr.d > (state.mode === 'walk' ? 35 : 55)) nav.off += 1; else nav.off = 0;
@@ -617,7 +721,7 @@ async function onPosition(pos) {
     const heading = pos.coords.heading != null && !Number.isNaN(pos.coords.heading) && (pos.coords.speed || 0) > 1.5 ? pos.coords.heading : bearing([here.lng, here.lat], pointAlong(pr.along + 40));
     const navH = $('#navtop').offsetHeight || 90;
     const barH = $('#navbar').offsetHeight || 90;
-    api.map.easeTo({ center: [here.lng, here.lat], zoom: state.mode === 'walk' ? 17.2 : 16.4, pitch: 55, bearing: heading, padding: { top: navH + 40, bottom: barH + 160, left: 30, right: 30 }, duration: 900 });
+    api.map.easeTo({ center: [here.lng, here.lat], zoom: nav.zoom ?? (state.mode === 'walk' ? 17.2 : 16.4), pitch: 55, bearing: heading, padding: { top: navH + 40, bottom: barH + 160, left: 30, right: 30 }, duration: 900 });
   }
   renderNav(info);
 }
@@ -638,6 +742,7 @@ async function startNav() {
     if (!ok || !lastRoute) return;
   }
   nav.on = true;
+  nav.zoom = null;
   nav.p = p;
   nav.arrived = false;
   nav.follow = true;
@@ -680,6 +785,24 @@ function watchDrag() {
   api.map.on('dragstart', () => { if (nav.on && !nav.arrived) { nav.follow = false; const b = $('#navbar .pq-navbar__btns'); if (b && !b.querySelector('[data-recentre]')) b.insertAdjacentHTML('afterbegin', `<button class="btn btn--ghost" type="button" data-recentre>${icon('compass')} Re-centre</button>`); } });
 }
 watchDrag();
+
+// Swipe the handle (or the top of the panel) down to shrink it, up to open it.
+let swipeY = null;
+$('#route').addEventListener('touchstart', (e) => { if (e.target.closest('.pq-route__grab, .pq-route__head')) swipeY = e.touches[0].clientY; }, { passive: true });
+$('#route').addEventListener('touchend', (e) => {
+  if (swipeY == null) return;
+  const dy = e.changedTouches[0].clientY - swipeY;
+  swipeY = null;
+  if (dy > 30 && !state.routeMin) toggleRoutePanel(true);
+  else if (dy < -30 && state.routeMin) toggleRoutePanel(false);
+}, { passive: true });
+// Moving the map by hand stops live following until the location button is tapped.
+function watchUserMoves() {
+  if (!api) { setTimeout(watchUserMoves, 300); return; }
+  api.map.on('dragstart', () => { if (live.watch != null) { live.follow = false; setLiveUi(true); } });
+  api.map.on('zoomend', (e) => { if (nav.on && e.originalEvent) nav.zoom = api.map.getZoom(); });
+}
+watchUserMoves();
 
 start();
 fillEtas();

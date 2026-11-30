@@ -4,11 +4,13 @@ Sale and rent listings in Accra, built with the Aurelia Residence design (black 
 Plain HTML, CSS and JavaScript: no database and no build step.
 
 ## Pages
-- `/` Properties: For sale, For rent, Townhouses, Apartments, Offices & stores, Coming soon; search; distance from you
+No navigation, sign-in or agent pages: visitors move from the landing to the homepage, into a property, and onto the map.
+- `/` Landing: the Aurelia-style splash with "Slide to explore"
+- `/homes` Homepage: spotlight property, every listing, a live map preview, and the "List your property" offer (GHS 300 a month)
 - `/properties/<slug>` Property: gallery, amenities, payment plan, floor plans, brochure, location, book a viewing
-- `/map` Map: price markers, Hybrid / Satellite / Map views, filters, list, directions
-- `/agents` Agents & companies
-- `/profile` List with Propertiq (sends the details on WhatsApp or by email)
+- `/map` Map: full-screen, ride-app style, with swipeable cards and Get directions (route, minutes, distance, arrival time, drive or walk)
+
+Directions use the free OSRM routing services (routing.openstreetmap.de, router.project-osrm.org). Drive times are without traffic.
 
 ## Adding or changing a property
 Edit `js/data.js`. Each property is one object in `PROPERTIES`. Put its photos, floor plans and

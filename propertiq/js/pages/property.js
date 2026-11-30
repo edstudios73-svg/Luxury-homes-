@@ -1,11 +1,11 @@
 // Property page: gallery, key facts, overview, amenities, payment plan, floor plans, brochure,
 // location (map, distance, directions), and the panel to book a viewing or contact the agent.
 import {
-  $, $$, PROPERTIES, bookViewing, company, directionsUrl, distanceKm, distanceText, esc, hasPlace, icon,
-  initials, locateMe, money, observeReveals, placeLabel, priceText, propertyCard, purposeLabel, renderShell,
-  savedHere, share, stageLabel, telLink, toast, typeLabel, urlFor, waLink, askText, SITE,
+  $, $$, PROPERTIES, bookViewing, company, distanceKm, distanceText, esc, hasPlace, icon,
+  initials, money, observeReveals, placeLabel, priceText, propertyCard, purposeLabel, renderShell,
+  savedHere, share, stageLabel, telLink, typeLabel, urlFor, waLink, askText, SITE,
 } from '../core.js';
-import { addAreaCircle, baseSwitcher, bindSwitcher, createMap } from '../maps.js';
+import { addAreaCircle, createMap } from '../maps.js';
 
 renderShell();
 const root = $('#main');
@@ -74,7 +74,8 @@ function render(p) {
     <section class="pd-hero pq-hero${cover ? '' : ' pq-hero--plain'}" aria-label="${esc(p.title)}">
       ${cover ? `<img class="pd-hero__img" src="${esc(cover.src)}" alt="${esc(cover.alt || p.title)}" fetchpriority="high" decoding="async">` : `<div class="pq-mono pq-mono--hero" aria-hidden="true"><span>${esc(p.title.charAt(0))}</span></div>`}
       <div class="pd-hero__bar">
-        <a class="round-btn" href="/" id="back-btn" aria-label="Back to properties">${icon('chevron-left')}</a>
+        <a class="round-btn" href="/homes" id="back-btn" aria-label="Back to properties">${icon('chevron-left')}</a>
+        <a href="/homes" aria-label="Propertiq, all properties"><img class="pq-hero-logo" src="/assets/brand/propertiq-logo.webp" alt="Propertiq"></a>
         <div class="group"><button class="round-btn" type="button" id="share-btn" aria-label="Share">${icon('share')}</button></div>
       </div>
       <div class="pd-hero__tags">
@@ -132,16 +133,20 @@ function render(p) {
         </section>` : ''}
 
         ${hasPlace(p) ? `<section class="pd-section" id="location" aria-labelledby="location-title">
-          <h2 id="location-title">Location</h2>
-          <div class="pq-locmap glass glass--card"><div id="loc-map" class="pq-map" role="img" aria-label="Map of ${esc(placeLabel(p))}"></div><div id="loc-bases"></div></div>
-          <p class="muted small">The circle marks the neighbourhood. The exact address is shared when you arrange a viewing.</p>
-          <div class="pq-howfar"><button class="btn btn--ghost btn--sm" type="button" id="how-far">${icon('compass')} How far is it from me?</button><span id="far-out" aria-live="polite"></span></div>
-          ${p.nearby?.length ? `<ul class="rules-list pq-nearby">${p.nearby.map((n) => `<li>${icon('pin')} ${esc(n)}</li>`).join('')}</ul>` : ''}
-          <div class="pq-row">
-            <a class="btn btn--sm" id="directions" href="${esc(directionsUrl(p, savedHere()))}" target="_blank" rel="noopener">${icon('arrow-up-right')} Directions</a>
-            <a class="btn btn--outline btn--sm" href="/map?p=${esc(p.slug)}">${icon('compass')} Open on the map</a>
-            ${p.website ? `<a class="btn btn--outline btn--sm" href="${esc(p.website)}" target="_blank" rel="noopener">${icon('arrow-up-right')} Visit the development's website</a>` : ''}
+          <h2 id="location-title">Location &amp; directions</h2>
+          <div class="pq-locmap glass">
+            <a class="pq-locmap__open" href="/map?p=${esc(p.slug)}" aria-label="Open ${esc(placeLabel(p))} on the full map"><div id="loc-map" class="pq-map" role="img" aria-label="Map of ${esc(placeLabel(p))}"></div></a>
+            <div class="pq-locmap__bar">
+              <p><strong>${esc(placeLabel(p))}</strong><span id="far-out">${savedHere() ? esc(distanceText(distanceKm(savedHere(), p.location))) + ' from you' : 'Tap Get directions for the time and route'}</span></p>
+              <div class="pq-row">
+                <a class="btn btn--sm" href="/map?p=${esc(p.slug)}&amp;directions=1">${icon('compass')} Get directions</a>
+                <a class="btn btn--ghost btn--sm" href="/map?p=${esc(p.slug)}">${icon('expand')} Full map</a>
+              </div>
+            </div>
           </div>
+          <p class="muted small" style="margin-top:0.7rem">The circle marks the neighbourhood. The exact address is shared when you arrange a viewing.</p>
+          ${p.nearby?.length ? `<ul class="rules-list pq-nearby">${p.nearby.map((n) => `<li>${icon('pin')} ${esc(n)}</li>`).join('')}</ul>` : ''}
+          ${p.website ? `<div class="pq-row"><a class="btn btn--outline btn--sm" href="${esc(p.website)}" target="_blank" rel="noopener">${icon('arrow-up-right')} The development's website</a></div>` : ''}
         </section>` : ''}
       </div>
 
@@ -152,7 +157,7 @@ function render(p) {
           <div class="pq-panel__agent"><span class="avatar">${esc(initials(c.name))}</span><span>Listed by <strong>${esc(c.name)}</strong></span>${icon('verified', 'verified')}</div>
           <p class="small muted">Ask a question, get the payment terms or book a visit.</p>
           <button class="btn btn--lg btn--block" type="button" data-viewing>${icon('calendar')} Book a viewing</button>
-          <a class="btn btn--outline btn--block" href="${telLink(c.phone)}">${icon('phone')} Contact agent</a>
+          <a class="btn btn--outline btn--block" href="${telLink(c.phone)}">${icon('phone')} Call ${esc(c.name)}</a>
           <a class="btn btn--ghost btn--block" href="${esc(waLink(askText(p), c.whatsapp || c.phone))}" target="_blank" rel="noopener">${icon('whatsapp')} Ask a question on WhatsApp</a>
           <div class="pq-row pq-row--tight">
             ${p.brochure ? `<a class="text-btn" href="${esc(p.brochure.src)}" target="_blank" rel="noopener">${icon('download')} Brochure</a>` : ''}
@@ -165,12 +170,13 @@ function render(p) {
 
     ${related.length ? `<section class="pd-related" aria-labelledby="related-title">
       <h2 id="related-title">Other properties</h2>
-      <div class="property-grid reveal-stagger">${related.map((r) => propertyCard(r, { here: savedHere() })).join('')}</div>
+      <div class="pq-grid reveal-stagger">${related.map((r) => propertyCard(r, { here: savedHere() })).join('')}</div>
     </section>` : ''}
 
     <div class="pd-actionbar">
       <div class="pd-actionbar__price"><strong>${esc(priceText(p, { short: true }))}</strong><small>${esc(p.coming_soon ? 'New development' : purposeLabel(p) || stageLabel(p))}</small></div>
-      <a class="btn btn--outline" href="${telLink(c.phone)}">Contact agent</a>
+      <a class="btn btn--outline btn--icon" href="${esc(waLink(askText(p), c.whatsapp || c.phone))}" target="_blank" rel="noopener" aria-label="Ask on WhatsApp">${icon('whatsapp')}</a>
+      ${hasPlace(p) ? `<a class="btn btn--outline btn--icon" href="/map?p=${esc(p.slug)}&amp;directions=1" aria-label="Get directions">${icon('compass')}</a>` : ''}
       <button class="btn" type="button" data-viewing>Book a viewing</button>
     </div>
 
@@ -314,9 +320,7 @@ async function initLocation(p) {
     if (started) return;
     started = true;
     try {
-      const { map, setBase, base, ml } = await createMap(holder, { center: p.location, zoom: 13.4, cooperative: true, onStyle: (m) => addAreaCircle(m, p.location) });
-      $('#loc-bases').innerHTML = baseSwitcher(base());
-      bindSwitcher($('#loc-bases'), setBase);
+      const { map, ml } = await createMap(holder, { center: p.location, zoom: 13.6, base: 'map', interactive: false, onStyle: (m) => addAreaCircle(m, p.location) });
       const el = document.createElement('div');
       el.className = 'pq-pin';
       el.innerHTML = `<span>${esc(priceText(p, { short: true }))}</span>`;
@@ -329,16 +333,7 @@ async function initLocation(p) {
   const io = new IntersectionObserver((en) => { if (en.some((e) => e.isIntersecting)) { io.disconnect(); start(); } }, { rootMargin: '400px' });
   io.observe(holder);
 
-  const showFar = (here) => {
-    $('#far-out').innerHTML = `<strong>${esc(distanceText(distanceKm(here, p.location)))}</strong> <span class="muted">in a straight line</span>`;
-    $('#directions').href = directionsUrl(p, here);
-  };
-  if (savedHere()) showFar(savedHere());
-  $('#how-far').addEventListener('click', async () => {
-    const b = $('#how-far');
-    b.disabled = true;
-    try { showFar(await locateMe()); } catch (err) { toast(err.message); }
-    b.disabled = false;
-  });
+  // Distance appears once the visitor has shared a location anywhere on the site.
+
 }
 

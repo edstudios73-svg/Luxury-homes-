@@ -3,51 +3,69 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Propertiq — Properties in Accra</title>
-  <meta name="description" content="Homes, apartments, offices and stores in Accra, with prices, floor plans, brochures and full galleries.">
+  <title>Propertiq — Homes and workspaces in Accra</title>
+  <meta name="description" content="Homes, apartments, offices and stores across Accra, with photos, prices, floor plans and directions to the door.">
   <meta name="theme-color" content="#050505">
   <meta name="color-scheme" content="dark">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Propertiq">
   <meta property="og:locale" content="en_GH">
-  <meta property="og:title" content="Propertiq — Properties in Accra">
-  <meta property="og:description" content="Homes, apartments, offices and stores in Accra, with prices, floor plans, brochures and full galleries.">
-  <meta property="og:url" content="https://propertiq-gh.vercel.app/">
-  <meta property="og:image" content="https://propertiq-gh.vercel.app/assets/og.jpg">
-  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:title" content="Propertiq — Homes and workspaces in Accra">
+  <meta property="og:description" content="Homes, apartments, offices and stores across Accra, with photos, prices, floor plans and directions to the door.">
+  <meta property="og:url" content="https://propertiq-aurelia.vercel.app/">
+  <meta property="og:image" content="https://propertiq-aurelia.vercel.app/assets/og.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Propertiq: homes and workspaces in Accra">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Propertiq — Properties in Accra">
-  <meta name="twitter:description" content="Homes, apartments, offices and stores in Accra, with prices, floor plans, brochures and full galleries.">
-  <meta name="twitter:image" content="https://propertiq-gh.vercel.app/assets/og.jpg">
   <link rel="icon" href="/assets/favicon.ico" sizes="any">
   <link rel="icon" href="/assets/icon.png" type="image/png">
   <link rel="apple-touch-icon" href="/assets/apple-icon.png">
-  <link rel="preload" href="/assets/brand/propertiq-logo.webp" as="image" type="image/webp">
+  <link rel="preload" href="/assets/images/landing.webp" as="image" type="image/webp" fetchpriority="high">
   <link rel="preload" href="/assets/fonts/bodoni-moda.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/assets/fonts/manrope.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/css/reset.css">
   <link rel="stylesheet" href="/css/variables.css">
   <link rel="stylesheet" href="/css/global.css">
-  <link rel="stylesheet" href="/css/components.css">
   <link rel="stylesheet" href="/css/animations.css">
-  <link rel="stylesheet" href="/css/pages.css">
-  <link rel="stylesheet" href="/css/responsive.css">
-  <link rel="stylesheet" href="/css/glass.css">
   <link rel="stylesheet" href="/css/compact.css">
+  <link rel="stylesheet" href="/css/landing.css">
   <link rel="stylesheet" href="/css/propertiq.css">
-  <link rel="modulepreload" href="/js/data.js">
-  <link rel="modulepreload" href="/js/core.js">
-  <script type="module" src="/js/pages/home.js"></script>
+  <link rel="prefetch" href="/homes">
 </head>
-<body class="">
-  <a class="skip-link" href="#main">Skip to content</a>
-  <header data-site-header></header>
-  <main id="main" class="catalogue container pq-page"></main>
-  <footer data-site-footer></footer>
-  <nav data-tabbar></nav>
-  <noscript><p class="container">Propertiq needs JavaScript turned on to show properties.</p></noscript>
+<body class="landing-page">
+  <a class="skip-link" href="#explore">Skip to properties</a>
+  <main id="main" class="landing pq-landing">
+    <header class="landing__top">
+      <a class="landing__logo" href="/" aria-label="Propertiq"><img src="/assets/brand/propertiq-logo.webp" alt="Propertiq"></a>
+      <a class="pq-talk" href="https://wa.me/233549539092?text=Hello%20Propertiq%2C%20I%20have%20a%20question." target="_blank" rel="noopener"><svg class="icon" aria-hidden="true"><use href="/assets/icons/sprite.svg#whatsapp"></use></svg><span>Talk to us</span></a>
+    </header>
+
+    <figure class="landing__frame">
+      <img class="landing__photo" src="/assets/images/landing.webp" alt="The Parkchester Residence in Ridge, Accra, at dusk" width="618" height="926" fetchpriority="high" decoding="async">
+      <a class="landing__chip" href="/properties/the-parkchester-residence">
+        <span class="landing__chip-eyebrow">Off-plan · Ridge</span>
+        <strong>The Parkchester Residence</strong>
+        <span>5 beds · USD 900,000</span>
+      </a>
+      <span class="landing__badge"><svg class="icon" aria-hidden="true"><use href="/assets/icons/sprite.svg#compass"></use></svg> Directions to the door</span>
+    </figure>
+
+    <section class="landing__content" aria-labelledby="landing-title">
+      <p class="eyebrow">Homes · Apartments · Workspaces · Accra</p>
+      <h1 id="landing-title">Find your place <em>in Accra.</em></h1>
+      <p class="landing__lede">Homes to buy or rent, apartments, offices and stores. Real photos, honest prices, floor plans, and the way there from where you stand.</p>
+      <ul class="landing__stats" aria-label="At a glance">
+        <li><strong data-count-all>5</strong><span>Properties</span></li>
+        <li><strong>Sale &amp; rent</strong><span>Across Accra</span></li>
+        <li><strong>Live map</strong><span>With directions</span></li>
+      </ul>
+      <a class="slide" href="/homes" id="explore" aria-label="Explore properties" draggable="false">
+        <span class="slide__knob" aria-hidden="true"><svg viewBox="0 0 512 512" aria-hidden="true"><path d="M392 214 L270 120 Q256 109 242 120 L104 226 Q92 236 104 246 L132 246 L132 384 Q132 404 152 404 L360 404" fill="none" stroke="currentColor" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        <span class="slide__text">Slide to explore</span>
+        <span class="slide__chev" aria-hidden="true"><i></i><i></i><i></i></span>
+      </a>
+    </section>
+  </main>
+  <script type="module" src="/js/landing.js"></script>
 </body>
 </html>

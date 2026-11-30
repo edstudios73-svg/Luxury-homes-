@@ -103,76 +103,54 @@ export function locateMe() {
 export const directionsUrl = (p, from) => `https://www.google.com/maps/dir/?api=1${from ? `&origin=${from.lat},${from.lng}` : ''}&destination=${p.location.lat},${p.location.lng}`;
 
 // ------------------------------------------------------------------------------ Cards
-export function propertyCard(p, { here = null } = {}) {
+export function propertyCard(p, { here = null, big = false } = {}) {
   const photo = p.photos?.[0];
-  const tags = !p.coming_soon && stageLabel(p) ? `<span class="tag">${esc(stageLabel(p))}</span>` : '';
   const dist = here && hasPlace(p) ? `<span class="pq-dist">${icon('compass')}${esc(distanceText(distanceKm(here, p.location)))}</span>` : '';
-  const c = company(p);
-  return `<article class="property-card pq-card${p.coming_soon ? ' pq-card--soon' : ''}">
-    <div class="property-card__media">
-      ${photo ? `<img src="${esc(photo.thumb || photo.src)}" alt="${esc(photo.alt || p.title)}" loading="lazy" decoding="async">`
+  const facts = specs(p).filter(([i]) => i !== 'building').map(([i, t]) => `<span>${icon(i)}${esc(t)}</span>`).join('');
+  return `<article class="pq-card${big ? ' pq-card--big' : ''}${p.coming_soon ? ' pq-card--soon' : ''}">
+    <a class="pq-card__link" href="${urlFor(p)}" aria-label="${esc(p.title)}, ${esc(priceText(p))}"></a>
+    <div class="pq-card__media">
+      ${photo ? `<img src="${esc(big ? photo.src : photo.thumb || photo.src)}" alt="${esc(photo.alt || p.title)}" loading="${big ? 'eager' : 'lazy'}" decoding="async">`
         : `<div class="pq-mono" aria-hidden="true"><span>${esc(p.title.charAt(0))}</span></div>`}
-      <div class="property-card__tags">${tags}</div>
+      <div class="pq-card__chips">
+        ${purposeLabel(p) ? `<span class="pq-chip pq-chip--light">${purposeLabel(p)}</span>` : ''}
+        ${stageLabel(p) && !p.coming_soon ? `<span class="pq-chip">${esc(stageLabel(p))}</span>` : ''}
+      </div>
+      <span class="pq-card__price">${esc(priceText(p))}</span>
     </div>
-    <div class="property-card__body">
-      <div class="property-card__price"><strong>${esc(priceText(p))}</strong>${purposeLabel(p) ? `<span class="mini-pill">${purposeLabel(p)}</span>` : ''}${dist}</div>
-      <h3 class="property-card__title"><a href="${urlFor(p)}">${esc(p.title)}</a></h3>
-      <p class="property-card__loc">${icon('pin')}<span>${esc(p.location ? placeLabel(p) : (p.summary || 'Accra'))}</span></p>
-      ${specs(p).length ? `<div class="property-card__specs">${specs(p).map(([i, t]) => `<span>${icon(i)}${esc(t)}</span>`).join('')}</div>` : ''}
-      <div class="property-card__owner"><span class="avatar">${esc(initials(c.name))}</span><span>${esc(c.name)}</span>${icon('verified', 'verified')}</div>
-      <div class="property-card__actions">${contactButtons(p)}</div>
+    <div class="pq-card__body">
+      <h3 class="pq-card__title">${esc(p.title)}</h3>
+      <p class="pq-card__loc">${icon('pin')}<span>${esc(p.location ? placeLabel(p) : p.summary || 'Accra')}</span>${dist}</p>
+      ${facts || typeLabel(p) ? `<p class="pq-card__facts">${typeLabel(p) ? `<span>${icon('building')}${esc(typeLabel(p))}</span>` : ''}${facts}</p>` : ''}
+      ${big && p.summary ? `<p class="pq-card__sum">${esc(p.summary)}</p>` : ''}
     </div>
   </article>`;
 }
 export const initials = (name) => String(name || '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
 
-// ------------------------------------------------------------------- Header and tabs
-const NAV = [
-  ['/', 'Properties', 'home', (u) => u.pathname === '/' && !u.searchParams.get('cat') || u.pathname.startsWith('/properties/')],
-  ['/?cat=sale', 'For sale', 'tag', (u) => u.pathname === '/' && u.searchParams.get('cat') === 'sale'],
-  ['/?cat=rent', 'For rent', 'key', (u) => u.pathname === '/' && u.searchParams.get('cat') === 'rent'],
-  ['/map', 'Map', 'compass', (u) => u.pathname === '/map'],
-  ['/agents', 'Agents & companies', 'users', (u) => u.pathname === '/agents'],
-];
-const TABS = [['/', 'Home', 'home', ['/', '/properties/']], ['/map', 'Map', 'compass', ['/map']], ['/agents', 'Agents', 'users', ['/agents']], ['/profile', 'Profile', 'user', ['/profile']]];
-
-export function renderShell() {
-  const u = new URL(location.href);
+// ------------------------------------------------------------------- Header and footer
+// No navigation by design: the logo leads home, and each page links to the next step.
+export function renderShell({ back = null } = {}) {
   const header = document.querySelector('[data-site-header]');
   if (header) {
     header.className = 'site-header pq-header';
     header.innerHTML = `<div class="container">
-      <a class="brand" href="/" aria-label="Propertiq, home"><img class="brand__logo pq-logo" src="/assets/brand/propertiq-logo.webp" alt="Propertiq" decoding="async" fetchpriority="high"></a>
-      <nav class="segnav pq-nav" aria-label="Main">${NAV.map(([href, label, ic, on]) => `<a href="${href}" ${on(u) ? 'aria-current="page"' : ''}>${icon(ic)}<span>${label}</span></a>`).join('')}</nav>
-      <div class="pq-header__actions">
-        <a class="round-btn" href="${esc(waLink())}" target="_blank" rel="noopener" aria-label="WhatsApp us">${icon('whatsapp')}</a>
-        <a class="round-btn pq-desktop" href="/profile" aria-label="Profile: sign in or list a property" ${u.pathname === '/profile' ? 'aria-current="page"' : ''}>${icon('user')}</a>
-        <a class="round-btn" href="${telLink()}" aria-label="Call us">${icon('phone')}</a>
-      </div>
+      ${back ? `<a class="round-btn pq-back" href="${esc(back.href)}" aria-label="${esc(back.label)}">${icon('chevron-left')}</a>` : ''}
+      <a class="brand" href="/homes" aria-label="Propertiq, all properties"><img class="brand__logo pq-logo" src="/assets/brand/propertiq-logo.webp" alt="Propertiq" decoding="async" fetchpriority="high"></a>
+      <a class="pq-talk" href="${esc(waLink('Hello Propertiq, I have a question.'))}" target="_blank" rel="noopener">${icon('whatsapp')}<span>Talk to us</span></a>
     </div>`;
     const onScroll = () => header.classList.toggle('is-scrolled', window.scrollY > 12);
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
   }
-  const tabs = document.querySelector('[data-tabbar]');
-  if (tabs) {
-    tabs.className = 'pq-tabbar';
-    tabs.setAttribute('aria-label', 'Sections');
-    tabs.innerHTML = TABS.map(([href, label, ic, paths]) => {
-      const on = paths.some((p) => (p === '/' ? u.pathname === '/' : u.pathname.startsWith(p)));
-      return `<a href="${href}" ${on ? 'aria-current="page"' : ''}>${icon(ic)}<span>${label}</span></a>`;
-    }).join('');
-  }
   const foot = document.querySelector('[data-site-footer]');
   if (foot) {
     foot.className = 'pq-footer';
-    foot.innerHTML = `<div class="container">
+    foot.innerHTML = `<div class="container pq-footer__in">
       <img src="/assets/brand/propertiq-logo.webp" alt="Propertiq" class="pq-footer__logo" loading="lazy">
-      <p>Homes, apartments, offices and stores in Accra, with prices, floor plans, brochures and full galleries.</p>
-      <p class="pq-footer__contact"><a href="${telLink()}">${esc(COMPANY.phone)}</a> · <a href="mailto:${esc(COMPANY.email)}">${esc(COMPANY.email)}</a></p>
-      <p class="pq-footer__contact">${esc(COMPANY.location)}</p>
-      <nav class="pq-footer__nav" aria-label="Footer"><a href="/">Properties</a><a href="/map">Map</a><a href="/agents">Agents & companies</a><a href="/profile">List a property</a></nav>
-      <p class="pq-footer__small">© ${new Date().getFullYear()} Propertiq. Map data © OpenStreetMap contributors.</p>
+      <p>Homes, apartments, offices and stores across Accra, with photos, prices, floor plans and directions to the door.</p>
+      <p class="pq-footer__contact"><a href="${telLink()}">${esc(COMPANY.phone)}</a><span>·</span><a href="mailto:${esc(COMPANY.email)}">${esc(COMPANY.email)}</a></p>
+      <p class="pq-footer__small">© ${new Date().getFullYear()} Propertiq · Accra, Ghana · Map data © OpenStreetMap</p>
     </div>`;
   }
 }

@@ -512,3 +512,7 @@ html { overflow-x: clip; }
 .pq-lochelp__more[open] summary { margin-bottom: 0.4rem; }
 .pq-lochelp__more .pq-lochelp__steps { margin-top: 0.35rem; }
 .pq-lochelp.is-blocked .pq-lochelp__title .icon { color: var(--pq-gold); }
+
+.pq-foot__sub a, .pq-foot__base a { color: var(--soft-white); border-bottom: 1px solid rgba(201, 179, 138, 0.45); transition: color var(--dur-2) var(--ease); }
+.pq-foot__sub a:hover, .pq-foot__base a:hover { color: var(--pq-gold); }
+@media (min-width: 900px) { .pq-foot__in { grid-template-columns: 1.5fr 1fr 1fr 0.9fr; } }

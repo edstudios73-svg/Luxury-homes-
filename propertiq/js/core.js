@@ -1,8 +1,8 @@
 // Shared helpers for every Propertiq page: the header, the mobile tab bar, property cards, prices,
 // contact links (call, WhatsApp, email), distances, and the "Book a viewing" form.
-import { COMPANY, PROPERTIES } from './data.js';
+import { COMPANY, PROPERTIES, STUDIO } from './data.js';
 
-export { COMPANY, PROPERTIES };
+export { COMPANY, PROPERTIES, STUDIO };
 
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -137,7 +137,7 @@ export function renderShell({ back = null } = {}) {
     header.innerHTML = `<div class="container">
       ${back ? `<a class="round-btn pq-back" href="${esc(back.href)}" aria-label="${esc(back.label)}">${icon('chevron-left')}</a>` : ''}
       <a class="brand" href="/homes" aria-label="Propertiq, all properties"><img class="brand__logo pq-logo" src="/assets/brand/propertiq-logo.webp" alt="Propertiq" decoding="async" fetchpriority="high"></a>
-      <a class="pq-talk" href="${esc(waLink('Hello Propertiq, I have a question.'))}" target="_blank" rel="noopener">${icon('whatsapp')}<span>Talk to us</span></a>
+      <a class="pq-talk" href="${esc(waLink('Hello Propertiq, I have a question.', STUDIO.whatsapp))}" target="_blank" rel="noopener">${icon('whatsapp')}<span>Talk to us</span></a>
     </div>`;
     const onScroll = () => header.classList.toggle('is-scrolled', window.scrollY > 12);
     onScroll();
@@ -145,22 +145,25 @@ export function renderShell({ back = null } = {}) {
   }
   const foot = document.querySelector('[data-site-footer]');
   if (foot) {
-    // A simple text footer: brand, contact, visit, explore, then the small print.
+    // A simple text footer about Propertiq and Baiden Creatives, the company that runs it.
     foot.className = 'pq-foot';
-    const office = String(COMPANY.location || '').split(', ');
+    const site = STUDIO.website.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
     foot.innerHTML = `<div class="container pq-foot__in">
       <div class="pq-foot__brand">
         <img src="/assets/brand/propertiq-logo.webp" alt="Propertiq" class="pq-foot__logo" loading="lazy">
         <p class="pq-foot__line">Find your place, <em>in Accra.</em></p>
-        <p class="pq-foot__sub">Homes and apartments to buy or rent, with every photo, honest prices and directions to the door.</p>
+        <p class="pq-foot__sub">Propertiq is a product of <a href="${esc(STUDIO.website)}" target="_blank" rel="noopener">${esc(STUDIO.name)}</a>, a creative and technology company in Accra, Ghana.</p>
       </div>
       <div class="pq-foot__col">
         <p class="pq-foot__h">Contact</p>
-        <a href="${telLink()}">${esc(COMPANY.phone)}</a>
-        <a href="${esc(waLink('Hello Propertiq, I have a question.'))}" target="_blank" rel="noopener">WhatsApp us</a>
-        <a href="mailto:${esc(COMPANY.email)}">${esc(COMPANY.email)}</a>
+        <a href="${esc(waLink('Hello Propertiq, I have a question.', STUDIO.whatsapp))}" target="_blank" rel="noopener">WhatsApp ${esc(STUDIO.whatsapp_display)}</a>
+        <a href="mailto:${esc(STUDIO.email)}">${esc(STUDIO.email)}</a>
+        <a href="${esc(STUDIO.website)}" target="_blank" rel="noopener">${esc(site)}</a>
       </div>
-      ${office[0] ? `<div class="pq-foot__col"><p class="pq-foot__h">Visit</p><p>${office.map((l) => esc(l)).join('<br>')}</p></div>` : ''}
+      <div class="pq-foot__col">
+        <p class="pq-foot__h">Follow ${esc(STUDIO.handle)}</p>
+        ${Object.entries(STUDIO.socials).map(([n, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(n)}</a>`).join('')}
+      </div>
       <div class="pq-foot__col">
         <p class="pq-foot__h">Explore</p>
         <a href="/homes">All properties</a>
@@ -168,7 +171,7 @@ export function renderShell({ back = null } = {}) {
       </div>
     </div>
     <div class="container pq-foot__base">
-      <span>© ${new Date().getFullYear()} Propertiq · Accra, Ghana</span>
+      <span>© ${new Date().getFullYear()} Propertiq · Built by <a href="${esc(STUDIO.website)}" target="_blank" rel="noopener">${esc(STUDIO.name)}</a>, Accra</span>
       <span class="pq-foot__credit">Map data © OpenStreetMap</span>
       <button type="button" data-top>Back to top ↑</button>
     </div>`;

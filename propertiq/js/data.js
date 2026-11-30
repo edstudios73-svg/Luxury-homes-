@@ -1,5 +1,22 @@
 // Propertiq listings. Edit this file to add, change or remove properties.
 // Prices: {amount, currency: "USD" | "GHS", period: "total" | "month"} or {on_request: true}.
+// The company that runs Propertiq. Shown in the footer; the site-wide WhatsApp buttons go to it.
+export const STUDIO = {
+  "name": "Baiden Creatives",
+  "tagline": "Creative & technology company · Accra, Ghana",
+  "whatsapp": "+233 55 836 2423",
+  "whatsapp_display": "055 836 2423",
+  "email": "edstudios77@gmail.com",
+  "website": "https://www.baidencreatives.org",
+  "handle": "@baidencreatives",
+  "socials": {
+    "Instagram": "https://www.instagram.com/baidencreatives",
+    "TikTok": "https://www.tiktok.com/@baidencreatives",
+    "X": "https://x.com/baidencreatives",
+    "LinkedIn": "https://www.linkedin.com/company/baidencreatives"
+  }
+};
+
 export const COMPANY = {
   "name": "Resilience Estate Ltd",
   "tagline": "Strong foundations. Enduring legacy.",

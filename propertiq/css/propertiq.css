@@ -53,8 +53,9 @@ body::after { content: ""; position: fixed; inset: auto auto -20vh -20vw; width:
 .pq-intro__title sup { font-family: var(--font-sans); font-size: 0.75rem; font-weight: 700; color: var(--pq-gold); top: -1.5em; margin-left: 4px; }
 .pq-intro__lede { color: var(--grey); font-size: 0.875rem; line-height: 1.6; max-width: 52ch; }
 
-.pq-tools { position: sticky; top: calc(var(--header-h) - 1px); z-index: 20; display: grid; gap: 0.65rem; padding: 0.7rem 0 0.8rem; margin-bottom: 0.6rem;
-  background: linear-gradient(180deg, rgba(5, 5, 5, 0.92) 70%, rgba(5, 5, 5, 0)); }
+.pq-tools { position: sticky; top: calc(var(--header-h) - 1px); z-index: 20; display: grid; gap: 0.65rem; padding: 0.7rem var(--gutter) 0.9rem; margin: 0 calc(-1 * var(--gutter)) 0.6rem;
+  background: rgba(6, 6, 6, 0.9); backdrop-filter: blur(22px) saturate(140%); -webkit-backdrop-filter: blur(22px) saturate(140%); border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
+.pq-header.is-scrolled { background: rgba(6, 6, 6, 0.94) !important; backdrop-filter: blur(22px) saturate(140%); -webkit-backdrop-filter: blur(22px) saturate(140%); }
 .pq-search { max-width: 620px; margin: 0; }
 .pq-near { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 0.8rem; border-radius: var(--r-pill); font-size: 0.75rem; font-weight: 600; color: var(--soft-white); background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.12); }
 .pq-near .icon { width: 14px; height: 14px; }

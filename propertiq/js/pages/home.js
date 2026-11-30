@@ -128,7 +128,9 @@ if (teaser) {
     if (!en.some((e) => e.isIntersecting)) return;
     io.disconnect();
     try {
-      const { map, ml } = await createMap(teaser, { center: { lat: 5.598, lng: -0.168 }, zoom: 11.4, base: 'map', interactive: false });
+      // Keep the pins clear of the text: text sits at the bottom on phones and on the left on wide screens.
+      const phone = !matchMedia('(min-width: 640px)').matches;
+      const { map, ml } = await createMap(teaser, { center: phone ? { lat: 5.545, lng: -0.168 } : { lat: 5.585, lng: -0.235 }, zoom: phone ? 11.2 : 11.6, base: 'map', interactive: false });
       onMap.forEach((p) => {
         const el = document.createElement('div');
         el.className = 'pq-pin';

@@ -18,6 +18,6 @@ A listing with `coming_soon: true` needs only `slug` and `title`.
 
 ## Deploying
 A separate Vercel project with this folder (`propertiq`) as its root directory. `vercel.json`
-sends `/properties/<slug>` to `property.html`.
+sends `/properties/<slug>` to `property.html` (as `/property`, since clean URLs are on).
 
 The map uses MapLibre GL (BSD-3-Clause, `js/vendor/`), OpenFreeMap tiles and Esri World Imagery.

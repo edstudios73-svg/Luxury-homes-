@@ -3,7 +3,7 @@
   "cleanUrls": true,
   "trailingSlash": false,
   "rewrites": [
-    { "source": "/properties/:slug", "destination": "/property.html" }
+    { "source": "/properties/:slug", "destination": "/property" }
   ],
   "headers": [
     {

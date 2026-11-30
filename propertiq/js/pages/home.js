@@ -1,35 +1,90 @@
-// Homepage: an editorial intro, each property as a large glass showcase, a live map preview
-// that opens the map, and an invitation for owners to list with Propertiq.
+// Homepage: one search bar that understands plain words ("house for sale", "apartment for rent",
+// "Tse Addo", "near me"), each property as a large glass showcase, and a live map preview.
 import {
   $, $$, PROPERTIES, distanceKm, distanceText, esc, hasPlace, icon, locateMe, observeReveals, placeLabel,
-  priceText, purposeLabel, renderShell, savedHere, specs, stageLabel, toast, typeLabel, urlFor, waLink,
+  priceText, purposeLabel, renderShell, savedHere, specs, stageLabel, toast, typeLabel, urlFor,
 } from '../core.js';
 import { createMap } from '../maps.js';
 
 renderShell();
 
-const FILTERS = [['', 'All'], ['sale', 'For sale'], ['rent', 'For rent']].filter(([k]) => !k || PROPERTIES.some((p) => p.purpose === k));
-const state = { purpose: '', here: savedHere() };
 const onMap = PROPERTIES.filter(hasPlace);
 const areas = [...new Set(PROPERTIES.map((p) => p.location?.area).filter(Boolean))];
+const params = new URLSearchParams(location.search);
+const state = { q: params.get('q') || '', here: savedHere() };
+
+// ------------------------------------------------------------------ Understanding a search
+const WORDS = {
+  sale: /\b(sale|buy|buying|purchase|own|sell)\b/,
+  rent: /\b(rent|rental|renting|let|lease|to let)\b/,
+  apartment: /\b(apartments?|flats?|studios?|condos?|units?)\b/,
+  house: /\b(house|houses|home|homes|townhouses?|villas?|duplex)\b/,
+  commercial: /\b(offices?|stores?|shops?|commercial|workspaces?)\b/,
+  near: /\b(near me|close to me|nearby|around me|closest|nearest)\b/,
+};
+const FILLER = /\b(a|an|the|in|at|for|to|on|of|with|and|or|me|my|i|want|looking|need|find|show|please|property|properties|place|places|accra|ghana|bed|beds|bedroom|bedrooms|br)\b/g;
+
+function understand(q) {
+  const text = q.toLowerCase().trim();
+  const f = { purpose: '', types: [], near: WORDS.near.test(text), beds: null, words: [] };
+  if (WORDS.sale.test(text)) f.purpose = 'sale';
+  if (WORDS.rent.test(text)) f.purpose = f.purpose ? '' : 'rent';
+  if (WORDS.apartment.test(text)) f.types.push('apartment');
+  if (WORDS.house.test(text)) f.types.push('townhouse', 'house');
+  if (WORDS.commercial.test(text)) f.types.push('commercial');
+  const beds = /(\d+)\s*-?\s*(bed|beds|bedroom|bedrooms|br)\b/.exec(text);
+  if (beds) f.beds = Number(beds[1]);
+  f.words = Object.values(WORDS).reduce((t, re) => t.replace(new RegExp(re.source, 'g'), ' '), text)
+    .replace(/(\d+)\s*-?\s*(bed|beds|bedroom|bedrooms|br)\b/g, ' ')
+    .replace(FILLER, ' ').split(/[^a-z0-9'-]+/).filter((w) => w.length > 1);
+  return f;
+}
+const maxBeds = (p) => (typeof p.bedrooms === 'number' ? p.bedrooms : Math.max(0, ...String(p.bedrooms || '').match(/\d+/g)?.map(Number) || [0]));
+
+function matches(p, f) {
+  if (f.purpose && p.purpose !== f.purpose) return false;
+  if (f.types.length && !f.types.includes(p.type)) return false;
+  if (f.beds && maxBeds(p) < f.beds) return false;
+  if (!f.words.length) return true;
+  // Where it is, what it is and what it has. Not the long description or nearby places, so a search
+  // for an area finds properties in that area only.
+  const hay = [p.title, p.location?.area, p.location?.city, p.location?.region, p.summary, typeLabel(p), ...(p.features || [])].join(' ').toLowerCase();
+  return f.words.every((w) => hay.includes(w));
+}
+
+function describe(f, n) {
+  const kind = f.types.includes('apartment') ? (n === 1 ? 'apartment' : 'apartments') : f.types.includes('commercial') ? 'workspaces' : f.types.length ? (n === 1 ? 'home' : 'homes') : n === 1 ? 'property' : 'properties';
+  const bits = [`${n} ${kind}`];
+  if (f.purpose) bits.push(f.purpose === 'sale' ? 'for sale' : 'for rent');
+  if (f.beds) bits.push(`with ${f.beds}+ bedrooms`);
+  if (f.words.length) bits.push(`matching “${f.words.join(' ')}”`);
+  if (state.here) bits.push('· nearest first');
+  return bits.join(' ');
+}
+
+// ------------------------------------------------------------------------------ Page
+const SUGGEST = [
+  ['Houses for sale', 'house for sale'],
+  ['Apartments for rent', 'apartment for rent'],
+  ...areas.map((a) => [a, a]),
+  ['With a pool', 'pool'],
+  ['Near me', 'near me'],
+];
 
 const root = $('#main');
 root.innerHTML = `
-  <section class="pq-hero2">
-    <p class="eyebrow">${icon('pin')} Accra · Curated properties</p>
-    <h1 class="pq-hero2__title">Exceptional places,<br><em>in Accra.</em></h1>
-    <p class="pq-hero2__lede">Hand-picked homes and apartments to buy or rent. Every photo, honest prices, floor plans, and the way there from wherever you are.</p>
-    <ul class="pq-hero2__stats" aria-label="At a glance">
-      <li><strong>${PROPERTIES.length}</strong><span>${PROPERTIES.length === 1 ? 'Property' : 'Properties'}</span></li>
-      <li><strong>${areas.length}</strong><span>${areas.length === 1 ? 'Area' : 'Areas'}</span></li>
-      <li><strong>Live</strong><span>Directions</span></li>
-    </ul>
+  <section class="pq-find" aria-label="Search properties">
+    <form class="pq-find__bar" id="find" role="search">
+      <span class="pq-find__icon">${icon('search')}</span>
+      <label class="visually-hidden" for="q">Search for a house or apartment, for sale or rent, or a place</label>
+      <input id="q" name="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="Search sale, rent, area or feature" value="${esc(state.q)}">
+      <button class="pq-find__clear" type="button" id="clear" aria-label="Clear search" ${state.q ? '' : 'hidden'}>${icon('close')}</button>
+      <button class="pq-find__near" type="button" id="near-me" aria-pressed="false" aria-label="Show the nearest first">${icon('compass')}</button>
+      <button class="pq-find__go" type="submit">${icon('search')}<span>Search</span></button>
+    </form>
+    <div class="pq-find__chips" id="chips" role="list">${SUGGEST.map(([l, q]) => `<button type="button" role="listitem" class="pq-find__chip" data-q="${esc(q)}">${esc(l)}</button>`).join('')}</div>
+    <p class="pq-find__result" id="result" aria-live="polite"></p>
   </section>
-
-  <div class="pq-bar" id="bar">
-    <div class="pq-seg" role="group" aria-label="Show">${FILTERS.map(([k, l]) => `<button type="button" data-purpose="${k}" aria-pressed="${state.purpose === k}">${l}</button>`).join('')}</div>
-    <button class="pq-near" type="button" id="near-me" aria-pressed="false">${icon('compass')}<span>Near me</span></button>
-  </div>
 
   <div class="pq-shows" id="shows"></div>
 
@@ -41,22 +96,7 @@ root.innerHTML = `
       <p>See every property on the map, how long it takes to get there, and follow the route from where you stand.</p>
       <span class="btn btn--sm">Open the map ${icon('arrow-right')}</span>
     </div>
-  </a>` : ''}
-
-  <section class="pq-owners glass reveal" aria-labelledby="owners-title">
-    <div class="pq-owners__head">
-      <p class="eyebrow">For homeowners &amp; landlords</p>
-      <h2 id="owners-title">Your property, seen by the <em>right people.</em></h2>
-      <p class="pq-owners__lede">Selling a house, renting out an apartment or letting an office? We present it beautifully and send every enquiry straight to your phone.</p>
-      <a class="btn pq-owners__cta" href="${esc(waLink("Hello Propertiq, I'd like to list my property.\n\nType (house, apartment, office or store):\nArea:\nFor sale or rent:"))}" target="_blank" rel="noopener">${icon('whatsapp')} Talk to us about listing</a>
-    </div>
-    <ul class="pq-owners__list">
-      <li>${icon('sparkle')}<strong>A page of its own</strong><span>Photos, price, floor plans and brochure on one beautiful link.</span></li>
-      <li>${icon('compass')}<strong>On the live map</strong><span>Visitors see where it is and get directions to the door.</span></li>
-      <li>${icon('whatsapp')}<strong>Enquiries on WhatsApp</strong><span>Viewing requests arrive ready to answer.</span></li>
-      <li>${icon('check')}<strong>We do the work</strong><span>We set it up and keep it up to date for you.</span></li>
-    </ul>
-  </section>`;
+  </a>` : ''}`;
 
 function showcase(p, i) {
   const photo = p.photos?.[0];
@@ -70,7 +110,6 @@ function showcase(p, i) {
       ${more.length ? `<span class="pq-show__thumbs" aria-hidden="true">${more.map((m) => `<img src="${esc(m.thumb || m.src)}" alt="" loading="lazy" decoding="async">`).join('')}<b>${p.photos.length} photos</b></span>` : ''}
     </a>
     <div class="pq-show__panel">
-      <p class="pq-show__num">${String(i + 1).padStart(2, '0')}</p>
       <h2 class="pq-show__title"><a href="${urlFor(p)}">${esc(p.title)}</a></h2>
       <p class="pq-show__loc">${icon('pin')}<span>${esc(placeLabel(p))}</span>${dist}</p>
       ${p.summary ? `<p class="pq-show__sum">${esc(p.summary)}</p>` : ''}
@@ -86,28 +125,49 @@ function showcase(p, i) {
   </article>`;
 }
 
-function render() {
-  let list = PROPERTIES.filter((p) => !state.purpose || p.purpose === state.purpose);
+async function render({ fromSearch = false } = {}) {
+  const f = understand(state.q);
+  // "near me" in the search asks for the visitor's location once.
+  if (f.near && !state.here && fromSearch) {
+    try { state.here = await locateMe(); } catch (err) { toast(err.message); }
+  }
+  let list = PROPERTIES.filter((p) => matches(p, f));
   if (state.here) {
     const d = (p) => (hasPlace(p) ? distanceKm(state.here, p.location) : Infinity);
     list = [...list].sort((a, b) => d(a) - d(b));
   }
-  $('#shows').innerHTML = list.map(showcase).join('') || '<div class="pq-empty glass"><h2>Nothing here yet</h2><p>New properties are added regularly.</p></div>';
-  $$('[data-purpose]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.purpose === state.purpose)));
-  const near = $('#near-me');
-  near.setAttribute('aria-pressed', String(Boolean(state.here)));
-  near.querySelector('span').textContent = state.here ? 'Nearest first' : 'Near me';
+  $('#shows').innerHTML = list.length ? list.map(showcase).join('')
+    : `<div class="pq-empty glass"><h2>Nothing matches “${esc(state.q)}” yet</h2><p>Try “for sale”, “for rent”, an area like ${esc(areas.join(' or '))}, or see everything.</p><button class="btn btn--outline btn--sm" type="button" id="reset">Show all properties</button></div>`;
+  $('#result').innerHTML = state.q || state.here ? `${esc(describe(f, list.length))}${state.q ? ' <button type="button" class="pq-find__reset" id="reset2">Clear</button>' : ''}` : '';
+  $$('.pq-find__chip').forEach((c) => c.setAttribute('aria-pressed', String(c.dataset.q === state.q.toLowerCase())));
+  $('#near-me').setAttribute('aria-pressed', String(Boolean(state.here)));
+  $('#clear').hidden = !state.q;
+  const url = new URL(location.href);
+  if (state.q) url.searchParams.set('q', state.q); else url.searchParams.delete('q');
+  history.replaceState(null, '', url);
   observeReveals(root);
 }
 
-$('#bar').addEventListener('click', async (e) => {
-  const f = e.target.closest('[data-purpose]');
-  if (f) { state.purpose = f.dataset.purpose; render(); return; }
-  if (!e.target.closest('#near-me')) return;
+const input = $('#q');
+let t;
+input.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { state.q = input.value.trim(); render(); }, 160); });
+$('#find').addEventListener('submit', (e) => { e.preventDefault(); state.q = input.value.trim(); render({ fromSearch: true }); input.blur(); });
+$('#clear').addEventListener('click', () => { input.value = ''; state.q = ''; render(); input.focus(); });
+$('#chips').addEventListener('click', (e) => {
+  const c = e.target.closest('[data-q]');
+  if (!c) return;
+  const same = state.q.toLowerCase() === c.dataset.q;
+  state.q = same ? '' : c.dataset.q;
+  input.value = state.q;
+  render({ fromSearch: true });
+});
+root.addEventListener('click', (e) => {
+  if (e.target.closest('#reset, #reset2')) { input.value = ''; state.q = ''; render(); }
+});
+$('#near-me').addEventListener('click', async () => {
   const b = $('#near-me');
   if (state.here) { state.here = null; try { sessionStorage.removeItem('piq-here'); } catch { /* ignore */ } render(); return; }
   b.disabled = true;
-  b.querySelector('span').textContent = 'Finding you…';
   try { state.here = await locateMe(); } catch (err) { toast(err.message); }
   b.disabled = false;
   render();

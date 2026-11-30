@@ -189,10 +189,37 @@ export function toast(message) {
   el._t = setTimeout(() => el.classList.remove('is-on'), 3200);
 }
 
+/**
+ * Share a property. Phones open their share sheet (WhatsApp, Instagram, SMS…); elsewhere a small
+ * dialog offers WhatsApp or copying the link. The link shows the property's own photo, title and
+ * description as its preview (see tools/build-pages.mjs).
+ */
 export async function share(p) {
   const url = `${SITE}${urlFor(p)}`;
-  if (navigator.share) { try { await navigator.share({ title: p.title, text: p.summary || p.title, url }); return; } catch { return; } }
-  try { await navigator.clipboard.writeText(url); toast('Link copied.'); } catch { prompt('Copy this link', url); }
+  const text = `${p.title} on Propertiq`;
+  if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+    try { await navigator.share({ title: p.title, text, url }); } catch { /* closed */ }
+    return;
+  }
+  const photo = p.photos?.[0];
+  const d = openDialog({
+    title: 'Share this property',
+    body: `<div class="pq-sharecard">
+        ${photo ? `<img src="${esc(photo.thumb || photo.src)}" alt="">` : ''}
+        <div><strong>${esc(p.title)}</strong><span>${esc(placeLabel(p))} · ${esc(priceText(p))}</span><small>${esc(url.replace(/^https?:\/\//, ''))}</small></div>
+      </div>
+      <div class="pq-shareopts">
+        <a class="btn btn--block" href="https://wa.me/?text=${encodeURIComponent(`${text}\n${url}`)}" target="_blank" rel="noopener">${icon('whatsapp')} Send on WhatsApp</a>
+        <button class="btn btn--outline btn--block" type="button" data-copy>${icon('share')} Copy link</button>
+      </div>
+      <p class="pq-sharenote">The link opens with ${esc(p.title)}'s own photo and description.</p>`,
+  });
+  d.el.querySelector('[data-copy]').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    try { await navigator.clipboard.writeText(url); } catch { prompt('Copy this link', url); return; }
+    btn.innerHTML = `${icon('check')} Link copied`;
+    setTimeout(() => d.close(), 900);
+  });
 }
 
 /** A dialog in Aurelia's glass style. Returns {el, close}. */

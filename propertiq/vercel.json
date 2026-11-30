@@ -69,5 +69,6 @@
       "destination": "/",
       "permanent": false
     }
-  ]
+  ],
+  "buildCommand": "node tools/build-pages.mjs"
 }

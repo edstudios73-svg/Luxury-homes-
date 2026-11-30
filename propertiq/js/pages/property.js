@@ -76,7 +76,7 @@ function render(p) {
       <div class="pd-hero__bar">
         <a class="round-btn" href="/homes" id="back-btn" aria-label="Back to properties">${icon('chevron-left')}</a>
         <a href="/homes" aria-label="Propertiq, all properties"><img class="pq-hero-logo" src="/assets/brand/propertiq-logo.webp" alt="Propertiq"></a>
-        <div class="group"><button class="round-btn" type="button" id="share-btn" aria-label="Share">${icon('share')}</button></div>
+        <div class="group"><button class="pq-sharepill" type="button" data-share aria-label="Share this property">${icon('share')}<span>Share</span></button></div>
       </div>
       <div class="pd-hero__tags">
         ${p.renders && cover ? '<span class="tag">Artist\'s impression</span>' : ''}
@@ -161,6 +161,7 @@ function render(p) {
           <a class="btn btn--ghost btn--block" href="${esc(waLink(askText(p), c.whatsapp || c.phone))}" target="_blank" rel="noopener">${icon('whatsapp')} Ask a question on WhatsApp</a>
           <div class="pq-row pq-row--tight">
             ${p.brochure ? `<a class="text-btn" href="${esc(p.brochure.src)}" target="_blank" rel="noopener">${icon('download')} Brochure</a>` : ''}
+            <button class="text-btn" type="button" data-share>${icon('share')} Share</button>
             <button class="text-btn" type="button" id="print-btn">${icon('receipt')} Print details</button>
           </div>
           <p class="pq-panel__contact small muted">${esc(c.phone)} · ${esc(c.email)}</p>
@@ -189,7 +190,7 @@ function render(p) {
     </div>`;
 
   $$('[data-viewing]').forEach((b) => b.addEventListener('click', () => bookViewing(p)));
-  $('#share-btn').addEventListener('click', () => share(p));
+  $$('[data-share]').forEach((b) => b.addEventListener('click', () => share(p)));
   $('#back-btn').addEventListener('click', (e) => {
     const fromSite = document.referrer && new URL(document.referrer).origin === location.origin;
     if (fromSite && history.length > 1) { e.preventDefault(); history.back(); }

@@ -589,3 +589,21 @@ html { overflow-x: clip; }
 .pq-uber__map .maplibregl-ctrl-bottom-right { top: calc(env(safe-area-inset-top) + 58px) !important; bottom: auto !important; right: auto !important; left: 4px; }
 @media (min-width: 900px) { .pq-uber__map .maplibregl-ctrl-bottom-right { top: auto !important; bottom: 10px !important; left: auto; right: 10px !important; } }
 .pq-uber.is-nav .pq-uber__map .maplibregl-ctrl-bottom-right { top: auto !important; bottom: calc(100px + env(safe-area-inset-bottom)) !important; }
+
+/* Share */
+.pq-sharepill { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 0.95rem 0 0.8rem; border-radius: var(--r-pill); font-size: 0.8125rem; font-weight: 600; color: var(--white);
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.07)); border: 1px solid rgba(255, 255, 255, 0.24); backdrop-filter: blur(16px) saturate(160%); -webkit-backdrop-filter: blur(16px) saturate(160%); }
+.pq-sharepill .icon { width: 16px; height: 16px; }
+.pq-sharepill:hover { background: rgba(255, 255, 255, 0.28); }
+.pq-sharecard { display: flex; gap: 0.8rem; align-items: center; padding: 0.6rem; border-radius: 16px; background: rgba(255, 255, 255, 0.05); border: 1px solid var(--line); margin: 0.4rem 0 0.9rem; }
+.pq-sharecard img { width: 84px; height: 64px; border-radius: 11px; object-fit: cover; flex: none; }
+.pq-sharecard div { display: grid; gap: 2px; min-width: 0; }
+.pq-sharecard strong { font-family: var(--font-display); font-weight: 400; font-size: 1.05rem; }
+.pq-sharecard span { font-size: 0.75rem; color: var(--grey); }
+.pq-sharecard small { font-size: 0.6875rem; color: var(--grey-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pq-shareopts { display: grid; gap: 0.5rem; }
+.pq-shareopts .btn .icon { width: 17px; height: 17px; }
+.pq-sharenote { margin-top: 0.7rem; font-size: 0.72rem; color: var(--grey); text-align: center; }
+/* The property page's own top bar (back · logo · share) on every screen size. */
+.pq-details .pd-hero__bar { display: flex !important; z-index: 5; }
+@media (min-width: 1000px) { .pq-details .pd-hero__bar { top: 1.2rem; left: max(var(--gutter), calc((100vw - var(--max)) / 2)); right: max(var(--gutter), calc((100vw - var(--max)) / 2)); } }

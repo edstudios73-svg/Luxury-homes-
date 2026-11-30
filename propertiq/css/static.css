@@ -1,0 +1,55 @@
+/* =====================================================================
+   Static presentation — loaded last on every page.
+   No entrance or scroll animations, no hover motion, no page fades:
+   everything is simply there. Only the small loading spinner still turns,
+   because it tells guests something is working.
+   ===================================================================== */
+html { scroll-behavior: auto; }
+
+*, *::before, *::after { animation: none !important; }
+.spinner { animation: spin 0.8s linear infinite !important; }
+
+/* Content that used to fade in on scroll is always visible. */
+.reveal, .reveal-stagger > * { opacity: 1 !important; transform: none !important; transition: none !important; }
+
+/* Photos sit still: no zoom on load or hover, no fading in. */
+img { transition: none !important; }
+.pd-hero__img, .landing__photo { transform: none !important; }
+.property-card:hover .property-card__media img { transform: none !important; }
+
+/* Cards and controls do not move on hover; colour and border changes remain. */
+.property-card, .property-card:hover, .landing__chip, .landing__chip:hover, .btn:active, .round-btn:active, .save-btn:hover, .filter-btn:hover { transform: none !important; }
+.landing__chip, .landing__chip:hover { transform: rotate(4deg) !important; }
+.property-card { transition: border-color var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease) !important; }
+
+/* Ambient lights stay put. */
+body::before, body::after { will-change: auto; }
+
+/* The landing slider still follows the finger, without easing back and forth. */
+.slide__chev i { opacity: 0.85; }
+.slide__knob, .slide::before { transition: none !important; }
+
+/* No layout deferral: every card is rendered up front. */
+.property-grid > .property-card { content-visibility: visible !important; contain-intrinsic-size: none !important; }
+
+/* Skeleton placeholders are calm grey blocks (no shimmer). */
+.skeleton::after { display: none; }
+
+/* ---------------------------------------------------------------- Rendering speed
+   Frosted blur is kept where something visible sits behind it (header, menus, action bar, sheets,
+   the landing slider over its photo). Content cards sit on plain black, where blur adds nothing to
+   the look but makes phones redraw on every scroll, so it is switched off there. */
+.property-card, .ticket, .glass:not(.site-header):not(.modal__panel):not(.drawer__panel), .bill, .stay-pass,
+.searchbar, .cat-pill, .chip span, .btn--outline, .when-pill > button, .icon-btn, .payee, .mcard, .copyrow,
+.pd-stats, .bk-find, .bk-steps, .tag, .ticket__status .badge {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+.property-card, .ticket { background: linear-gradient(160deg, rgba(255, 255, 255, 0.085), rgba(255, 255, 255, 0.03)) !important; }
+.tag { background-color: rgba(10, 10, 10, 0.72) !important; }
+/* The ambient lights are already soft gradients; no extra blur filter on fixed layers. */
+body::before, body::after { filter: none !important; }
+/* Each card is its own layer for smooth scrolling. */
+.property-card { contain: layout paint; }
+.btn--icon .icon, .modal__close .icon { flex-shrink: 0; min-width: 16px; }
+#hold-left.is-long { font-size: 1.85rem; letter-spacing: -0.01em; white-space: nowrap; }

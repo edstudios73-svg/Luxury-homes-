@@ -1,0 +1,304 @@
+/* =====================================================================
+   Propertiq — sale and rent listings built on the Aurelia design system
+   (variables, glass, cards and type come from the shared Aurelia files).
+   ===================================================================== */
+
+/* ------------------------------------------------------------------ Header */
+.pq-logo { height: 30px; width: auto; }
+@media (min-width: 900px) { .pq-logo { height: 34px; } }
+.pq-header .container { gap: var(--space-3); }
+.pq-header__actions { display: flex; align-items: center; gap: 6px; }
+.pq-header__actions .round-btn[aria-current="page"] { background: var(--white); color: var(--black); }
+.pq-nav { display: none; }
+.pq-desktop { display: none; }
+@media (min-width: 1000px) {
+  .pq-nav { display: flex; }
+  .pq-desktop { display: grid; }
+}
+@media (min-width: 1000px) and (max-width: 1180px) { .pq-nav a .icon { display: none; } }
+
+/* Bottom tabs on phones (Home · Map · Agents · Profile) */
+.pq-tabbar {
+  position: fixed; z-index: 46; left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom));
+  display: grid; grid-template-columns: repeat(4, 1fr); padding: 5px; border-radius: 20px;
+  background: linear-gradient(160deg, rgba(36, 36, 36, 0.78), rgba(12, 12, 12, 0.86));
+  border: 1px solid var(--glass-border); box-shadow: var(--shadow-float);
+  backdrop-filter: var(--blur-strong); -webkit-backdrop-filter: var(--blur-strong);
+}
+.pq-tabbar a { display: grid; justify-items: center; gap: 3px; padding: 7px 0 6px; border-radius: 15px; font-size: 0.6875rem; color: var(--grey); }
+.pq-tabbar a .icon { width: 20px; height: 20px; }
+.pq-tabbar a[aria-current="page"] { color: var(--black); background: var(--white); font-weight: 600; }
+body { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+@media (min-width: 1000px) {
+  .pq-tabbar { display: none; }
+  body { padding-bottom: 0; }
+}
+/* The property page has its own action bar instead of the tabs. */
+body.page-details .pq-tabbar { display: none; }
+
+/* ------------------------------------------------------------------ Footer */
+.pq-footer { margin-top: var(--space-9); padding-block: var(--space-7) var(--space-6); border-top: 1px solid var(--line); color: var(--grey); font-size: 0.8125rem; }
+.pq-footer .container { display: grid; gap: 0.6rem; }
+.pq-footer__logo { height: 26px; width: auto; margin-bottom: 0.4rem; opacity: 0.9; }
+.pq-footer__contact a:hover, .pq-footer__nav a:hover { color: var(--white); }
+.pq-footer__nav { display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; margin-top: 0.4rem; color: var(--soft-white); }
+.pq-footer__small { font-size: 0.75rem; color: var(--grey-dim); margin-top: 0.4rem; }
+.page-map .pq-footer { display: none; }
+
+/* ---------------------------------------------------------------- Listings */
+.pq-page { padding-top: calc(var(--header-h) + var(--space-6)); }
+.pq-head { align-items: end; flex-wrap: wrap; }
+@media (max-width: 699px) { .pq-head { flex-direction: column; align-items: flex-start; text-align: left; gap: 0.7rem; } }
+@media (min-width: 1100px) { .pq-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.pq-lede { margin-top: 0.6rem; font-size: 0.9375rem; }
+.pq-search { margin-block: 0.4rem 0.9rem; max-width: 640px; }
+.pq-search .round-btn { width: 32px; height: 32px; }
+.pq-cats { margin-bottom: 1.1rem; }
+.pq-by { margin: -0.3rem 0 1rem; color: var(--grey); font-size: 0.875rem; display: flex; gap: 0.8rem; align-items: center; }
+.pq-grid { margin-top: 0.4rem; }
+.pq-empty { grid-column: 1 / -1; padding: var(--space-6); text-align: center; display: grid; gap: 0.6rem; justify-items: center; }
+.pq-empty h2 { font-size: var(--step-3); }
+
+.pq-dist { display: inline-flex; align-items: center; gap: 4px; font-size: 0.75rem; color: var(--champagne); }
+.pq-dist .icon { width: 13px; height: 13px; }
+.pq-card .property-card__actions .btn span { white-space: nowrap; }
+@media (max-width: 380px) { .pq-card .property-card__actions .btn span { display: none; } }
+
+/* Monogram used when a listing has no photos yet (Coming soon) */
+.pq-mono { position: absolute; inset: 0; display: grid; place-items: center; background: radial-gradient(circle at 30% 20%, rgba(201, 179, 138, 0.22), transparent 60%), linear-gradient(160deg, #1d1d1d, #0b0b0b); }
+.pq-mono span { font-family: var(--font-display); font-size: clamp(3.5rem, 8vw, 5.5rem); color: var(--champagne); line-height: 1; }
+.pq-mono--sm { position: relative; inset: auto; width: 100%; height: 100%; border-radius: inherit; }
+.pq-mono--sm span { font-size: 1.8rem; }
+.pq-mono--hero span { font-size: clamp(6rem, 18vw, 12rem); opacity: 0.8; }
+
+/* ------------------------------------------------------------- Property page */
+.pq-details .pd-hero { cursor: zoom-in; }
+.pq-hero--plain { cursor: default; }
+.pd-hero__tags { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.pq-summary { font-size: var(--step-1); color: var(--soft-white); line-height: 1.6; }
+.pq-desc { display: grid; gap: 0.9rem; color: var(--grey); line-height: 1.75; }
+.pq-desc p { max-width: 70ch; }
+.pq-units { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.6rem; margin-top: 1.2rem; }
+.pq-unit { padding: 0.9rem 1rem; display: grid; gap: 2px; }
+.pq-unit span { color: var(--grey); font-size: 0.8125rem; }
+.pq-checks { columns: 2 220px; column-gap: 1.6rem; }
+.pq-checks li { break-inside: avoid; }
+.pq-row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1rem; }
+.pq-row--tight { margin-top: 0.4rem; gap: 0.6rem 1rem; }
+
+/* Payment plan */
+.pq-plan { padding: 1.2rem; display: grid; gap: 1.1rem; }
+.pq-plan__controls { display: grid; gap: 1rem; }
+.pq-plan__controls .label { margin-bottom: 0.45rem; }
+.pq-plan__headline { color: var(--grey); font-size: 0.875rem; }
+.pq-plan__monthly { margin-top: 0.2rem; font-size: 1rem; color: var(--grey); }
+.pq-plan__monthly strong { font-family: var(--font-display); font-size: clamp(2rem, 1.6rem + 2vw, 2.8rem); font-weight: 400; color: var(--white); margin-right: 0.3rem; }
+.pq-plan__lines { display: grid; gap: 0; margin-top: 0.9rem; border-top: 1px solid var(--line); }
+.pq-plan__lines div { display: flex; justify-content: space-between; padding: 0.65rem 0; border-bottom: 1px solid var(--line); font-size: 0.9375rem; }
+.pq-plan__lines dt { color: var(--grey); }
+.pq-plan__lines dd { font-variant-numeric: tabular-nums; color: var(--white); }
+.pq-plan__lines .is-total dd { font-weight: 700; color: var(--champagne); }
+
+/* Floor plans */
+.pq-plans { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 0.8rem; }
+.pq-planfig { overflow: hidden; display: grid; }
+.pq-planfig button { display: block; background: #f3f1ec; cursor: zoom-in; }
+.pq-planfig img { width: 100%; aspect-ratio: 4 / 3; object-fit: contain; }
+.pq-planfig figcaption { padding: 0.75rem 0.9rem; font-size: 0.8125rem; color: var(--soft-white); line-height: 1.45; }
+
+/* Brochure */
+.pq-brochure { display: flex; align-items: center; gap: 1.1rem; padding: 1rem; transition: border-color var(--dur-2) var(--ease); }
+.pq-brochure:hover { border-color: var(--glass-border-strong); }
+.pq-brochure__pages { position: relative; display: flex; flex: none; }
+.pq-brochure__pages img { width: 74px; aspect-ratio: 0.72; object-fit: cover; border-radius: 6px; box-shadow: 0 10px 24px -10px rgba(0, 0, 0, 0.9); border: 1px solid var(--glass-border); }
+.pq-brochure__pages img + img { margin-left: -38px; transform: rotate(6deg) translateY(4px); }
+.pq-brochure__text { display: grid; gap: 4px; }
+.pq-brochure__text small { color: var(--grey); letter-spacing: 0.08em; text-transform: uppercase; font-size: 0.6875rem; }
+
+/* Location */
+.pq-locmap { position: relative; overflow: hidden; padding: 0; margin-bottom: 0.7rem; }
+.pq-map { width: 100%; height: clamp(280px, 48vw, 420px); background: #0d0d0d; }
+.pq-map__error { display: grid; place-items: center; height: 100%; padding: 1rem; color: var(--grey); text-align: center; }
+#loc-bases { position: absolute; top: 10px; left: 10px; z-index: 2; }
+.pq-bases { background: rgba(8, 8, 8, 0.72); }
+.pq-bases a { min-height: 30px; padding: 0 0.8rem; font-size: 0.75rem; }
+.pq-howfar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.9rem; margin-top: 0.9rem; font-size: 0.9375rem; }
+.pq-nearby { margin-top: 1rem; }
+
+/* Contact panel: always on the page (Aurelia hides its booking sheet on phones) */
+.details-aside.pq-aside { position: relative; inset: auto; visibility: visible; pointer-events: auto; z-index: auto; }
+.details-aside.pq-aside .booking-panel { position: relative; left: auto; right: auto; bottom: auto; max-height: none; transform: none; border-radius: var(--r-lg); padding: 1.2rem; }
+@media (min-width: 1000px) { .pq-aside .pq-panel { position: sticky; top: calc(var(--header-h) + 64px); } }
+.pq-panel { gap: 0.7rem; }
+.pq-panel__kicker { font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--grey); }
+.pq-panel__price { font-family: var(--font-display); font-size: clamp(1.9rem, 1.6rem + 1.2vw, 2.4rem); line-height: 1.05; color: var(--white); }
+.pq-panel__agent { display: flex; align-items: center; gap: 0.6rem; padding: 0.7rem 0; border-block: 1px solid var(--line); font-size: 0.875rem; }
+.pq-panel__contact { border-top: 1px solid var(--line); padding-top: 0.7rem; }
+.pq-panel .text-btn { display: inline-flex; align-items: center; gap: 6px; font-size: 0.8125rem; }
+.pq-panel .text-btn .icon { width: 15px; height: 15px; }
+
+/* Map markers */
+.pq-pin { position: relative; display: block; cursor: pointer; transform-origin: bottom center; transition: transform var(--dur-1) var(--ease); }
+.pq-pin > span { display: inline-flex; align-items: center; gap: 5px; padding: 6px 10px; border-radius: var(--r-pill); background: var(--white); color: var(--black); font: 700 0.75rem/1 var(--font-sans); white-space: nowrap; box-shadow: 0 8px 20px -6px rgba(0, 0, 0, 0.7); border: 1px solid rgba(0, 0, 0, 0.08); }
+.pq-pin::after { content: ""; position: absolute; left: 50%; bottom: -5px; width: 10px; height: 10px; background: var(--white); transform: translateX(-50%) rotate(45deg); border-radius: 2px; z-index: -1; }
+.pq-pin:hover, .pq-pin.is-on { transform: scale(1.08); z-index: 5; }
+.pq-pin.is-on > span, .pq-pin.is-on::after { background: var(--champagne); }
+.pq-pin--office > span { background: #111; color: var(--champagne); border-color: rgba(201, 179, 138, 0.5); }
+.pq-pin--office::after { background: #111; }
+.pq-pin--office .icon { width: 13px; height: 13px; }
+.pq-here { width: 18px; height: 18px; border-radius: 50%; background: #5aa9ff; border: 3px solid #fff; box-shadow: 0 0 0 8px rgba(90, 169, 255, 0.25); }
+
+/* MapLibre controls in the dark glass style */
+.maplibregl-ctrl-group { background: rgba(12, 12, 12, 0.82) !important; border: 1px solid var(--glass-border); box-shadow: none !important; border-radius: 12px !important; }
+.maplibregl-ctrl-group button { width: 34px !important; height: 34px !important; }
+.maplibregl-ctrl-group button + button { border-top-color: var(--line) !important; }
+.maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter: invert(1); }
+.maplibregl-ctrl-attrib { background: rgba(10, 10, 10, 0.6) !important; color: var(--grey); font-size: 10px; }
+.maplibregl-ctrl-attrib a { color: var(--soft-white) !important; }
+.maplibregl-ctrl-attrib-button { filter: invert(1); }
+.maplibregl-cooperative-gesture-screen { font-family: var(--font-sans); }
+
+/* -------------------------------------------------------------------- Map page */
+.page-map main { min-height: 0; }
+.pq-mapx { position: relative; height: 100svh; padding-top: var(--header-h); display: grid; }
+.pq-mapx__map { position: relative; grid-area: 1 / 1; min-height: 0; }
+.pq-map--full { height: 100%; }
+.pq-mapx__panel { grid-area: 1 / 1; z-index: 3; margin: 10px; padding: 1rem; border-radius: var(--r-lg); background: linear-gradient(160deg, rgba(28, 28, 28, 0.96), rgba(10, 10, 10, 0.97)) !important; display: flex; flex-direction: column; gap: 0.6rem; min-height: 0; overflow: hidden; }
+.pq-mapx__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.6rem; }
+.pq-mapx__title { font-size: clamp(1.8rem, 1.5rem + 1.4vw, 2.4rem); }
+.pq-mapx .pq-search { margin: 0; max-width: none; }
+.pq-filters { display: grid; gap: 0.5rem; padding-bottom: 0.4rem; }
+.pq-filters[hidden] { display: none; }
+.pq-maplist { list-style: none; margin: 0; padding: 0; display: grid; align-content: start; gap: 0.5rem; overflow-y: auto; min-height: 0; flex: 1; scrollbar-width: thin; }
+.pq-mapx__note { display: flex; align-items: center; gap: 6px; }
+.pq-mapx__note .icon { width: 14px; height: 14px; }
+.pq-mapx__tools { position: absolute; z-index: 2; top: 10px; right: 10px; display: flex; gap: 0.5rem; align-items: center; }
+.pq-locate { background: rgba(8, 8, 8, 0.72); }
+
+/* Mini cards (list beside the map, and the selected-property card) */
+.pq-mini { width: 100%; display: grid; grid-template-columns: 84px 1fr; gap: 0.75rem; padding: 0.5rem; border-radius: var(--r-md); text-align: left; border: 1px solid transparent; transition: background var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease); }
+.pq-mini:hover { background: var(--glass-hover); }
+.pq-mini.is-on { background: rgba(201, 179, 138, 0.1); border-color: rgba(201, 179, 138, 0.45); }
+.pq-mini > img, .pq-mini > .pq-mono { width: 84px; height: 72px; object-fit: cover; border-radius: 9px; }
+.pq-mini__body { display: grid; gap: 2px; min-width: 0; align-content: center; }
+.pq-mini__title { font-family: var(--font-display); font-size: 1.05rem; font-weight: 400; line-height: 1.2; color: var(--white); }
+.pq-mini small { color: var(--grey); font-size: 0.75rem; }
+.pq-mini__specs { color: var(--soft-white) !important; }
+.pq-mini__price { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 3px; font-size: 0.875rem; }
+.pq-mini__price b { color: var(--white); }
+.pq-mapcard { position: absolute; z-index: 4; left: 10px; right: 10px; bottom: calc(96px + env(safe-area-inset-bottom)); padding: 0.4rem; border-radius: var(--r-lg); background: linear-gradient(160deg, rgba(36, 36, 36, 0.86), rgba(12, 12, 12, 0.92)); border: 1px solid var(--glass-border); box-shadow: var(--shadow-float); backdrop-filter: var(--blur-strong); -webkit-backdrop-filter: var(--blur-strong); }
+.pq-mapcard[hidden] { display: none; }
+.pq-mini--card { grid-template-columns: 108px 1fr; padding-right: 2.6rem; }
+.pq-mini--card > img, .pq-mini--card > .pq-mono { width: 108px; height: 100%; min-height: 104px; }
+.pq-mini--card:hover { background: none; }
+.pq-mapcard__close { position: absolute; top: 8px; right: 8px; width: 30px; height: 30px; z-index: 2; }
+.pq-mapx__toggle { position: absolute; z-index: 5; left: 50%; transform: translateX(-50%); bottom: 12px; background: rgba(8, 8, 8, 0.85); }
+
+/* Phones: the map fills the screen; "List" shows the panel instead */
+@media (max-width: 899px) {
+  .pq-mapx { height: calc(100svh - 84px - env(safe-area-inset-bottom)); }
+  .pq-mapx__panel { margin: 8px; }
+  .pq-mapx[data-view="map"] .pq-mapx__panel { display: none; }
+  .pq-mapx[data-view="list"] .pq-mapx__map { visibility: hidden; }
+  .pq-mapx[data-view="list"] .pq-mapx__panel { padding-bottom: 64px; }
+  .pq-mapcard { bottom: 60px; }
+  .pq-mapx__tools { top: 8px; right: 8px; }
+}
+@media (min-width: 900px) {
+  .pq-mapx { grid-template-columns: 400px 1fr; }
+  .pq-mapx__map { grid-area: 1 / 1 / 2 / 3; }
+  .pq-mapx__panel { grid-area: 1 / 1; margin: 12px 0 12px 12px; }
+  .pq-mapx__toggle { display: none; }
+  .pq-mapcard { left: auto; right: 12px; bottom: 36px; width: 420px; }
+}
+
+/* ---------------------------------------------------------------- Agents page */
+.pq-agents { display: grid; gap: 1rem; margin-top: 0.4rem; }
+@media (min-width: 900px) { .pq-agents { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.pq-agent { padding: 1.3rem; display: grid; gap: 0.9rem; align-content: start; }
+.pq-agent__head { display: flex; gap: 0.9rem; align-items: center; }
+.pq-agent__head h2 { font-size: var(--step-3); display: flex; align-items: center; gap: 6px; }
+.avatar--lg { width: 54px; height: 54px; font-size: 1.2rem; background: var(--champagne); }
+.pq-agent__tag { font-family: var(--font-display); font-style: italic; color: var(--soft-white); margin-top: 2px; }
+.pq-agent__about { color: var(--grey); line-height: 1.7; font-size: 0.9375rem; }
+.pq-agent__stats { display: grid; grid-template-columns: repeat(3, 1fr); border-block: 1px solid var(--line); }
+.pq-agent__stats div { padding: 0.75rem 0; display: grid; gap: 2px; }
+.pq-agent__stats div + div { padding-left: 0.9rem; border-left: 1px solid var(--line); }
+.pq-agent__stats dt { font-size: 0.75rem; color: var(--grey); }
+.pq-agent__stats dd { font-family: var(--font-display); font-size: 1.6rem; color: var(--white); }
+.pq-tags { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 0; margin: 0; }
+.pq-agent .small .icon { display: inline-block; width: 14px; height: 14px; vertical-align: -2px; }
+.pq-agent__links { display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; }
+.pq-agent__links .text-btn { display: inline-flex; align-items: center; gap: 6px; font-size: 0.875rem; }
+.pq-agent__links .icon { width: 15px; height: 15px; }
+.pq-join { margin-top: 1.4rem; padding: 1.3rem; display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; justify-content: space-between; }
+.pq-join h2 { font-size: var(--step-3); margin-bottom: 0.3rem; }
+
+/* --------------------------------------------------------------- Profile page */
+.pq-profile { max-width: 760px; margin-inline: auto; display: grid; gap: 1.2rem; }
+.pq-profile .eyebrow { color: var(--champagne); letter-spacing: 0.14em; text-transform: uppercase; font-size: 0.75rem; }
+.pq-profile__title { font-size: clamp(2.3rem, 1.7rem + 3vw, 3.6rem); }
+.pq-roles { border: 0; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; }
+.pq-roles legend { margin-bottom: 0.5rem; }
+@media (min-width: 700px) { .pq-roles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.pq-role { position: relative; }
+.pq-role input { position: absolute; opacity: 0; inset: 0; cursor: pointer; }
+.pq-role > span { height: 100%; display: grid; gap: 4px; align-content: start; padding: 0.9rem; border-radius: var(--r-md); border: 1px solid var(--glass-border); background: rgba(255, 255, 255, 0.03); transition: all var(--dur-1) var(--ease); }
+.pq-role .icon { width: 20px; height: 20px; color: var(--champagne); margin-bottom: 4px; }
+.pq-role small { color: var(--grey); font-size: 0.75rem; line-height: 1.45; }
+.pq-role input:checked + span { border-color: var(--champagne); background: rgba(201, 179, 138, 0.1); }
+.pq-role input:focus-visible + span { outline: 2px solid var(--white); outline-offset: 2px; }
+.pq-looking { display: flex; flex-wrap: wrap; gap: 0.9rem; align-items: center; padding: 1.1rem 1.2rem; }
+.pq-looking > .icon { width: 22px; height: 22px; color: var(--champagne); }
+.pq-looking > div { flex: 1; min-width: 200px; }
+.pq-profile__contact { text-align: center; }
+
+/* ---------------------------------------------------------------------- Forms */
+.pq-form { display: grid; gap: 0.9rem; padding: 1.3rem; }
+.pq-form .label { display: block; margin-bottom: 0.4rem; font-size: 0.8125rem; color: var(--soft-white); }
+.pq-form .input { width: 100%; }
+.pq-form__row { display: grid; gap: 0.9rem; }
+@media (min-width: 600px) { .pq-form__row { grid-template-columns: 1fr 1fr; } }
+.pq-form__row .field[hidden] { display: none; }
+.pq-form__error { color: var(--danger); font-size: 0.875rem; min-height: 1px; }
+.pq-form__error:empty { display: none; }
+.pq-form__actions { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.pq-form__actions .btn { flex: 1 1 220px; }
+
+/* -------------------------------------------------------------------- Dialogs */
+.pq-dialog { position: fixed; inset: 0; z-index: var(--z-modal); display: grid; align-items: end; }
+.pq-dialog__backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.65); animation: pq-fade var(--dur-2) var(--ease); }
+.pq-dialog__panel { position: relative; width: 100%; max-height: 92svh; overflow-y: auto; border-radius: 22px 22px 0 0; padding: 1.2rem 1.2rem calc(1.2rem + env(safe-area-inset-bottom)); animation: pq-up var(--dur-3) var(--ease-out); background: linear-gradient(160deg, rgba(30, 30, 30, 0.96), rgba(10, 10, 10, 0.98)); }
+.pq-dialog__head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 0.4rem; }
+.pq-dialog__head h2 { font-size: var(--step-3); }
+.pq-dialog__lede { font-size: 0.875rem; margin-bottom: 0.6rem; }
+.pq-dialog .pq-form { padding: 0; }
+@media (min-width: 700px) {
+  .pq-dialog { align-items: center; justify-items: center; }
+  .pq-dialog__panel { width: min(520px, 100% - 2rem); border-radius: var(--r-lg); padding: 1.5rem; }
+}
+@keyframes pq-fade { from { opacity: 0; } }
+@keyframes pq-up { from { transform: translateY(24px); opacity: 0; } }
+
+/* Toast */
+.pq-toast { position: fixed; z-index: var(--z-toast); left: 50%; bottom: calc(100px + env(safe-area-inset-bottom)); transform: translate(-50%, 20px); opacity: 0; pointer-events: none; padding: 0.8rem 1.1rem; border-radius: var(--r-pill); font-size: 0.875rem; color: var(--white); transition: opacity var(--dur-2) var(--ease), transform var(--dur-2) var(--ease); max-width: calc(100% - 2rem); text-align: center; }
+.pq-toast.is-on { opacity: 1; transform: translate(-50%, 0); }
+@media (min-width: 1000px) { .pq-toast { bottom: 2rem; } }
+
+/* 404 */
+.pq-notfound .pq-row { align-items: center; }
+.pq-notfound { display: grid; gap: 1rem; justify-items: start; align-content: start; padding-block: calc(var(--header-h) + var(--space-8)) var(--space-8); }
+
+/* ------------------------------------------------------------------- Printing */
+@media print {
+  body { background: #fff; color: #000; padding: 0; }
+  body::before, .site-header, .pq-tabbar, .pq-footer, .pd-tabs, .pd-actionbar, .pd-hero__bar, .pq-locmap, .pq-howfar, .pd-related, .lightbox, .see-more, .pq-row, .pq-plan__controls, #plan-ask, .pd-mosaic { display: none !important; }
+  .pd-hero { height: auto; min-height: 0; }
+  .pd-hero__img { position: static; height: 9cm; width: 100%; object-fit: cover; }
+  .pd-hero::after { display: none; }
+  .pd-hero__content, .pd-hero__title, .pd-hero__price strong, h1, h2, h3, strong, .pq-panel__price { color: #000 !important; }
+  .glass, .booking-panel { background: none !important; border: 1px solid #ccc !important; box-shadow: none !important; }
+  .pd-desc.is-clamped { -webkit-line-clamp: unset; max-height: none; display: grid; }
+  .pd-layout { display: block; }
+  .pq-planfig { break-inside: avoid; }
+}

@@ -145,31 +145,32 @@ export function renderShell({ back = null } = {}) {
   }
   const foot = document.querySelector('[data-site-footer]');
   if (foot) {
+    // A simple text footer: brand, contact, visit, explore, then the small print.
     foot.className = 'pq-foot';
-    const phone = String(COMPANY.phone || '');
-    foot.innerHTML = `<div class="container">
-      <div class="pq-foot__card">
-        <div class="pq-foot__top">
-          <div class="pq-foot__brand">
-            <img src="/assets/brand/propertiq-logo.webp" alt="Propertiq" class="pq-foot__logo" loading="lazy">
-            <p class="pq-foot__line">Find your place, <em>in Accra.</em></p>
-            <p class="pq-foot__sub">Homes and apartments to buy or rent, with every photo, honest prices and directions to the door.</p>
-          </div>
-          <button class="pq-foot__up" type="button" data-top aria-label="Back to top">${icon('arrow-left')}</button>
-        </div>
-        <div class="pq-foot__tiles">
-          <a class="pq-foot__tile" href="${telLink()}">${icon('phone')}<span><small>Call us</small><b>${esc(phone)}</b></span></a>
-          <a class="pq-foot__tile pq-foot__tile--wa" href="${esc(waLink('Hello Propertiq, I have a question.'))}" target="_blank" rel="noopener">${icon('whatsapp')}<span><small>WhatsApp</small><b>Chat with us</b></span></a>
-          <a class="pq-foot__tile" href="mailto:${esc(COMPANY.email)}">${icon('mail')}<span><small>Email</small><b>${esc(COMPANY.email)}</b></span></a>
-          ${COMPANY.location ? `<div class="pq-foot__tile">${icon('pin')}<span><small>Office</small><b>${esc(COMPANY.location)}</b></span></div>` : ''}
-        </div>
-        <div class="pq-foot__bottom">
-          <span>© ${new Date().getFullYear()} Propertiq · Accra, Ghana</span>
-          <a href="/map">${icon('compass')} Explore the live map</a>
-          <span class="pq-foot__credit">Map data © OpenStreetMap</span>
-        </div>
+    const office = String(COMPANY.location || '').split(', ');
+    foot.innerHTML = `<div class="container pq-foot__in">
+      <div class="pq-foot__brand">
+        <img src="/assets/brand/propertiq-logo.webp" alt="Propertiq" class="pq-foot__logo" loading="lazy">
+        <p class="pq-foot__line">Find your place, <em>in Accra.</em></p>
+        <p class="pq-foot__sub">Homes and apartments to buy or rent, with every photo, honest prices and directions to the door.</p>
       </div>
-      <p class="pq-foot__word" aria-hidden="true">Propertiq</p>
+      <div class="pq-foot__col">
+        <p class="pq-foot__h">Contact</p>
+        <a href="${telLink()}">${esc(COMPANY.phone)}</a>
+        <a href="${esc(waLink('Hello Propertiq, I have a question.'))}" target="_blank" rel="noopener">WhatsApp us</a>
+        <a href="mailto:${esc(COMPANY.email)}">${esc(COMPANY.email)}</a>
+      </div>
+      ${office[0] ? `<div class="pq-foot__col"><p class="pq-foot__h">Visit</p><p>${office.map((l) => esc(l)).join('<br>')}</p></div>` : ''}
+      <div class="pq-foot__col">
+        <p class="pq-foot__h">Explore</p>
+        <a href="/homes">All properties</a>
+        <a href="/map">Live map &amp; directions</a>
+      </div>
+    </div>
+    <div class="container pq-foot__base">
+      <span>© ${new Date().getFullYear()} Propertiq · Accra, Ghana</span>
+      <span class="pq-foot__credit">Map data © OpenStreetMap</span>
+      <button type="button" data-top>Back to top ↑</button>
     </div>`;
     foot.querySelector('[data-top]').addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
   }

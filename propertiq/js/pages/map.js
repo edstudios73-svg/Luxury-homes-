@@ -369,19 +369,25 @@ function locationHelp(kind) {
   const box = $('#loc-help');
   if (!box) return;
   if (!kind) { box.innerHTML = ''; return; }
+  if (kind === 'off') {
+    box.innerHTML = `<div class="pq-lochelp"><p class="pq-lochelp__title">${icon('compass')} Start from where you are</p>
+      <p class="pq-lochelp__text">Tap below and choose <b>Allow</b> when your phone asks. We use your location only to guide you; it is never saved.</p>
+      <button class="btn btn--block" type="button" data-allow-location>${icon('compass')} Turn on location</button></div>`;
+    return;
+  }
   const steps = {
-    ios: ['Open <b>Settings</b> → <b>Privacy &amp; Security</b> → <b>Location Services</b> and turn it on.', 'In the same list, tap <b>Safari Websites</b> (or your browser) and choose <b>While Using the App</b>.', 'Come back here and tap <b>Try again</b>.'],
-    android: ['Swipe down from the top of the screen and turn on <b>Location</b>.', 'In your browser, tap the <b>lock icon</b> next to the address → <b>Permissions</b> → <b>Location</b> → <b>Allow</b>.', 'Come back here and tap <b>Try again</b>.'],
-    desktop: ['Click the <b>location or lock icon</b> at the left of the address bar.', 'Set <b>Location</b> to <b>Allow</b> for this site.', 'Tap <b>Try again</b>.'],
+    ios: ['Open <b>Settings</b> → <b>Privacy &amp; Security</b> → <b>Location Services</b> and turn it on.', 'In that list, open your browser (for example <b>Safari Websites</b>) and choose <b>Ask</b> or <b>While Using the App</b>.'],
+    android: ['Turn on <b>Location</b> from the quick settings at the top of the screen.', 'Tap the <b>lock icon</b> next to the address → <b>Permissions</b> → <b>Location</b> → <b>Allow</b>.'],
+    desktop: ['Click the <b>lock icon</b> at the left of the address bar.', 'Set <b>Location</b> to <b>Allow</b>.'],
   }[device()];
-  box.innerHTML = kind === 'off'
-    ? `<div class="pq-lochelp"><p class="pq-lochelp__title">${icon('compass')} Turn on location to start from where you are</p>
-        <p class="pq-lochelp__text">We use it only to draw your route and guide you. It is never saved.</p>
-        <button class="btn btn--block" type="button" data-allow-location>${icon('compass')} Turn on location</button></div>`
-    : `<div class="pq-lochelp is-blocked"><p class="pq-lochelp__title">${icon('alert')} ${kind === 'blocked' ? 'Location is blocked for this site' : 'We could not find your location'}</p>
-        <ol class="pq-lochelp__steps">${(kind === 'blocked' ? steps : ['Make sure your phone\'s <b>Location</b> (GPS) is switched on.', 'Move near a window or outside if you are indoors.', 'Tap <b>Try again</b>.']).map((t) => `<li>${t}</li>`).join('')}</ol>
-        <button class="btn btn--block" type="button" data-allow-location>${icon('refresh')} Try again</button>
-        <p class="pq-lochelp__text">Or start from one of the places above.</p></div>`;
+  box.innerHTML = `<div class="pq-lochelp is-blocked">
+      <p class="pq-lochelp__title">${icon('compass')} ${kind === 'blocked' ? 'Location wasn\'t allowed' : 'We couldn\'t find you just now'}</p>
+      <p class="pq-lochelp__text">${kind === 'blocked' ? 'Tap <b>Try again</b> and choose <b>Allow</b> when your phone asks.' : 'Make sure location (GPS) is on, then tap <b>Try again</b>.'}</p>
+      <button class="btn btn--block" type="button" data-allow-location>${icon('refresh')} Try again</button>
+      ${kind === 'blocked' ? `<details class="pq-lochelp__more"><summary>Still not working?</summary>
+        <p class="pq-lochelp__text">If your phone doesn't ask, location is switched off for your browser:</p>
+        <ol class="pq-lochelp__steps">${steps.map((t) => `<li>${t}</li>`).join('')}</ol></details>` : ''}
+      <p class="pq-lochelp__text">Or start from one of the places above.</p></div>`;
 }
 /** Asks for the visitor's position (the browser shows its prompt). Resolves to {lat,lng} or null. */
 async function getMyLocation() {
@@ -403,13 +409,16 @@ async function getMyLocation() {
 async function useMyLocation(p, { fromTap = true } = {}) {
   state.from = null;
   renderRoute(p);
-  const perm = await permission();
-  // Without a tap (opened from a link), first explain, then let the visitor allow it with one tap.
-  if (perm === 'denied') { locationHelp('blocked'); $('#route .pq-route__time span').textContent = 'Location is off'; return; }
-  if (perm === 'prompt' && !fromTap) { locationHelp('off'); $('#route .pq-route__time span').textContent = 'Turn on location to begin'; return; }
-  $('#route .pq-route__time span').textContent = 'Finding where you are…';
+  // Opened from a link (no tap yet): phones only show the "Allow location?" pop-up after a tap, so
+  // offer one button. Once location is already allowed, go straight ahead.
+  if (!fromTap && (await permission()) !== 'granted') {
+    locationHelp('off');
+    $('#route .pq-route__time span').textContent = 'Turn on location to begin';
+    return false;
+  }
+  $('#route .pq-route__time span').textContent = 'Allow location when your phone asks…';
   const here = await getMyLocation();
-  if (!here) { $('#route .pq-route__time span').textContent = 'Choose where you start'; return false; }
+  if (!here) { $('#route .pq-route__time span').textContent = 'Location not allowed yet'; return false; }
   state.here = here;
   state.from = { ...here, label: 'Your location', mine: true };
   showMe(here);

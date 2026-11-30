@@ -6,7 +6,7 @@ Plain HTML, CSS and JavaScript: no database and no build step.
 ## Pages
 No navigation, sign-in or agent pages: visitors move from the landing to the homepage, into a property, and onto the map.
 - `/` Landing: the Aurelia-style splash with "Slide to explore"
-- `/homes` Homepage: spotlight property, every listing, a live map preview, and the "List your property" offer (GHS 300 a month)
+- `/homes` Homepage: each property as a large showcase, a live map preview, and an invitation for owners to list with Propertiq
 - `/properties/<slug>` Property: gallery, amenities, payment plan, floor plans, brochure, location, book a viewing
 - `/map` Map: full-screen, ride-app style, with swipeable cards and Get directions (route, minutes, distance, arrival time, drive or walk)
 

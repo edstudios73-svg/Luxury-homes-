@@ -308,22 +308,5 @@ export const PROPERTIES = [
     },
     "featured": true,
     "listed": "2026-10-29"
-  },
-  {
-    "slug": "ezekiel-courts",
-    "title": "Ezekiel Courts",
-    "coming_soon": true
-  },
-  {
-    "slug": "ghana-airways",
-    "title": "Ghana Airways",
-    "coming_soon": true
-  },
-  {
-    "slug": "awesome-place",
-    "title": "Awesome Place",
-    "type": "commercial",
-    "summary": "Offices and stores.",
-    "coming_soon": true
   }
 ];

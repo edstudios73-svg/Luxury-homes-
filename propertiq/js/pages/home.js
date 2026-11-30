@@ -1,115 +1,109 @@
-// Homepage: a spotlight property, every listing in glass cards, a live map preview that opens the
-// map, and the "List your property" offer for homeowners and landlords.
-import { $, COMPANY, PROPERTIES, esc, hasPlace, icon, locateMe, observeReveals, priceText, propertyCard, renderShell, savedHere, toast, waLink } from '../core.js';
+// Homepage: an editorial intro, each property as a large glass showcase, a live map preview
+// that opens the map, and an invitation for owners to list with Propertiq.
+import {
+  $, $$, PROPERTIES, distanceKm, distanceText, esc, hasPlace, icon, locateMe, observeReveals, placeLabel,
+  priceText, purposeLabel, renderShell, savedHere, specs, stageLabel, toast, typeLabel, urlFor, waLink,
+} from '../core.js';
 import { createMap } from '../maps.js';
 
 renderShell();
 
-const CATS = [
-  ['', 'All', () => true],
-  ['sale', 'For sale', (p) => p.purpose === 'sale'],
-  ['rent', 'For rent', (p) => p.purpose === 'rent'],
-  ['apartments', 'Apartments', (p) => p.type === 'apartment'],
-  ['townhouses', 'Townhouses', (p) => p.type === 'townhouse'],
-  ['houses', 'Houses', (p) => p.type === 'house'],
-  ['commercial', 'Offices & stores', (p) => p.type === 'commercial'],
-  ['soon', 'Coming soon', (p) => p.coming_soon],
-];
-const params = new URLSearchParams(location.search);
-const state = { cat: params.get('cat') || '', q: params.get('q') || '', here: savedHere() };
-if (!CATS.some(([k]) => k === state.cat)) state.cat = '';
-const visibleCats = CATS.filter(([k, , test]) => !k || PROPERTIES.some(test));
-const spotlight = PROPERTIES.find((p) => p.featured && p.photos?.length) || PROPERTIES.find((p) => p.photos?.length);
+const FILTERS = [['', 'All'], ['sale', 'For sale'], ['rent', 'For rent']].filter(([k]) => !k || PROPERTIES.some((p) => p.purpose === k));
+const state = { purpose: '', here: savedHere() };
 const onMap = PROPERTIES.filter(hasPlace);
+const areas = [...new Set(PROPERTIES.map((p) => p.location?.area).filter(Boolean))];
 
 const root = $('#main');
 root.innerHTML = `
-  <section class="pq-intro">
-    <p class="eyebrow">${icon('pin')} Accra, Ghana</p>
-    <h1 class="pq-intro__title">Properties<sup id="count"></sup></h1>
-    <p class="pq-intro__lede">Homes to buy or rent, apartments and workspaces. Tap one to see every photo, the price, the plans and the way there.</p>
+  <section class="pq-hero2">
+    <p class="eyebrow">${icon('pin')} Accra · Curated properties</p>
+    <h1 class="pq-hero2__title">Exceptional places,<br><em>in Accra.</em></h1>
+    <p class="pq-hero2__lede">Hand-picked homes and apartments to buy or rent. Every photo, honest prices, floor plans, and the way there from wherever you are.</p>
+    <ul class="pq-hero2__stats" aria-label="At a glance">
+      <li><strong>${PROPERTIES.length}</strong><span>${PROPERTIES.length === 1 ? 'Property' : 'Properties'}</span></li>
+      <li><strong>${areas.length}</strong><span>${areas.length === 1 ? 'Area' : 'Areas'}</span></li>
+      <li><strong>Live</strong><span>Directions</span></li>
+    </ul>
   </section>
 
-  <div class="pq-tools">
-    <form class="searchbar pq-search" id="search" role="search" aria-label="Search properties">
-      ${icon('search')}
-      <label class="visually-hidden" for="q">Search by area or property name</label>
-      <input id="q" name="q" type="search" placeholder="Search an area or a property" autocomplete="off" value="${esc(state.q)}">
-      <button class="pq-near" type="button" id="near-me" aria-pressed="false">${icon('compass')}<span>Near me</span></button>
-    </form>
-    <div class="cat-pills pq-cats" id="cats" role="toolbar" aria-label="Show"></div>
+  <div class="pq-bar" id="bar">
+    <div class="pq-seg" role="group" aria-label="Show">${FILTERS.map(([k, l]) => `<button type="button" data-purpose="${k}" aria-pressed="${state.purpose === k}">${l}</button>`).join('')}</div>
+    <button class="pq-near" type="button" id="near-me" aria-pressed="false">${icon('compass')}<span>Near me</span></button>
   </div>
 
-  <div id="spot"></div>
-  <div class="pq-grid reveal-stagger" id="results" aria-live="polite"></div>
+  <div class="pq-shows" id="shows"></div>
 
   ${onMap.length ? `<a class="pq-mapteaser glass reveal" href="/map" aria-label="Open the map of all properties">
     <div class="pq-mapteaser__map" id="teaser-map" aria-hidden="true"></div>
     <div class="pq-mapteaser__text">
       <p class="eyebrow">${icon('compass')} Live map</p>
-      <h2>Every property on the map.</h2>
-      <p>See where each one is, how far it is from you, and the fastest way there.</p>
+      <h2>Find the way, <em>right here.</em></h2>
+      <p>See every property on the map, how long it takes to get there, and follow the route from where you stand.</p>
       <span class="btn btn--sm">Open the map ${icon('arrow-right')}</span>
     </div>
   </a>` : ''}
 
-  <section class="pq-offer glass reveal" aria-labelledby="offer-title">
-    <div class="pq-offer__head">
+  <section class="pq-owners glass reveal" aria-labelledby="owners-title">
+    <div class="pq-owners__head">
       <p class="eyebrow">For homeowners &amp; landlords</p>
-      <h2 id="offer-title">Your property, seen by the <em>right people.</em></h2>
-      <p class="pq-offer__lede">Renting out an apartment, selling a house, or letting an office? We list it for you, beautifully, and send every enquiry straight to your phone.</p>
+      <h2 id="owners-title">Your property, seen by the <em>right people.</em></h2>
+      <p class="pq-owners__lede">Selling a house, renting out an apartment or letting an office? We present it beautifully and send every enquiry straight to your phone.</p>
+      <a class="btn pq-owners__cta" href="${esc(waLink("Hello Propertiq, I'd like to list my property.\n\nType (house, apartment, office or store):\nArea:\nFor sale or rent:"))}" target="_blank" rel="noopener">${icon('whatsapp')} Talk to us about listing</a>
     </div>
-    <div class="pq-offer__price"><span>GHS</span><strong>300</strong><small>a month, per property</small></div>
-    <ul class="pq-offer__list">
-      <li>${icon('sparkle')}<div><strong>A page of its own</strong><span>Every photo, the price, floor plans and your brochure, on one beautiful link.</span></div></li>
-      <li>${icon('compass')}<div><strong>On the live map</strong><span>Buyers and tenants see where it is and get directions to the door.</span></div></li>
-      <li>${icon('whatsapp')}<div><strong>Enquiries to your WhatsApp</strong><span>Viewing requests arrive ready to answer, with name, number and day.</span></div></li>
-      <li>${icon('check')}<div><strong>We do the listing</strong><span>Send us the details and photos. We set it up and keep it up to date.</span></div></li>
+    <ul class="pq-owners__list">
+      <li>${icon('sparkle')}<strong>A page of its own</strong><span>Photos, price, floor plans and brochure on one beautiful link.</span></li>
+      <li>${icon('compass')}<strong>On the live map</strong><span>Visitors see where it is and get directions to the door.</span></li>
+      <li>${icon('whatsapp')}<strong>Enquiries on WhatsApp</strong><span>Viewing requests arrive ready to answer.</span></li>
+      <li>${icon('check')}<strong>We do the work</strong><span>We set it up and keep it up to date for you.</span></li>
     </ul>
-    <a class="btn btn--lg pq-offer__cta" href="${esc(waLink(`Hello Propertiq, I'd like to list my property (GHS 300 a month).\n\nType (house, apartment, office or store):\nArea:\nFor sale or rent:\nPrice:`))}" target="_blank" rel="noopener">${icon('whatsapp')} List my property</a>
-    <p class="pq-offer__small">Or call <a href="tel:+${esc(COMPANY.phone.replace(/\D/g, ''))}">${esc(COMPANY.phone)}</a>. No account or sign-up needed.</p>
   </section>`;
 
-function matches(p) {
-  if (!CATS.find(([k]) => k === state.cat)[2](p)) return false;
-  if (!state.q) return true;
-  const hay = [p.title, p.location?.area, p.location?.city, p.summary, p.type].join(' ').toLowerCase();
-  return state.q.toLowerCase().split(/\s+/).every((w) => hay.includes(w));
+function showcase(p, i) {
+  const photo = p.photos?.[0];
+  const more = (p.photos || []).slice(1, 3);
+  const facts = specs(p).map(([ic, t]) => `<span>${icon(ic)}${esc(t)}</span>`).join('');
+  const dist = state.here && hasPlace(p) ? `<span class="pq-dist">${icon('compass')}${esc(distanceText(distanceKm(state.here, p.location)))}</span>` : '';
+  return `<article class="pq-show${i % 2 ? ' pq-show--flip' : ''} reveal">
+    <a class="pq-show__media" href="${urlFor(p)}" aria-label="${esc(p.title)}">
+      ${photo ? `<img src="${esc(photo.src)}" alt="${esc(photo.alt || p.title)}" ${i === 0 ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async">` : ''}
+      <span class="pq-show__chips">${purposeLabel(p) ? `<span class="pq-chip pq-chip--light">${purposeLabel(p)}</span>` : ''}${stageLabel(p) ? `<span class="pq-chip">${esc(stageLabel(p))}</span>` : ''}</span>
+      ${more.length ? `<span class="pq-show__thumbs" aria-hidden="true">${more.map((m) => `<img src="${esc(m.thumb || m.src)}" alt="" loading="lazy" decoding="async">`).join('')}<b>${p.photos.length} photos</b></span>` : ''}
+    </a>
+    <div class="pq-show__panel">
+      <p class="pq-show__num">${String(i + 1).padStart(2, '0')}</p>
+      <h2 class="pq-show__title"><a href="${urlFor(p)}">${esc(p.title)}</a></h2>
+      <p class="pq-show__loc">${icon('pin')}<span>${esc(placeLabel(p))}</span>${dist}</p>
+      ${p.summary ? `<p class="pq-show__sum">${esc(p.summary)}</p>` : ''}
+      ${facts ? `<p class="pq-show__facts">${facts}</p>` : ''}
+      <div class="pq-show__foot">
+        <p class="pq-show__price"><small>${esc(purposeLabel(p) || typeLabel(p))}</small><strong>${esc(priceText(p))}</strong></p>
+        <div class="pq-show__actions">
+          ${hasPlace(p) ? `<a class="btn btn--ghost btn--sm" href="/map?p=${esc(p.slug)}&amp;directions=1">${icon('compass')} Directions</a>` : ''}
+          <a class="btn btn--sm" href="${urlFor(p)}">View property ${icon('arrow-right')}</a>
+        </div>
+      </div>
+    </div>
+  </article>`;
 }
 
 function render() {
-  const list = PROPERTIES.filter(matches);
+  let list = PROPERTIES.filter((p) => !state.purpose || p.purpose === state.purpose);
   if (state.here) {
-    const d = (p) => (hasPlace(p) ? (p.location.lat - state.here.lat) ** 2 + (p.location.lng - state.here.lng) ** 2 : Infinity);
-    list.sort((a, b) => d(a) - d(b));
+    const d = (p) => (hasPlace(p) ? distanceKm(state.here, p.location) : Infinity);
+    list = [...list].sort((a, b) => d(a) - d(b));
   }
-  const showSpot = !state.cat && !state.q && !state.here && spotlight;
-  const rest = showSpot ? list.filter((p) => p !== spotlight) : list;
-  $('#count').textContent = list.length;
-  $('#cats').innerHTML = visibleCats.map(([k, label, test]) => `<button type="button" class="cat-pill" data-cat="${k}" aria-pressed="${state.cat === k}">${label}<span class="count">${PROPERTIES.filter(test).length}</span></button>`).join('');
-  $('#spot').innerHTML = showSpot ? `<div class="pq-spot reveal"><p class="pq-label">${icon('star')} Spotlight</p>${propertyCard(spotlight, { big: true })}</div>` : '';
-  $('#results').innerHTML = rest.length ? rest.map((p) => propertyCard(p, { here: state.here })).join('')
-    : list.length ? '' : `<div class="pq-empty glass"><h2>Nothing matches yet</h2><p>Try another area, or see everything.</p><button class="btn btn--outline btn--sm" type="button" id="reset">Show all properties</button></div>`;
+  $('#shows').innerHTML = list.map(showcase).join('') || '<div class="pq-empty glass"><h2>Nothing here yet</h2><p>New properties are added regularly.</p></div>';
+  $$('[data-purpose]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.purpose === state.purpose)));
   const near = $('#near-me');
   near.setAttribute('aria-pressed', String(Boolean(state.here)));
   near.querySelector('span').textContent = state.here ? 'Nearest first' : 'Near me';
-  const url = new URL(location.href);
-  ['cat', 'q'].forEach((k) => (state[k] ? url.searchParams.set(k, state[k]) : url.searchParams.delete(k)));
-  history.replaceState(null, '', url);
   observeReveals(root);
 }
 
-$('#cats').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-cat]');
-  if (!b) return;
-  state.cat = b.dataset.cat;
-  render();
-});
-let t;
-$('#q').addEventListener('input', (e) => { clearTimeout(t); t = setTimeout(() => { state.q = e.target.value.trim(); render(); }, 150); });
-$('#search').addEventListener('submit', (e) => { e.preventDefault(); state.q = $('#q').value.trim(); render(); $('#q').blur(); });
-root.addEventListener('click', (e) => { if (e.target.closest('#reset')) { state.cat = ''; state.q = ''; $('#q').value = ''; render(); } });
-$('#near-me').addEventListener('click', async () => {
+$('#bar').addEventListener('click', async (e) => {
+  const f = e.target.closest('[data-purpose]');
+  if (f) { state.purpose = f.dataset.purpose; render(); return; }
+  if (!e.target.closest('#near-me')) return;
   const b = $('#near-me');
   if (state.here) { state.here = null; try { sessionStorage.removeItem('piq-here'); } catch { /* ignore */ } render(); return; }
   b.disabled = true;
@@ -118,10 +112,9 @@ $('#near-me').addEventListener('click', async () => {
   b.disabled = false;
   render();
 });
-
 render();
 
-// The map preview loads only when it scrolls near, and is a picture: tapping it opens the map page.
+// The map preview loads when it scrolls near. It is a picture: tapping it opens the map page.
 const teaser = $('#teaser-map');
 if (teaser) {
   const io = new IntersectionObserver(async (en) => {

@@ -1,6 +1,7 @@
 // Map, in the style of a ride app: a full-screen dark map with price pins, property cards you swipe
 // through at the bottom, and "Get directions": the road route from where you are, drawn on the map,
-// with the time, distance and arrival time, by car or on foot.
+// with the time, distance and arrival time, by car or on foot. "Start" turns the page into live
+// navigation with turn-by-turn instructions, so visitors never have to leave for another app.
 import {
   $, $$, PROPERTIES, distanceKm, distanceText, esc, hasPlace, icon, locateMe, placeLabel, priceText, savedHere,
   specs, toast, typeLabel, urlFor,
@@ -43,7 +44,9 @@ root.innerHTML = `
     </div>
     <div class="pq-rides" id="rides">${ON_MAP.map(rideCard).join('')}</div>
     <section class="pq-route pq-float" id="route" hidden aria-live="polite"></section>
-  </div>`;
+  </div>
+  <div class="pq-navtop pq-float" id="navtop" hidden aria-live="polite"></div>
+  <div class="pq-navbar pq-float" id="navbar" hidden></div>`;
 
 function rideCard(p) {
   const photo = p.photos?.[0];
@@ -233,7 +236,7 @@ const cache = new Map();
 async function fetchRoute(from, to, mode, { overview = true } = {}) {
   const key = `${mode}|${from.lat.toFixed(4)},${from.lng.toFixed(4)}|${to.lat},${to.lng}|${overview}`;
   if (cache.has(key)) return cache.get(key);
-  const path = `${from.lng},${from.lat};${to.lng},${to.lat}?overview=${overview ? 'full' : 'false'}&geometries=geojson`;
+  const path = `${from.lng},${from.lat};${to.lng},${to.lat}?overview=${overview ? 'full' : 'false'}&geometries=geojson${overview ? '&steps=true' : ''}`;
   const urls = mode === 'walk'
     ? [`https://routing.openstreetmap.de/routed-foot/route/v1/driving/${path}`]
     : [`https://routing.openstreetmap.de/routed-car/route/v1/driving/${path}`, `https://router.project-osrm.org/route/v1/driving/${path}`];
@@ -243,7 +246,8 @@ async function fetchRoute(from, to, mode, { overview = true } = {}) {
       const res = await fetch(url, { signal: AbortSignal.timeout(12000) });
       const d = await res.json();
       if (d.code !== 'Ok' || !d.routes?.length) throw new Error('No road route between these places.');
-      const r = { duration: d.routes[0].duration, distance: d.routes[0].distance, geometry: d.routes[0].geometry };
+      const leg = d.routes[0].legs?.[0];
+      const r = { duration: d.routes[0].duration, distance: d.routes[0].distance, geometry: d.routes[0].geometry, steps: leg?.steps || [] };
       cache.set(key, r);
       return r;
     } catch (err) { lastErr = err; }
@@ -254,7 +258,6 @@ const minutes = (s) => Math.max(1, Math.round(s / 60));
 const timeText = (s) => { const m = minutes(s); return m < 60 ? { big: String(m), unit: 'min' } : { big: `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}`, unit: '' }; };
 const kmText = (m) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(m < 10000 ? 1 : 0)} km`);
 const arrival = (s) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' }).format(new Date(Date.now() + s * 1000));
-const gmaps = (p, from, mode) => `https://www.google.com/maps/dir/?api=1${from ? `&origin=${from.lat},${from.lng}` : ''}&destination=${p.location.lat},${p.location.lng}&travelmode=${mode === 'walk' ? 'walking' : 'driving'}`;
 
 // Drive times on every card, once we know where the visitor is.
 async function fillEtas() {
@@ -283,7 +286,7 @@ function openRoute(slug) {
   history.replaceState(null, '', url);
   if (!state.from) state.from = state.here ? { ...state.here, label: 'Your location', mine: true } : null;
   renderRoute(p);
-  if (state.from) route(p); else useMyLocation(p);
+  if (state.from) route(p); else useMyLocation(p, { fromTap: false });
 }
 
 function renderRoute(p, r = null, msg = '') {
@@ -313,8 +316,9 @@ function renderRoute(p, r = null, msg = '') {
       </div>
     </div>
     <p class="pq-route__msg">${esc(msg)}</p>
+    <div id="loc-help"></div>
     <div class="pq-route__go">
-      <a class="btn btn--lg" href="${esc(gmaps(p, state.from, state.mode))}" target="_blank" rel="noopener">${icon('arrow-up-right')} Start in Google Maps</a>
+      <button class="btn btn--lg" type="button" data-start-nav ${r ? '' : 'disabled'}>${icon('arrow-up-right')} Start</button>
       <a class="btn btn--lg btn--ghost" href="${urlFor(p)}" aria-label="Open ${esc(p.title)}">${icon('home')}</a>
     </div>
     <p class="pq-route__note">${state.mode === 'car' ? 'Drive times are without traffic. Allow extra time at rush hour.' : 'Walking times are estimates.'} The pin marks the neighbourhood; the exact address comes with your viewing.</p>`;
@@ -349,19 +353,69 @@ function showDest(p) {
   if (!api.map.getSource('area')) addAreaCircle(api.map, p.location, 450);
 }
 
-async function useMyLocation(p) {
-  renderRoute(p, null, '');
+// ------------------------------------------------------------------ Location access
+// Browsers show their own "Allow location?" prompt the first time. Once someone has blocked it, the
+// browser will not ask again, so we explain how to turn it back on for their phone.
+async function permission() {
+  try { return (await navigator.permissions.query({ name: 'geolocation' })).state; } catch { return 'prompt'; }
+}
+function device() {
+  const ua = navigator.userAgent;
+  if (/iPhone|iPad|iPod/i.test(ua)) return 'ios';
+  if (/Android/i.test(ua)) return 'android';
+  return 'desktop';
+}
+function locationHelp(kind) {
+  const box = $('#loc-help');
+  if (!box) return;
+  if (!kind) { box.innerHTML = ''; return; }
+  const steps = {
+    ios: ['Open <b>Settings</b> → <b>Privacy &amp; Security</b> → <b>Location Services</b> and turn it on.', 'In the same list, tap <b>Safari Websites</b> (or your browser) and choose <b>While Using the App</b>.', 'Come back here and tap <b>Try again</b>.'],
+    android: ['Swipe down from the top of the screen and turn on <b>Location</b>.', 'In your browser, tap the <b>lock icon</b> next to the address → <b>Permissions</b> → <b>Location</b> → <b>Allow</b>.', 'Come back here and tap <b>Try again</b>.'],
+    desktop: ['Click the <b>location or lock icon</b> at the left of the address bar.', 'Set <b>Location</b> to <b>Allow</b> for this site.', 'Tap <b>Try again</b>.'],
+  }[device()];
+  box.innerHTML = kind === 'off'
+    ? `<div class="pq-lochelp"><p class="pq-lochelp__title">${icon('compass')} Turn on location to start from where you are</p>
+        <p class="pq-lochelp__text">We use it only to draw your route and guide you. It is never saved.</p>
+        <button class="btn btn--block" type="button" data-allow-location>${icon('compass')} Turn on location</button></div>`
+    : `<div class="pq-lochelp is-blocked"><p class="pq-lochelp__title">${icon('alert')} ${kind === 'blocked' ? 'Location is blocked for this site' : 'We could not find your location'}</p>
+        <ol class="pq-lochelp__steps">${(kind === 'blocked' ? steps : ['Make sure your phone\'s <b>Location</b> (GPS) is switched on.', 'Move near a window or outside if you are indoors.', 'Tap <b>Try again</b>.']).map((t) => `<li>${t}</li>`).join('')}</ol>
+        <button class="btn btn--block" type="button" data-allow-location>${icon('refresh')} Try again</button>
+        <p class="pq-lochelp__text">Or start from one of the places above.</p></div>`;
+}
+/** Asks for the visitor's position (the browser shows its prompt). Resolves to {lat,lng} or null. */
+async function getMyLocation() {
+  if (!('geolocation' in navigator)) { locationHelp('unavailable'); return null; }
+  return new Promise((resolve) => {
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const here = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        try { sessionStorage.setItem('piq-here', JSON.stringify(here)); } catch { /* private mode */ }
+        locationHelp(null);
+        resolve(here);
+      },
+      (err) => { locationHelp(err.code === 1 ? 'blocked' : 'unavailable'); resolve(null); },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 },
+    );
+  });
+}
+
+async function useMyLocation(p, { fromTap = true } = {}) {
+  state.from = null;
+  renderRoute(p);
+  const perm = await permission();
+  // Without a tap (opened from a link), first explain, then let the visitor allow it with one tap.
+  if (perm === 'denied') { locationHelp('blocked'); $('#route .pq-route__time span').textContent = 'Location is off'; return; }
+  if (perm === 'prompt' && !fromTap) { locationHelp('off'); $('#route .pq-route__time span').textContent = 'Turn on location to begin'; return; }
   $('#route .pq-route__time span').textContent = 'Finding where you are…';
-  try {
-    state.here = await locateMe();
-    state.from = { ...state.here, label: 'Your location', mine: true };
-    showMe(state.here);
-    fillEtas();
-    route(p);
-  } catch (err) {
-    state.from = null;
-    renderRoute(p, null, `${err.message} Or start from one of these places:`);
-  }
+  const here = await getMyLocation();
+  if (!here) { $('#route .pq-route__time span').textContent = 'Choose where you start'; return false; }
+  state.here = here;
+  state.from = { ...here, label: 'Your location', mine: true };
+  showMe(here);
+  fillEtas();
+  await route(p);
+  return true;
 }
 
 function closeRoute() {
@@ -377,6 +431,8 @@ root.addEventListener('click', (e) => {
   const go = e.target.closest('[data-go]');
   if (go) { openRoute(go.dataset.go); return; }
   if (e.target.closest('[data-close-route]')) { closeRoute(); return; }
+  if (e.target.closest('[data-allow-location]')) { const q = ON_MAP.find((x) => x.slug === state.selected); if (q) useMyLocation(q); return; }
+  if (e.target.closest('[data-start-nav]')) { startNav(); return; }
   const p = ON_MAP.find((x) => x.slug === state.selected);
   const mode = e.target.closest('[data-mode]');
   if (mode && p) { state.mode = mode.dataset.mode; if (state.from) route(p); else renderRoute(p); return; }
@@ -419,6 +475,202 @@ rides.addEventListener('scroll', () => {
     if (best && best.dataset.slug !== state.selected) select(best.dataset.slug);
   }, 120);
 }, { passive: true });
+
+// ------------------------------------------------------------------- Live navigation
+// "Start" follows the visitor as they move: the map turns with them, the part of the route already
+// travelled fades, the next turn is shown at the top, and the time left at the bottom. Going off the
+// route finds a new one. Everything stays on this page.
+const nav = { on: false, watch: null, p: null, route: null, cum: [], total: 0, stepAt: [], follow: true, off: 0, lastReroute: 0, wake: null, arrived: false, at: null };
+const metres = (a, b) => distanceKm({ lat: a[1], lng: a[0] }, { lat: b[1], lng: b[0] }) * 1000;
+
+function prepare(r) {
+  const c = r.geometry.coordinates;
+  nav.route = r;
+  nav.cum = [0];
+  for (let i = 1; i < c.length; i++) nav.cum.push(nav.cum[i - 1] + metres(c[i - 1], c[i]));
+  nav.total = nav.cum[nav.cum.length - 1] || 1;
+  let acc = 0;
+  nav.stepAt = (r.steps || []).map((st) => { const at = acc; acc += st.distance; return at; });
+}
+// Where the visitor is along the route: distance from it, and how far along it they are.
+function project(pos) {
+  const c = nav.route.geometry.coordinates;
+  const kx = 111320 * Math.cos((pos.lat * Math.PI) / 180);
+  const ky = 110540;
+  let best = { d: Infinity, along: 0 };
+  for (let i = 0; i < c.length - 1; i++) {
+    const ax = (c[i][0] - pos.lng) * kx; const ay = (c[i][1] - pos.lat) * ky;
+    const bx = (c[i + 1][0] - pos.lng) * kx; const by = (c[i + 1][1] - pos.lat) * ky;
+    const dx = bx - ax; const dy = by - ay;
+    const len2 = dx * dx + dy * dy;
+    const t = len2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2)) : 0;
+    const d = Math.hypot(ax + t * dx, ay + t * dy);
+    if (d < best.d) best = { d, along: nav.cum[i] + t * (nav.cum[i + 1] - nav.cum[i]) };
+  }
+  return best;
+}
+function pointAlong(m) {
+  const c = nav.route.geometry.coordinates;
+  for (let i = 1; i < c.length; i++) if (nav.cum[i] >= m) { const seg = nav.cum[i] - nav.cum[i - 1] || 1; const r = (m - nav.cum[i - 1]) / seg; return [c[i - 1][0] + (c[i][0] - c[i - 1][0]) * r, c[i - 1][1] + (c[i][1] - c[i - 1][1]) * r]; }
+  return c[c.length - 1];
+}
+function bearing(a, b) {
+  const toR = (d) => (d * Math.PI) / 180;
+  const y = Math.sin(toR(b[0] - a[0])) * Math.cos(toR(b[1]));
+  const x = Math.cos(toR(a[1])) * Math.sin(toR(b[1])) - Math.sin(toR(a[1])) * Math.cos(toR(b[1])) * Math.cos(toR(b[0] - a[0]));
+  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+}
+
+const TURN = { straight: 0, 'slight right': 40, right: 90, 'sharp right': 135, uturn: 180, 'sharp left': -135, left: -90, 'slight left': -40 };
+function instruction(st, p) {
+  const m = st.maneuver || {};
+  const road = st.name ? `onto ${st.name}` : '';
+  const mod = m.modifier || 'straight';
+  switch (m.type) {
+    case 'depart': return st.name ? `Head along ${st.name}` : 'Start along the road';
+    case 'arrive': return `Arrive at ${p.title}`;
+    case 'roundabout': case 'rotary': case 'roundabout turn': return `At the roundabout, take the ${['', '1st', '2nd', '3rd', '4th', '5th'][m.exit] || 'next'} exit ${road}`.trim();
+    case 'merge': return `Merge ${road}`.trim();
+    case 'on ramp': return `Take the ramp ${road}`.trim();
+    case 'off ramp': return `Take the exit ${road}`.trim();
+    case 'fork': return `Keep ${mod.replace('slight ', '')} ${road}`.trim();
+    case 'end of road': return `At the end of the road, turn ${mod.replace('slight ', '')} ${road}`.trim();
+    case 'continue': case 'new name': return mod === 'straight' ? `Continue ${road || 'straight'}`.trim() : `Keep ${mod} ${road}`.trim();
+    default: return mod === 'straight' ? `Continue ${road || 'straight'}`.trim() : `Turn ${mod} ${road}`.trim();
+  }
+}
+const arrowFor = (st) => {
+  const m = st?.maneuver || {};
+  if (m.type === 'arrive') return `<span class="pq-turn pq-turn--end">${icon('home')}</span>`;
+  if (['roundabout', 'rotary', 'roundabout turn'].includes(m.type)) return `<span class="pq-turn">${icon('refresh')}</span>`;
+  return `<span class="pq-turn"><svg viewBox="0 0 24 24" aria-hidden="true" style="transform:rotate(${TURN[m.modifier || 'straight'] ?? 0}deg)"><path d="M12 20V5M5.5 11.5 12 5l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>`;
+};
+// While navigating: gold ahead of the visitor, grey behind.
+const navGradient = (frac) => (frac <= 0.001
+  ? ['step', ['line-progress'], GOLD, 1, GOLD]
+  : ['step', ['line-progress'], 'rgba(150,150,150,0.5)', Math.min(0.999, frac), GOLD]);
+
+function renderNav(info) {
+  const top = $('#navtop');
+  const bar = $('#navbar');
+  const p = nav.p;
+  if (nav.arrived) {
+    top.innerHTML = `<div class="pq-navtop__row">${arrowFor({ maneuver: { type: 'arrive' } })}<div><p class="pq-navtop__dist">You have arrived</p><p class="pq-navtop__text">${esc(p.title)} · ${esc(placeLabel(p))}</p></div></div>`;
+    bar.innerHTML = `<div class="pq-navbar__eta"><strong>Arrived</strong><span>Enjoy your viewing</span></div>
+      <div class="pq-navbar__btns"><a class="btn" href="${urlFor(p)}">View property</a><button class="btn btn--ghost" type="button" data-end-nav>End</button></div>`;
+    return;
+  }
+  const t = timeText(info.remainS);
+  top.innerHTML = `<div class="pq-navtop__row">${arrowFor(info.step)}<div><p class="pq-navtop__dist">${esc(info.toNext < 30 ? 'Now' : `In ${kmText(info.toNext)}`)}</p><p class="pq-navtop__text">${esc(instruction(info.step, p))}</p></div></div>
+    ${info.then ? `<p class="pq-navtop__then">Then ${esc(instruction(info.then, p).replace(/^./, (c) => c.toLowerCase()))}</p>` : ''}`;
+  bar.innerHTML = `<div class="pq-navbar__eta"><strong>${esc(t.big)}<small>${esc(t.unit)}</small></strong><span>${esc(kmText(info.remainM))} · arrive ${esc(arrival(info.remainS))}</span></div>
+    <div class="pq-navbar__btns">${nav.follow ? '' : `<button class="btn btn--ghost" type="button" data-recentre>${icon('compass')} Re-centre</button>`}<button class="btn btn--danger-solid" type="button" data-end-nav>End</button></div>`;
+}
+
+async function onPosition(pos) {
+  if (!nav.on || !nav.route) return;
+  const here = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+  nav.at = here;
+  nav.lastFix = Date.now();
+  state.here = here;
+  if (meMarker) meMarker.setLngLat([here.lng, here.lat]); else showMe(here);
+  const pr = project(here);
+  // Off the route twice in a row: find a new route from here.
+  if (pr.d > (state.mode === 'walk' ? 35 : 55)) nav.off += 1; else nav.off = 0;
+  if (nav.off >= 2 && Date.now() - nav.lastReroute > 12000) {
+    nav.lastReroute = Date.now();
+    nav.off = 0;
+    try {
+      const r = await fetchRoute(here, nav.p.location, state.mode);
+      prepare(r);
+      drawRoute(r, { animate: false });
+      if (api.map.getLayer('route-line')) api.map.setPaintProperty('route-line', 'line-gradient', navGradient(0));
+      cancelAnimationFrame(cometRaf);
+      api.map.getSource('comet')?.setData({ type: 'FeatureCollection', features: [] });
+      toast('New route found.');
+    } catch { /* keep the old route */ }
+    return;
+  }
+  const remainM = Math.max(0, nav.total - pr.along);
+  const remainS = (nav.route.duration * remainM) / nav.total;
+  if (distanceKm(here, nav.p.location) * 1000 < 40 || remainM < 25) {
+    nav.arrived = true;
+    renderNav();
+    stopWatching();
+    return;
+  }
+  const steps = nav.route.steps || [];
+  let idx = nav.stepAt.findIndex((at, i) => i > 0 && at > pr.along + 3);
+  if (idx < 0) idx = steps.length - 1;
+  const info = { remainM, remainS, step: steps[idx] || { maneuver: { type: 'arrive' } }, then: steps[idx + 1] && steps[idx + 1].maneuver?.type !== 'arrive' ? steps[idx + 1] : null, toNext: Math.max(0, (nav.stepAt[idx] ?? nav.total) - pr.along) };
+  if (api.map.getLayer('route-line')) api.map.setPaintProperty('route-line', 'line-gradient', navGradient(pr.along / nav.total));
+  if (nav.follow) {
+    const heading = pos.coords.heading != null && !Number.isNaN(pos.coords.heading) && (pos.coords.speed || 0) > 1.5 ? pos.coords.heading : bearing([here.lng, here.lat], pointAlong(pr.along + 40));
+    const navH = $('#navtop').offsetHeight || 90;
+    const barH = $('#navbar').offsetHeight || 90;
+    api.map.easeTo({ center: [here.lng, here.lat], zoom: state.mode === 'walk' ? 17.2 : 16.4, pitch: 55, bearing: heading, padding: { top: navH + 40, bottom: barH + 160, left: 30, right: 30 }, duration: 900 });
+  }
+  renderNav(info);
+}
+
+function stopWatching() {
+  if (nav.watch != null) navigator.geolocation.clearWatch(nav.watch);
+  nav.watch = null;
+  nav.wake?.release?.().catch(() => {});
+  nav.wake = null;
+}
+
+async function startNav() {
+  const p = ON_MAP.find((x) => x.slug === state.selected);
+  if (!p) return;
+  // Navigation needs the visitor's real position, not a landmark.
+  if (!state.from?.mine || !lastRoute) {
+    const ok = await useMyLocation(p);
+    if (!ok || !lastRoute) return;
+  }
+  nav.on = true;
+  nav.p = p;
+  nav.arrived = false;
+  nav.follow = true;
+  nav.off = 0;
+  prepare(lastRoute);
+  cancelAnimationFrame(cometRaf);
+  cancelAnimationFrame(traceRaf);
+  nav.lastFix = Date.now();
+  if (api.map.getLayer('route-line')) api.map.setPaintProperty('route-line', 'line-gradient', navGradient(0));
+  api.map.getSource('comet')?.setData({ type: 'FeatureCollection', features: [] });
+  root.classList.add('is-nav');
+  $('#navtop').hidden = false;
+  $('#navbar').hidden = false;
+  try { nav.wake = await navigator.wakeLock?.request('screen'); } catch { /* not supported */ }
+  if (state.here) onPosition({ coords: { latitude: state.here.lat, longitude: state.here.lng, heading: null, speed: 0 } });
+  nav.watch = navigator.geolocation.watchPosition(onPosition, (err) => {
+    if (err.code === 1) { endNav(); locationHelp('blocked'); } else if (Date.now() - (nav.lastFix || 0) > 15000) toast('Looking for your GPS signal…');
+  }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
+}
+
+function endNav() {
+  stopWatching();
+  nav.on = false;
+  root.classList.remove('is-nav');
+  $('#navtop').hidden = true;
+  $('#navbar').hidden = true;
+  if (api?.map.getLayer('route-line')) api.map.setPaintProperty('route-line', 'line-gradient', traceGradient(1));
+  api?.map.easeTo({ pitch: 0, bearing: 0, duration: 700 });
+  const p = ON_MAP.find((x) => x.slug === state.selected);
+  if (p && state.here) { state.from = { ...state.here, label: 'Your location', mine: true }; route(p); }
+}
+
+root.addEventListener('click', (e) => {
+  if (e.target.closest('[data-end-nav]')) { endNav(); return; }
+  if (e.target.closest('[data-recentre]')) { nav.follow = true; if (nav.at) onPosition({ coords: { latitude: nav.at.lat, longitude: nav.at.lng, heading: null, speed: 0 } }); }
+});
+// Moving the map by hand pauses following until "Re-centre".
+function watchDrag() {
+  if (!api) { setTimeout(watchDrag, 300); return; }
+  api.map.on('dragstart', () => { if (nav.on && !nav.arrived) { nav.follow = false; const b = $('#navbar .pq-navbar__btns'); if (b && !b.querySelector('[data-recentre]')) b.insertAdjacentHTML('afterbegin', `<button class="btn btn--ghost" type="button" data-recentre>${icon('compass')} Re-centre</button>`); } });
+}
+watchDrag();
 
 start();
 fillEtas();

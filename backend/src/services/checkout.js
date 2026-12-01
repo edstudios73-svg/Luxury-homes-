@@ -55,6 +55,7 @@ async function bankPayee() {
 }
 
 function cardAvailable() {
+  if (config.payments.onHold) return false;
   try {
     return activeProvider().isConfigured(); // throws for the dev sandbox in production
   } catch {

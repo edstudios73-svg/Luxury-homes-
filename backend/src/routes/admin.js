@@ -526,7 +526,7 @@ const OURS = (t) => /^AR-[A-Z0-9]{4}-[A-Z0-9]{4}-/.test(t.reference || '') || Bo
 // Payment attempts that did not go through (failed or abandoned), with Paystack's step-by-step log,
 // so staff can see where clients get stuck (code not entered, prompt not approved, network refused...).
 adminRoutes.get('/paystack/attempts', can('reports.view'), async (ctx) => {
-  if (config.payments.provider !== 'paystack' || !config.payments.paystackSecretKey) return { connected: false, items: [] };
+  if (config.payments.onHold || config.payments.provider !== 'paystack' || !config.payments.paystackSecretKey) return { connected: false, on_hold: config.payments.onHold, items: [] };
   const days = Math.min(Math.max(Number(ctx.query.get('days')) || 3, 1), 14);
   const from = new Date(Date.now() - days * 86_400_000).toISOString();
   const pages = await Promise.all([1, 2, 3].map((n) => paystackApi(`/transaction?perPage=100&page=${n}&from=${from}`).then((j) => j.data).catch(() => [])));
@@ -559,7 +559,11 @@ adminRoutes.get('/paystack/attempts', can('reports.view'), async (ctx) => {
   return { connected: true, days, items };
 });
 
+// Whether Paystack is on hold, so the admin can leave it out.
+adminRoutes.get('/payment-status', requireStaff, async () => ({ paystack_on_hold: config.payments.onHold }));
+
 adminRoutes.get('/paystack', can('reports.view'), async (ctx) => {
+  if (config.payments.onHold) return { connected: false, on_hold: true };
   if (config.payments.provider !== 'paystack' || !config.payments.paystackSecretKey) {
     return { connected: false };
   }

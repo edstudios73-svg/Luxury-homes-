@@ -11,6 +11,8 @@ import { $, $$, CATEGORY_LABELS, clearFieldErrors, dateRangeLabel, debounce, esc
 const user = await requireLogin();
 if (user.role === 'customer') { location.replace('/bookings'); await new Promise(() => {}); }
 const can = (perm) => user.permissions.includes(perm);
+// Paystack is on hold: its tab, shortcut and notifications stay out of the admin until it is back.
+const PAYSTACK = !(await api.get('/admin/payment-status').catch(() => ({ paystack_on_hold: true }))).paystack_on_hold;
 
 // ------------------------------------------------------------------ Navigation
 // Four tabs on the phone (plus More); the same list as a slim rail on larger screens.
@@ -200,7 +202,7 @@ async function home({ view }) {
     <div class="quick">
       ${can('bookings.manage') ? `<a class="quick__btn" href="#invoice/new">${icon('receipt')}<span>New invoice</span></a>` : ''}
       ${can('properties.manage') ? `<a class="quick__btn" href="#properties/new">${icon('plus')}<span>Add residence</span></a>` : ''}
-      ${can('reports.view') ? `<a class="quick__btn" href="#money/paystack">${icon('card')}<span>Paystack</span></a>` : ''}
+      ${can('reports.view') && PAYSTACK ? `<a class="quick__btn" href="#money/paystack">${icon('card')}<span>Paystack</span></a>` : ''}
       ${can('reports.view') ? `<a class="quick__btn" href="#analytics">${icon('chart')}<span>Analytics</span></a>` : ''}
     </div>
     ${awaiting.length ? section(`To verify · ${awaiting.length}`, `<div class="vcards" id="verify-list">${awaiting.slice(0, 2).map(verifyCard).join('')}</div>`, awaiting.length > 2 ? '<a class="text-btn" href="#money/verify">See all</a>' : '') : ''}
@@ -503,12 +505,12 @@ function adminCancel(parent, b) {
 // ======================================================================== Payments, receipts and invoices
 async function moneyView({ view, arg }) {
   const [tab0, ...rest] = (arg || '').split('/');
-  const tab = ['paystack', 'verify', 'records', 'invoices'].includes(tab0) ? tab0 : null;
+  const tab = [...(PAYSTACK ? ['paystack'] : []), 'verify', 'records', 'invoices'].includes(tab0) ? tab0 : null;
   const p = hashParams(rest.join('/'));
   const awaiting = await api.get('/admin/payments/awaiting').catch(() => []);
   counts.money = awaiting.length; renderNav();
-  const t = tab || (awaiting.length ? 'verify' : can('reports.view') ? 'paystack' : 'records');
-  const tabs = [...(can('reports.view') ? [['paystack', 'Paystack']] : []), ...(awaiting.length ? [['verify', `To verify · ${awaiting.length}`]] : []), ['records', 'Receipts'], ['invoices', 'Invoices']];
+  const t = tab || (awaiting.length ? 'verify' : can('reports.view') && PAYSTACK ? 'paystack' : 'records');
+  const tabs = [...(can('reports.view') && PAYSTACK ? [['paystack', 'Paystack']] : []), ...(awaiting.length ? [['verify', `To verify · ${awaiting.length}`]] : []), ['records', 'Receipts'], ['invoices', 'Invoices']];
   view.innerHTML = `<div class="adm-page">
     ${head('Payments', '', t === 'invoices' ? `<a class="btn btn--sm" href="#invoice/new">${icon('plus')} New invoice</a>` : can('reports.view') && t === 'records' ? `<a class="btn btn--outline btn--sm" href="/api/admin/payments/export.csv" download>${icon('download')} CSV</a>` : '')}
     <div class="seg seg--fill" role="tablist">${tabs.map(([k, l]) => `<a class="seg__item" href="#money/${k}" ${k === t ? 'aria-current="true"' : ''}>${l}</a>`).join('')}</div>
@@ -1535,8 +1537,8 @@ async function settings({ view }) {
         <label class="nr-pub"><input type="checkbox" id="ntf-on"><span class="nr-pub__sw"></span></label></div>
       <div class="ntf__topics">
         <label class="check"><input type="checkbox" value="orders" checked> <span><b>New paid bookings</b><small>Guest, residence, dates and amount</small></span></label>
-        <label class="check"><input type="checkbox" value="payments" checked> <span><b>Paystack payments received</b><small>Who paid, how much and how (MoMo, card or bank)</small></span></label>
-        <label class="check"><input type="checkbox" value="payouts" checked> <span><b>Payouts to your bank / MoMo</b><small>When Paystack sends your money to your account</small></span></label>
+        ${PAYSTACK ? `<label class="check"><input type="checkbox" value="payments" checked> <span><b>Paystack payments received</b><small>Who paid, how much and how (MoMo, card or bank)</small></span></label>
+        <label class="check"><input type="checkbox" value="payouts" checked> <span><b>Payouts to your bank / MoMo</b><small>When Paystack sends your money to your account</small></span></label>` : ''}
       </div>
       <div class="button-row"><button class="btn btn--outline btn--sm" type="button" id="ntf-test" disabled>${icon('bell')} Send a test notification</button></div>
     </section>

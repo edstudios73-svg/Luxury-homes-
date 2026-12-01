@@ -23,7 +23,7 @@ export function receiptHtml(d) {
       : d.payment?.provider === 'bank_transfer' ? `Bank transfer${d.payment.network && d.payment.network !== 'Bank transfer' ? ` · ${esc(d.payment.network)}` : ''}`
         : d.payment?.provider === 'cash' ? 'Cash'
           : d.payment?.provider === 'paystack' || d.payment?.provider === 'dev-sandbox'
-            ? `Paystack · ${({ mobile_money: 'Mobile Money', card: 'Card', bank: 'Bank', bank_transfer: 'Bank transfer', ussd: 'USSD' })[d.payment.channel] || 'Online'}`
+            ? `Online · ${({ mobile_money: 'Mobile Money', card: 'Card', bank: 'Bank', bank_transfer: 'Bank transfer', ussd: 'USSD' })[d.payment.channel] || 'Online'}`
             : 'Card';
   return `<article class="rc ${paid ? 'rc--paid' : 'rc--pending'}" aria-label="${paid ? 'Payment receipt' : 'Booking receipt'}">
     <div class="rc-head">

@@ -15,6 +15,9 @@ export async function initializePayment(booking, user) {
     throw badRequest(booking.status === 'confirmed' ? 'This booking is already paid.' : 'This reservation can no longer be paid. Please make a new reservation.');
   }
   if (holdDeadline(booking) <= new Date()) throw conflict('The payment deadline for this reservation has passed.', 'HOLD_EXPIRED');
+  if (config.payments.onHold) {
+    throw new HttpError(503, 'Please pay by Mobile Money or bank transfer from your booking page. We confirm your booking as soon as we see the money.', 'PAYMENT_UNAVAILABLE');
+  }
   const provider = activeProvider();
   if (!provider.isConfigured()) {
     throw new HttpError(503, 'Online payment is temporarily unavailable. Please contact us to complete your booking.', 'PAYMENT_UNAVAILABLE');

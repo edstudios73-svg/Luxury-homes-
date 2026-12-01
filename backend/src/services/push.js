@@ -68,6 +68,6 @@ export async function sendTest(endpoint) {
   const s = await one('SELECT * FROM push_subscriptions WHERE endpoint = :e', { e: endpoint });
   if (!s) throw new Error('This device is not subscribed.');
   await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
-    JSON.stringify({ title: 'Aurelia notifications are on', body: 'You will be notified about new bookings, Paystack payments and payouts.', url: '/admin', tag: 'test' }),
+    JSON.stringify({ title: 'Aurelia notifications are on', body: 'You will be notified about new bookings and payments.', url: '/admin', tag: 'test' }),
     { TTL: 600, timeout: 8000 });
 }

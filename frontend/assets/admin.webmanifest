@@ -1,7 +1,7 @@
 {
   "name": "Aurelia Admin",
   "short_name": "Aurelia Admin",
-  "description": "Aurelia Residence administration: bookings, Paystack payments and payouts.",
+  "description": "Aurelia Residence administration: bookings, payments and receipts.",
   "id": "/admin",
   "start_url": "/admin",
   "scope": "/",

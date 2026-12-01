@@ -110,3 +110,23 @@ test('a paid booking confirms by itself even if the guest never returns to the s
   assert.equal((await one('SELECT status FROM bookings WHERE id = :id', { id: b.id })).status, 'confirmed');
   assert.match((await one('SELECT receipt_number FROM payments WHERE reference = :r', { r: init.reference })).receipt_number, /^RCT-/);
 });
+
+test('while Paystack is on hold, guests cannot start an online payment and checkout offers only direct transfers', async () => {
+  const { config } = await import('../src/config.js');
+  const { openSession, sessionView } = await import('../src/services/checkout.js');
+  const p = await createProperty();
+  const u = await createUser();
+  const b = await createReservation(u, p, guestInput(p, isoDays(40), isoDays(42)));
+  config.payments.onHold = true;
+  try {
+    await assert.rejects(async () => await initializePayment(b, u), (err) => err.status === 503 && err.code === 'PAYMENT_UNAVAILABLE');
+    const s = await openSession(b);
+    const v = await sessionView(s.reference);
+    assert.equal(v.methods.card, false);
+    assert.equal(v.methods.card_provider, null);
+    assert.deepEqual(v.methods.notices, []);
+    assert.equal((await one("SELECT COUNT(*)::int AS n FROM payments WHERE booking_id = :id", { id: b.id })).n, 0, 'no Paystack payment is created');
+  } finally {
+    config.payments.onHold = false;
+  }
+});

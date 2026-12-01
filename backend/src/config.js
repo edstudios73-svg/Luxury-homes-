@@ -53,6 +53,10 @@ export const config = {
   bookingTokenSecret: env.BOOKING_TOKEN_SECRET || (env.NODE_ENV === 'production' ? '' : 'development-only-booking-secret'),
   payments: {
     provider: env.PAYMENT_PROVIDER || 'paystack',
+    // Paystack is on hold: guests pay by Mobile Money or bank transfer sent directly to the business,
+    // and nothing calls Paystack except to finish payments started before the hold. Set
+    // PAYSTACK_ON_HOLD=false to bring it back.
+    onHold: (env.PAYMENT_PROVIDER || 'paystack') === 'paystack' && env.PAYSTACK_ON_HOLD !== 'false',
     paystackSecretKey: env.PAYSTACK_SECRET_KEY || '',
     // Paystack signs webhooks with the account's main secret key (sk_...). Needed when PAYSTACK_SECRET_KEY is a restricted key (rk_...).
     paystackWebhookSecret: env.PAYSTACK_WEBHOOK_SECRET || env.PAYSTACK_SECRET_KEY || '',

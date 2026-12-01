@@ -1,4 +1,4 @@
-// Admin notifications: shows pushed messages (new paid bookings, Paystack payments, payouts)
+// Admin notifications: shows pushed messages (new paid bookings and payments)
 // and opens the right admin page when one is tapped.
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));

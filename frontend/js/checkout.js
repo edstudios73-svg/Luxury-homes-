@@ -124,7 +124,8 @@ function onlinePanel(v) {
 function payPanel(v) {
   if (v.methods.card) return onlinePanel(v);
   const failed = v.payment?.status === 'failed' && MANUAL.includes(v.payment.provider);
-  const first = v.methods.momo ? 'momo' : v.methods.bank ? 'bank' : v.methods.card ? 'card' : 'momo';
+  // Card payments go through the online gateway (Paystack), which is on hold: only direct transfers here.
+  const first = v.methods.momo ? 'momo' : 'bank';
   const tab = (key, label, art, enabled) => `<button type="button" role="tab" class="mcard" data-method="${key}" aria-selected="${key === first}" ${enabled ? '' : 'disabled'}>
       <span class="mcard__art">${art}</span><span class="mcard__label">${label}</span>${enabled ? '' : '<span class="soon">Soon</span>'}</button>`;
   return `<section class="pay glass" aria-labelledby="pay-title">
@@ -134,7 +135,6 @@ function payPanel(v) {
     <div class="mcards" role="tablist" aria-label="Payment method">
       ${tab('momo', 'Mobile Money', '<img src="/assets/brand/pay/mtn-momo.webp" alt=""><img src="/assets/brand/pay/telecel-cash.webp" alt=""><i>AT</i>', Boolean(v.methods.momo))}
       ${tab('bank', 'Bank transfer', icon('building'), true)}
-      ${tab('card', 'Card', '<img class="invert" src="/assets/brand/pay/card.webp" alt="">', true)}
     </div>
     <div id="method-body">${bodyFor(first, v)}</div>
   </section>`;

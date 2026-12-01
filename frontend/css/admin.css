@@ -613,3 +613,13 @@ div.row { cursor: default; }
 .wd__ico svg { width: 26px; height: 26px; }
 .wd__done h3 { font-family: var(--font-display); font-weight: 400; font-size: 1.6rem; }
 .wd__done p { font-size: 0.875rem; line-height: 1.5; color: var(--grey); }
+
+/* Paystack, simple */
+.owed__row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.owed__row .text-btn { display: inline-flex; align-items: center; gap: 6px; font-size: 0.75rem; }
+.owed__row .text-btn svg { width: 14px; height: 14px; }
+.owed__stats { margin-top: 14px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.owed__stats div { display: grid; gap: 2px; padding: 10px 12px; border-radius: 14px; background: rgba(255, 255, 255, 0.04); border: 1px solid var(--adm-line); }
+.owed__stats span { font-size: 0.6875rem; color: var(--grey); }
+.owed__stats b { font-size: 0.95rem; font-weight: 700; color: var(--white); }
+.owed__stats small { font-size: 0.6875rem; color: var(--grey); }

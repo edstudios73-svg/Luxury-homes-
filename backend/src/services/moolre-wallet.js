@@ -15,40 +15,53 @@ const payoutReady = () => Boolean(/^0\d{9}$/.test(payout().receiver) && CHANNELS
 // What the admin shows as the destination.
 const DESTINATION = 'Moolre wallet';
 
-/** Everything the admin's Moolre page shows. */
+// Moolre slows down repeated failed sign-ins, so its answers (good or bad) are reused for a minute.
+let cache = { at: 0, account: null, transactions: null };
+async function moolreLive() {
+  if (Date.now() - cache.at < 60_000) return cache;
+  const [account, transactions] = await Promise.all([
+    moolreAccount().catch(() => null),
+    moolreTransactions({ days: 60 }).catch(() => null),
+  ]);
+  cache = { at: Date.now(), account, transactions };
+  return cache;
+}
+
+/** Everything the admin's Moolre page shows. Never fails: without Moolre's statement it uses the website's own records. */
 export async function walletOverview(user) {
   if (!moolre.isConfigured()) return { connected: false };
-  await refreshPendingWithdrawals();
-  let account = null;
-  let transactions = null;
-  let error = null;
-  try {
-    [account, transactions] = await Promise.all([moolreAccount(), moolreTransactions({ days: 60 })]);
-  } catch (err) { error = err.message; }
-  // Name the guest and booking behind each payment that came through the website.
-  const refs = (transactions || []).map((t) => t.reference).filter(Boolean);
-  const ours = refs.length
-    ? await all(`SELECT p.reference, b.reference AS booking, b.guest_name, pr.name AS property FROM payments p JOIN bookings b ON b.id = p.booking_id
-                 JOIN properties pr ON pr.id = b.property_id WHERE p.reference IN (${refs.map((_, i) => `:r${i}`).join(', ')})`,
-      Object.fromEntries(refs.map((r, i) => [`r${i}`, r])))
-    : [];
-  const byRef = Object.fromEntries(ours.map((x) => [x.reference, x]));
+  await refreshPendingWithdrawals().catch(() => {});
+  const { account, transactions } = await moolreLive();
+  // Guest payments that came through Moolre, from the website's own records.
+  const paid = await all(
+    `SELECT p.reference, p.amount, p.status, COALESCE(p.verified_at, p.updated_at) AS at, b.reference AS booking, b.guest_name, pr.name AS property
+     FROM payments p JOIN bookings b ON b.id = p.booking_id JOIN properties pr ON pr.id = b.property_id
+     WHERE p.provider = 'moolre' AND p.status IN ('success', 'refunded', 'partially_refunded')
+     ORDER BY COALESCE(p.verified_at, p.updated_at) DESC LIMIT 100`,
+  );
+  const byRef = Object.fromEntries(paid.map((x) => [x.reference, x]));
   const withdrawals = await all(`SELECT w.*, u.full_name AS by_name FROM moolre_withdrawals w LEFT JOIN users u ON u.id = w.created_by ORDER BY w.created_at DESC LIMIT 30`);
+  const list = transactions
+    ? transactions.slice(0, 60).map((t) => ({ ...t, payee: t.type === 'out' ? DESTINATION : t.payee, booking: byRef[t.reference] ? { booking: byRef[t.reference].booking, guest_name: byRef[t.reference].guest_name, property: byRef[t.reference].property } : null }))
+    : [
+      ...paid.map((x) => ({ type: 'in', status: 'success', amount: x.amount, at: new Date(x.at).toISOString(), payer: '', booking: { booking: x.booking, guest_name: x.guest_name, property: x.property } })),
+      ...withdrawals.filter((w) => w.status !== 'failed').map((w) => ({ type: 'out', status: w.status, amount: w.amount, at: new Date(w.created_at).toISOString(), payee: DESTINATION, booking: null })),
+    ].sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 60);
   const month = new Date().toISOString().slice(0, 7);
-  const ok = (transactions || []).filter((t) => t.status === 'success');
-  const sum = (list) => list.reduce((s, t) => s + t.amount, 0);
+  const okIn = list.filter((t) => t.type === 'in' && t.status === 'success' && String(t.at).startsWith(month));
+  const okOut = list.filter((t) => t.type === 'out' && t.status === 'success' && String(t.at).startsWith(month));
+  const sum = (l) => l.reduce((s, t) => s + t.amount, 0);
+  const received = paid.filter((x) => x.status === 'success').reduce((s, x) => s + x.amount, 0);
+  const withdrawn = withdrawals.filter((w) => w.status === 'success').reduce((s, w) => s + w.amount, 0);
   return {
     connected: true,
-    statement: Boolean(transactions),
-    error,
+    live: Boolean(account),
     account: account ? { name: account.accountname || 'Moolre wallet', balance: Math.round(Number(account.balance || 0) * 100) } : null,
-    can_withdraw: moolreCanWithdraw() && payoutReady() && user.role === 'admin',
-    totals: {
-      in_month: sum(ok.filter((t) => t.type === 'in' && String(t.at).startsWith(month))),
-      in_count: ok.filter((t) => t.type === 'in' && String(t.at).startsWith(month)).length,
-      out_month: sum(ok.filter((t) => t.type === 'out' && String(t.at).startsWith(month))),
-    },
-    transactions: (transactions || []).slice(0, 60).map((t) => ({ ...t, payee: t.type === 'out' ? DESTINATION : t.payee, booking: byRef[t.reference] || null })),
+    // Without Moolre's own balance: what the website received through Moolre, less what was withdrawn.
+    estimated_balance: Math.max(0, received - withdrawn),
+    can_withdraw: Boolean(account) && moolreCanWithdraw() && payoutReady() && Boolean(config.payments.moolre.withdrawPasswordHash) && user.role === 'admin',
+    totals: { in_month: sum(okIn), in_count: okIn.length, out_month: sum(okOut) },
+    transactions: list,
     withdrawals: withdrawals.map((w) => ({
       reference: w.reference, amount: w.amount, fee: w.fee, destination: DESTINATION,
       note: w.note, status: w.status, message: w.gateway_message, by: w.by_name, at: w.created_at,
@@ -108,6 +121,7 @@ export async function withdraw(user, input) {
        receiver_name = COALESCE(NULLIF(:name, ''), receiver_name), updated_at = now() WHERE reference = :r`,
     { r: reference, s: result.status, tx: result.transactionId, fee: result.fee, m: result.message, name: result.receiverName },
   );
+  cache.at = 0; // show the new balance straight away
   if (result.status === 'success') await announce(reference);
   return await withdrawalRow(reference);
 }

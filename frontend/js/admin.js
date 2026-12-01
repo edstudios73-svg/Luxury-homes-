@@ -523,8 +523,8 @@ async function moneyView({ view, arg }) {
   view.innerHTML = `<div class="adm-page">
     ${head('Payments', '', t === 'invoices' ? `<a class="btn btn--sm" href="#invoice/new">${icon('plus')} New invoice</a>` : can('reports.view') && t === 'records' ? `<a class="btn btn--outline btn--sm" href="/api/admin/payments/export.csv" download>${icon('download')} CSV</a>` : '')}
     ${showPaystack ? `<div class="paysplit" role="tablist" aria-label="Payment platform">
-      <a class="paysplit__item" href="#money/paystack" ${t === 'paystack' ? 'aria-current="true"' : ''}><b>Paystack</b><small>${PAYSTACK ? 'Online payments' : 'On hold · track money owed'}</small></a>
-      <a class="paysplit__item" href="#money/${curFirst}" ${t !== 'paystack' ? 'aria-current="true"' : ''}><b>${MOOLRE ? 'Moolre' : 'Current'}</b><small>${awaiting.length ? `${plural(awaiting.length, 'payment')} to verify` : MOOLRE ? 'Wallet, withdrawals and receipts' : 'MoMo and bank payments'}</small></a></div>` : ''}
+      <a class="paysplit__item" href="#money/paystack" ${t === 'paystack' ? 'aria-current="true"' : ''}><b>Paystack</b><small>${PAYSTACK ? 'Online payments' : 'Money it still owes you'}</small></a>
+      <a class="paysplit__item" href="#money/${curFirst}" ${t !== 'paystack' ? 'aria-current="true"' : ''}><b>${MOOLRE ? 'Moolre' : 'Current'}</b><small>${awaiting.length ? `${plural(awaiting.length, 'payment')} to verify` : MOOLRE ? 'Payments and withdrawals' : 'MoMo and bank payments'}</small></a></div>` : ''}
     ${t !== 'paystack' ? `<div class="seg seg--fill" role="tablist">${current.map(([k, l]) => `<a class="seg__item" href="#money/${k}" ${k === t ? 'aria-current="true"' : ''}>${l}</a>`).join('')}</div>` : ''}
     <div id="money-body"></div></div>`;
   const box = view.querySelector('#money-body');
@@ -554,136 +554,42 @@ async function moneyView({ view, arg }) {
     : emptyState({ title: 'No payments yet', text: 'Verified payments and their receipts appear here.' });
 }
 
-// ---------------------------------------------------------------- Payout countdown
-const fmtLeft = (ms) => {
-  if (ms <= 0) return 'any moment now';
-  const s = Math.floor(ms / 1000);
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  return h ? `${h}h ${String(m).padStart(2, '0')}m ${String(s % 60).padStart(2, '0')}s` : `${m}m ${String(s % 60).padStart(2, '0')}s`;
-};
-function payoutCard(d) {
-  const p = d.payouts;
-  if (!p) return '';
-  if (!p.next) {
-    return `<div class="payout payout--clear"><span class="payout__ico">${icon('check')}</span><div><p class="payout__label">Next payout</p>
-      <p class="payout__title">All website payments have been paid out</p><p class="payout__note">Paystack pays out daily at about ${esc(p.usual_time_utc)} GMT.</p></div></div>`;
-  }
-  const at = new Date(p.next.at);
-  // More than 2 hours past the usual payout time: Paystack is late, so say so instead of counting down.
-  const late = Date.now() - at > 2 * 3600_000;
-  const day = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Accra' }).format(at);
-  return `<div class="payout"><div class="payout__top"><p class="payout__label">Next payout to your bank / MoMo</p><span class="payout__est">${late ? 'Overdue' : p.next.status === 'processing' ? 'Due now' : 'Estimated'}</span></div>
-    <p class="payout__amount">${money(p.next.amount, true)}</p>
-    ${late ? '<p class="payout__clock">Late: not paid out yet</p>' : `<p class="payout__clock" data-payout-at="${esc(p.next.at)}">${esc(fmtLeft(at - Date.now()))}</p>`}
-    <p class="payout__note">${late ? 'Expected ' : ''}${esc(day)} GMT · from ${plural(p.next.count, 'payment')} · based on your usual payout time (${esc(p.usual_time_utc)} GMT)</p></div>`;
-}
-const payoutChip = (po) => (!po ? '<span class="badge badge--success">Paid</span>'
-  : po.status === 'paid' ? '<span class="badge badge--success">Paid out</span>'
-    : Date.now() - new Date(po.at) > 2 * 3600_000 ? '<span class="badge badge--cancelled">Not paid out yet</span>'
-    : `<span class="badge badge--pending" data-payout-at="${esc(po.at)}" data-short>${esc(fmtLeft(new Date(po.at) - Date.now()).replace(/ \d+s$/, ''))}</span>`);
-let payoutTimer;
-function startPayoutClock(box) {
-  clearInterval(payoutTimer);
-  payoutTimer = setInterval(() => {
-    const els = box.querySelectorAll('[data-payout-at]');
-    if (!els.length || !document.body.contains(box)) { clearInterval(payoutTimer); return; }
-    els.forEach((el) => {
-      const left = new Date(el.dataset.payoutAt) - Date.now();
-      el.textContent = el.hasAttribute('data-short') ? `Payout ${fmtLeft(left).replace(/ \d+s$/, '')}` : fmtLeft(left);
-    });
-  }, 1000);
-}
-
-// ---------------------------------------------------------------- Paystack: this website's payments, live
+// ---------------------------------------------------------------- Paystack: money it still owes, payouts and guest payments
 const CHANNEL = { mobile_money: 'Mobile Money', card: 'Card', bank: 'Bank', bank_transfer: 'Bank transfer', ussd: 'USSD', qr: 'QR' };
-/** Why a Paystack attempt did not go through, in plain words, from Paystack's own log. */
-function attemptReason(x) {
-  const steps = x.steps.map((s) => s.message).join(' | ');
-  const net = x.network ? x.network.replace(/^Vodafone$/i, 'Telecel') : 'The network';
-  if (/resend OTP/i.test(steps) || (/Waiting for customer to submit OTP/i.test(steps) && !/submitted OTP/i.test(steps))) return 'Waited for the one-time code (OTP), then gave up';
-  if (/unable to perform transaction/i.test(x.gateway_response)) return `${net} refused the payment`;
-  if (/in progress|timed? ?out|pending/i.test(x.gateway_response)) return `${net} did not confirm the payment in time`;
-  if (/not approved|declined|insufficient/i.test(x.gateway_response)) return x.gateway_response;
-  if (x.channel === 'bank_transfer') return 'Chose bank transfer, did not send it';
-  if (x.channel === 'card' && x.status === 'abandoned') return 'Opened card payment, did not finish';
-  if (x.channel === 'mobile_money' && x.status === 'abandoned') return 'Started Mobile Money, did not approve';
-  if (x.status === 'abandoned') return 'Opened Paystack, did not pay';
-  return x.gateway_response || 'Did not go through';
-}
-
-async function attemptsView(sec, when) {
-  if (!sec) return;
-  const body = (html) => { sec.querySelector('.loader, .rows, .empty, .adm-meta')?.remove(); sec.insertAdjacentHTML('beforeend', html); };
-  let d;
-  try { d = await api.get('/admin/paystack/attempts?days=3'); } catch { body('<p class="adm-meta">Could not load the attempts from Paystack right now.</p>'); return; }
-  // Hide attempts whose booking was paid in the end.
-  // One row per booking (its latest try), with the number of tries.
-  const latest = new Map();
-  for (const x of d.items || []) {
-    if (x.booking && ['confirmed', 'completed'].includes(x.booking.status)) continue;
-    const k = x.booking_reference;
-    if (latest.has(k)) latest.get(k).tries += 1; else latest.set(k, { ...x, tries: 1 });
-  }
-  const open = [...latest.values()];
-  if (!open.length) { body('<p class="adm-meta">No failed or unfinished payments.</p>'); return; }
-  body(`<div class="rows rows--flat">${open.map((x) => {
-    const name = x.booking?.guest_name || x.payer || 'Guest';
-    const phone = x.booking?.phone || '';
-    return `<div class="row">
-      <span class="row__main"><strong>${esc(name)}</strong><small>${esc(attemptReason(x))}${x.tries > 1 ? ` · ${x.tries} tries` : ''}</small><small>${esc(x.booking?.property || x.booking_reference)} · ${esc(when(x.created_at))}</small></span>
-      <span class="row__side"><b>${money(x.amount, true)}</b>${phone ? `<span class="person__act"><a class="round" href="https://wa.me/${esc(waNumber(phone))}" target="_blank" rel="noopener" aria-label="WhatsApp ${esc(name)}">${icon('whatsapp')}</a><a class="round" href="tel:${esc(phone.replace(/[^+\d]/g, ''))}" aria-label="Call ${esc(name)}">${icon('phone')}</a></span>` : ''}</span></div>`;
-  }).join('')}</div>
-  <p class="adm-meta">From Paystack's own records. No money was taken for these. Call the client to help them finish, or ask them to send Mobile Money directly from their booking link.</p>`);
-}
-
 async function paystackView(box, fresh = false) {
-  box.innerHTML = '<div class="loader"><span class="spinner"></span><span>Fetching from Paystack…</span></div>';
-  let d;
-  try { d = await api.get(`/admin/paystack${fresh ? '?fresh=1' : ''}`); } catch (err) {
-    box.innerHTML = emptyState({ title: 'Paystack could not be reached', text: err.message, action: '<button class="btn btn--sm" type="button" data-pst-retry>Try again</button>' });
+  box.innerHTML = '<div class="loader"><span class="spinner"></span><span>Checking Paystack…</span></div>';
+  let d = null;
+  try { d = await api.get(`/admin/paystack${fresh ? '?fresh=1' : ''}`); } catch { d = null; }
+  if (!d || !d.connected) {
+    box.innerHTML = emptyState({ title: 'Paystack details are not available right now', text: 'Try again in a few minutes.', action: '<button class="btn btn--sm" type="button" data-pst-retry>Refresh</button>' });
     box.querySelector('[data-pst-retry]').addEventListener('click', () => paystackView(box, true));
     return;
   }
-  if (!d.connected) { box.innerHTML = emptyState({ title: 'Paystack is not connected', text: 'Add your Paystack key to see the money Paystack holds for you and its payouts.' }); return; }
   const ghs = (p) => money(p, true);
-  const bal = (d.balance || []).find((b) => b.currency === 'GHS') || (d.balance || [])[0];
   const when = (iso) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Accra' }).format(new Date(iso));
-  const PSTAT = { success: ['success', 'Paid out'], pending: ['pending', 'Pending'], processing: ['pending', 'Processing'], failed: ['cancelled', 'Failed'] };
-  const owed = d.payouts?.unsettled || [];
+  const day = (iso) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Africa/Accra' }).format(new Date(iso));
+  const PSTAT = { success: ['success', 'Paid to you'], pending: ['pending', 'Pending'], processing: ['pending', 'Processing'], failed: ['cancelled', 'Failed'] };
+  const owedPayouts = d.payouts?.unsettled || [];
+  // What Paystack still has to send you: payouts it has not completed, or website payments not yet paid out.
+  const owed = owedPayouts.length ? owedPayouts.reduce((t, x) => t + x.amount, 0) : (d.payouts?.pending_amount || 0);
+  const payouts = d.payouts?.recent || [];
   box.innerHTML = `<div class="pst">
-    ${d.on_hold ? `<div class="owed glass">
-      <p class="owed__label">Not yet sent to your account</p>
-      <p class="owed__amount">${bal ? ghs(bal.amount) : '—'}</p>
-      <p class="owed__note">Money Paystack still holds for you (your whole Paystack balance)${d.payouts?.pending_amount ? `, including ${ghs(d.payouts.pending_amount)} from this website` : ''}.${owed.length ? ` ${plural(owed.length, 'payout')} not completed yet: see below.` : ''}</p>
-      <p class="owed__hold">${icon('info')}<span>Paystack is paused for new payments. Guests now pay by MoMo or bank transfer under <a href="#money/records">Current</a>. This page tracks the money Paystack still owes you.</span></p></div>` : ''}
-    ${owed.length ? `<section class="adm-sec"><div class="adm-sec__head"><h2>Payouts not completed</h2></div><div class="rows rows--flat">${owed.map((s) => `<div class="row">
-      <span class="row__main"><strong>${ghs(s.amount)}</strong><small>For ${esc(formatDate(s.date))}${s.at ? ` · started ${esc(when(s.at))}` : ''}</small></span>
-      <span class="row__side"><span class="badge badge--${(PSTAT[s.status] || ['pending'])[0]}">${esc((PSTAT[s.status] || [0, s.status])[1])}</span></span></div>`).join('')}</div>
-      <p class="adm-meta">If a payout stays pending or failed, contact Paystack support with the payout date and amount.</p></section>` : ''}
-    <div class="pst__head"><span class="pst__live ${d.mode === 'live' ? 'is-live' : ''}">${d.mode === 'live' ? 'Live' : 'Test'} · Paystack</span>
-      <span class="pst__time">Updated ${esc(when(d.fetched_at))}</span>
-      <button class="btn btn--outline btn--sm" type="button" data-pst-refresh>${icon('refresh')} Refresh</button></div>
-    <div class="kpis">
-      ${kpi('On its way to you', ghs(d.payouts?.pending_amount || 0), `Paystack balance ${bal ? ghs(bal.amount) : '—'}`)}
-      ${kpi('Received via website', ghs(d.totals.gross), plural(d.totals.count, 'payment'))}
-      ${kpi('This month', ghs(d.totals.month_gross), plural(d.totals.month_count, 'payment'))}
-      ${kpi('You keep', ghs(d.totals.net), `After ${ghs(d.totals.fees)} Paystack fees`)}
+    <div class="owed glass">
+      <div class="owed__row"><p class="owed__label">Paystack still owes you</p><button class="text-btn" type="button" data-pst-refresh>${icon('refresh')} Refresh</button></div>
+      <p class="owed__amount">${ghs(owed)}</p>
+      <p class="owed__note">${owed ? `${owedPayouts.length ? `${plural(owedPayouts.length, 'payout')} not yet in your account.` : 'From website payments not yet paid out.'} Updated ${esc(when(d.fetched_at))}.` : 'Everything Paystack collected has been paid to you.'}</p>
+      <div class="owed__stats"><div><span>Received through Paystack</span><b>${ghs(d.totals.gross)}</b><small>${plural(d.totals.count, 'payment')}</small></div>
+        <div><span>Paystack fees</span><b>${ghs(d.totals.fees)}</b></div></div>
     </div>
-    ${payoutCard(d)}
-    <p class="adm-meta">Successful payments made through this website only. Payments from your other apps on the same Paystack account are not included. The balance is your whole Paystack account's balance.</p>
-    ${d.items.length ? `<div class="rows" id="pst-list">${d.items.map((x, i) => `<button class="row" type="button" data-tx="${i}">
-      <span class="row__main"><strong>${esc(x.payer.name || x.payer.email || 'Guest')}</strong><small>${esc(x.booking?.property || x.booking_reference)} · ${esc(when(x.paid_at))}</small><small>${esc(CHANNEL[x.channel] || x.channel || '')} · ${esc(x.method)}</small></span>
-      <span class="row__side"><b>${ghs(x.amount)}</b>${payoutChip(x.payout)}</span></button>`).join('')}</div>`
-    : emptyState({ title: 'No website payments yet', text: 'Successful Paystack payments from this website appear here.' })}
-    ${d.payouts?.recent?.length ? `<section class="adm-sec"><div class="adm-sec__head"><h2>Recent payouts to your account</h2></div><div class="rows rows--flat">${d.payouts.recent.map((s) => `<div class="row">
-      <span class="row__main"><strong>${ghs(s.amount)}</strong><small>${esc(when(s.at))}${s.fees ? ` · ${ghs(s.fees)} fees` : ''}</small></span>
-      <span class="row__side"><span class="badge badge--${(PSTAT[s.status] || ['pending'])[0]}">${esc((PSTAT[s.status] || [0, s.status])[1])}</span></span></div>`).join('')}</div>
-      <p class="adm-meta">Payouts cover your whole Paystack account, including your other apps.</p></section>` : ''}
-    ${d.on_hold ? '' : `<section class="adm-sec" id="pst-attempts"><div class="adm-sec__head"><h2>Didn't go through · last 3 days</h2></div><div class="loader"><span class="spinner"></span><span>Checking Paystack…</span></div></section>`}
+    ${payouts.length ? section('Payouts to your account', `<div class="rows rows--flat">${payouts.map((x) => `<div class="row">
+      <span class="row__main"><strong>${ghs(x.amount)}</strong><small>For ${esc(day(x.date))}</small></span>
+      <span class="row__side"><span class="badge badge--${(PSTAT[x.status] || ['pending'])[0]}">${esc((PSTAT[x.status] || [0, x.status])[1])}</span></span></div>`).join('')}</div>
+      ${owedPayouts.length ? '<p class="adm-meta">A payout still pending after 2 days? Contact Paystack support with its date and amount.</p>' : ''}`) : ''}
+    ${section('Guest payments', d.items.length ? `<div class="rows" id="pst-list">${d.items.map((x, i) => `<button class="row" type="button" data-tx="${i}">
+      <span class="row__main"><strong>${esc(x.payer.name || x.payer.email || 'Guest')}</strong><small>${esc(x.booking?.property || x.booking_reference)} · ${esc(when(x.paid_at))}</small></span>
+      <span class="row__side"><b>${ghs(x.amount)}</b><span class="badge badge--${x.payout.status === 'paid' ? 'success' : 'pending'}">${x.payout.status === 'paid' ? 'Paid to you' : 'Not yet paid out'}</span></span></button>`).join('')}</div>`
+      : emptyState({ title: 'No Paystack payments', text: 'Guest payments made through Paystack appear here.' }))}
   </div>`;
-  startPayoutClock(box);
-  if (!d.on_hold) attemptsView(box.querySelector('#pst-attempts'), when);
   box.querySelector('[data-pst-refresh]').addEventListener('click', () => paystackView(box, true));
   box.querySelector('#pst-list')?.addEventListener('click', (e) => {
     const r = e.target.closest('[data-tx]');
@@ -720,33 +626,32 @@ async function moolreView(box) {
   box.innerHTML = '<div class="loader"><span class="spinner"></span><span>Opening your Moolre wallet…</span></div>';
   let d;
   try { d = await api.get('/admin/moolre'); } catch (err) {
-    box.innerHTML = emptyState({ title: 'Moolre could not be reached', text: err.message, action: '<button class="btn btn--sm" type="button" data-mo-retry>Try again</button>' });
+    void err;
+    box.innerHTML = emptyState({ title: 'Your wallet is not available right now', text: 'Try again in a few minutes.', action: '<button class="btn btn--sm" type="button" data-mo-retry>Refresh</button>' });
     box.querySelector('[data-mo-retry]').addEventListener('click', () => moolreView(box));
     return;
   }
-  if (!d.connected) { box.innerHTML = emptyState({ title: 'Moolre is not connected', text: 'Add your Moolre username, keys and wallet number to take payments and track your wallet here.' }); return; }
+  if (!d.connected) { box.innerHTML = emptyState({ title: 'Moolre is not set up yet', text: 'Moolre payments will appear here once it is connected.' }); return; }
   const when = (iso) => (iso ? new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Accra' }).format(new Date(iso)) : '');
   const ghs = (p) => money(p, true);
   const badge = (map, s) => `<span class="badge badge--${(map[s] || ['pending'])[0]}">${esc((map[s] || [0, s])[1])}</span>`;
   box.innerHTML = `<div class="mo">
     <div class="mo-card">
-      <div class="mo-card__top"><span class="mo-card__brand">Moolre</span><span class="mo-card__name">${esc(d.account?.name || 'Wallet')}</span></div>
-      <p class="mo-card__label">Available balance</p>
-      <p class="mo-card__amount">${d.account ? ghs(d.account.balance) : '—'}</p>
+      <div class="mo-card__top"><span class="mo-card__brand">Moolre</span><span class="mo-card__name">${esc(d.account?.name || 'Aurelia Residence')}</span></div>
+      <p class="mo-card__label">${d.live ? 'Available balance' : 'Balance from website payments'}</p>
+      <p class="mo-card__amount">${ghs(d.live ? d.account.balance : d.estimated_balance)}</p>
       <div class="mo-card__stats"><div><span>Received this month</span><b>${ghs(d.totals.in_month)}</b><small>${plural(d.totals.in_count, 'payment')}</small></div>
         <div><span>Withdrawn this month</span><b>${ghs(d.totals.out_month)}</b></div></div>
       ${d.can_withdraw ? `<button class="btn btn--block mo-card__btn" type="button" data-withdraw>${icon('download')} Withdraw</button>` : ''}
     </div>
-    ${d.error ? `<p class="note note--warn">${icon('alert')}<span>Moolre: ${esc(d.error)}</span></p>` : ''}
-    ${!d.statement && !d.error ? `<p class="adm-meta">Guest payments work. To see your balance and history here and to withdraw, add your Moolre private key.</p>` : ''}
     ${d.withdrawals.length ? section('Withdrawals', `<div class="rows rows--flat">${d.withdrawals.map((w) => `<div class="row">
-      <span class="row__main"><strong>Withdrawal</strong><small>${esc(w.destination)}${w.note ? ` · ${esc(w.note)}` : ''} · ${esc(when(w.at))}</small>${w.status === 'failed' && w.message ? `<small>${esc(w.message)}</small>` : ''}</span>
+      <span class="row__main"><strong>Withdrawal</strong><small>${esc(w.destination)}${w.note ? ` · ${esc(w.note)}` : ''} · ${esc(when(w.at))}</small></span>
       <span class="row__side"><b>− ${ghs(w.amount)}</b>${badge(WSTAT, w.status)}</span></div>`).join('')}</div>`) : ''}
-    ${section('Money in and out · last 60 days', d.transactions.length ? `<div class="rows rows--flat">${d.transactions.map((t) => `<div class="row">
+    ${section('Money in and out', d.transactions.length ? `<div class="rows rows--flat">${d.transactions.map((t) => `<div class="row">
       <span class="row__main"><strong>${esc(t.type === 'out' ? 'Withdrawal' : t.booking ? t.booking.guest_name : (t.payer ? `From ${t.payer.replace(/^233/, '0')}` : 'Payment'))}</strong>
         <small>${esc([t.type === 'out' ? t.payee : '', t.booking ? `${t.booking.property} · ${t.booking.booking}` : '', when(t.at)].filter(Boolean).join(' · '))}</small></span>
       <span class="row__side"><b class="${t.type === 'out' ? '' : 'mo-in'}">${t.type === 'out' ? '−' : '+'} ${ghs(t.amount)}</b>${badge(t.type === 'out' ? WSTAT : TSTAT, t.status)}</span></div>`).join('')}</div>`
-      : emptyState({ title: d.statement ? 'No transactions yet' : 'History needs the private key', text: d.statement ? 'Guest payments and withdrawals appear here.' : 'Add your Moolre private key to see the wallet history.' }))}
+      : emptyState({ title: 'No payments yet', text: 'Guest payments and withdrawals appear here.' }))}
   </div>`;
   box.querySelector('[data-withdraw]')?.addEventListener('click', () => withdrawSheet(d, () => moolreView(box)));
 }

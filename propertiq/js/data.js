@@ -241,24 +241,27 @@ export const PROPERTIES = [
       }
     ],
     "features": [
+      "Prime Tse Addo location",
       "Gated community",
       "24/7 security and CCTV",
-      "Swimming pool",
-      "Gym",
+      "Surface parking",
       "Private balconies and terraces",
       "Air conditioning",
       "Fully fitted kitchens",
+      "Swimming pool",
+      "Gym",
       "Standby generator",
       "Backup water supply",
       "Smart home features",
-      "Surface parking",
       "Ground-floor retail",
-      "Property management services"
+      "Property management services",
+      "Requisite utility services"
     ],
     "nearby": [
       "Spintex Road: about 5 minutes' drive",
       "The Avenue: about 7 minutes' drive",
       "Kotoka International Airport: about 15 minutes' drive",
+      "Tse Addo police station: about 3 minutes' drive",
       "Between Airport Hills and Labadi Beach; about 10 minutes to Cantonments and Labone",
       "Close to Lekma Hospital and schools"
     ],

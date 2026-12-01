@@ -91,7 +91,14 @@ export async function withdraw(user, input) {
   const d = { receiver: payout().receiver, channel: payout().channel };
   const amount = Math.round(Number(input.amount) * 100);
   if (!Number.isFinite(amount) || amount < 100) throw badRequest('Enter an amount of at least GHS 1.00.');
-  const account = await moolreAccount().catch(() => null);
+  // Payouts need the private key of this wallet: check it first so nothing half-happens.
+  let account = null;
+  try { account = await moolreAccount(); } catch (err) {
+    console.error(`[moolre] private key refused: ${err.code} ${err.message}`);
+    throw new HttpError(503, err.code === 'KEY_FOR_ANOTHER_WALLET'
+      ? 'Withdrawals need the private key of the Aurelia Residence wallet. The key saved belongs to another Moolre wallet. Nothing was sent.'
+      : 'Moolre did not accept the withdrawal key for this wallet. Nothing was sent.', 'MOOLRE_KEY');
+  }
   if (account && amount > Math.round(Number(account.balance || 0) * 100)) throw badRequest(`Your Moolre balance is ${ghs(Math.round(Number(account.balance) * 100))}.`);
   // The number must still belong to the owner: its registered name has to match.
   const check = await moolreValidate(d.receiver, d.channel);

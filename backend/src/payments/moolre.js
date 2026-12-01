@@ -12,9 +12,10 @@ const pesewas = (amount) => Math.round(Number.parseFloat(amount || '0') * 100);
 // Codes that mean "not known yet": keep the payment pending and check again.
 const UNKNOWN = new Set(['PY01', 'PY02', 'TR01', 'TR02', 'TP11', 'TP18', 'APY10', 'APY16', 'ASL06', 'IS30', 'SYS500']);
 
-async function call(path, body, { privateKey = false } = {}) {
+async function call(path, body, { privateKey = false, publicAsKey = false } = {}) {
   const headers = { 'X-API-USER': cfg().apiUser, 'Content-Type': 'application/json', Accept: 'application/json' };
   if (privateKey) headers['X-API-KEY'] = cfg().privateKey;
+  else if (publicAsKey) headers['X-API-KEY'] = cfg().publicKey; // endpoints that take either key in X-API-KEY
   else headers['X-API-PUBKEY'] = cfg().publicKey;
   const res = await fetch(BASE + path, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(20_000) });
   const text = await res.text();
@@ -36,7 +37,12 @@ async function call(path, body, { privateKey = false } = {}) {
 export async function moolreAccount() {
   if (!cfg().privateKey) return null;
   const j = await call('/open/account/status', { type: 1, accountnumber: cfg().accountNumber }, { privateKey: true });
-  if (j.status !== 1) throw new Error(j.message || 'Moolre did not return the wallet.');
+  if (j.status !== 1) {
+    const notice = (j.meta?.notices || [])[0];
+    const err = new Error(notice?.message || j.message || 'Moolre did not return the wallet.');
+    err.code = notice?.code || j.code;
+    throw err;
+  }
   return j.data;
 }
 
@@ -62,8 +68,12 @@ export async function moolreTransactions({ days = 30, limit = 200 } = {}) {
 
 /** The registered name on a Mobile Money number, before sending money to it. */
 export async function moolreValidate(receiver, channel) {
-  const j = await call('/open/transact/validate', { type: 1, receiver, channel, currency: 'GHS', accountnumber: cfg().accountNumber }, { privateKey: true });
-  if (j.status !== 1 || typeof j.data !== 'string') return { ok: false, message: j.message || 'That number could not be found on this network.' };
+  // Name checks accept the public key, which works for this wallet.
+  const j = await call('/open/transact/validate', { type: 1, receiver, channel, currency: 'GHS', accountnumber: cfg().accountNumber }, { publicAsKey: true });
+  if (Number(j.status) !== 1 || typeof j.data !== 'string') {
+    console.error(`[moolre] validate refused: ${j.code} ${[].concat(j.message || '').join(' ')}`);
+    return { ok: false, auth: /^AIN/.test(String(j.code || '')), message: j.message || 'That number could not be found on this network.' };
+  }
   return { ok: true, name: j.data };
 }
 

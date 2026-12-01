@@ -19,7 +19,12 @@ async function call(path, body, { privateKey = false } = {}) {
   const res = await fetch(BASE + path, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(20_000) });
   const text = await res.text();
   try {
-    return JSON.parse(text);
+    const json = JSON.parse(text);
+    if (!json || typeof json !== 'object' || json.status === undefined) {
+      console.error(`[moolre] ${path} unexpected answer HTTP ${res.status}: ${text.replace(/\s+/g, ' ').slice(0, 300)}`);
+      return { status: 0, code: `HTTP${res.status}`, message: 'Unexpected answer from Moolre' };
+    }
+    return json;
   } catch {
     // Not Moolre's usual answer (a firewall page or an outage): keep enough to see what happened.
     console.error(`[moolre] ${path} answered HTTP ${res.status}: ${text.replace(/\s+/g, ' ').slice(0, 200)}`);

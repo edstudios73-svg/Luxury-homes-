@@ -167,7 +167,7 @@ export async function sessionView(reference) {
       bank: bank ? { bank_name: bank.bank_name, account_name: bank.account_name, account_number: bank.account_number, branch: bank.branch || '', swift: bank.swift || '' } : null,
       card: cardAvailable(),
       card_provider: cardAvailable() ? activeProvider().name : null,
-      notices: cardAvailable() ? await paymentNotices() : [],
+      notices: cardAvailable() && activeProvider().name === 'paystack' ? await paymentNotices() : [],
     },
     payment: claim ? {
       status: claim.status, network: claim.sender_network, sender: claim.provider === 'momo_manual' ? mask(claim.sender_number) : claim.sender_number,

@@ -526,7 +526,7 @@ const OURS = (t) => /^AR-[A-Z0-9]{4}-[A-Z0-9]{4}-/.test(t.reference || '') || Bo
 // Payment attempts that did not go through (failed or abandoned), with Paystack's step-by-step log,
 // so staff can see where clients get stuck (code not entered, prompt not approved, network refused...).
 adminRoutes.get('/paystack/attempts', can('reports.view'), async (ctx) => {
-  if (config.payments.onHold || config.payments.provider !== 'paystack' || !config.payments.paystackSecretKey) return { connected: false, on_hold: config.payments.onHold, items: [] };
+  if (config.payments.paystackOnHold || !config.payments.paystackSecretKey) return { connected: false, on_hold: config.payments.paystackOnHold, items: [] };
   const days = Math.min(Math.max(Number(ctx.query.get('days')) || 3, 1), 14);
   const from = new Date(Date.now() - days * 86_400_000).toISOString();
   const pages = await Promise.all([1, 2, 3].map((n) => paystackApi(`/transaction?perPage=100&page=${n}&from=${from}`).then((j) => j.data).catch(() => [])));
@@ -561,14 +561,14 @@ adminRoutes.get('/paystack/attempts', can('reports.view'), async (ctx) => {
 
 // Whether Paystack is on hold, so the admin can leave it out.
 adminRoutes.get('/payment-status', requireStaff, async () => ({
-  paystack_on_hold: config.payments.onHold,
-  paystack_connected: config.payments.provider === 'paystack' && Boolean(config.payments.paystackSecretKey),
+  paystack_on_hold: config.payments.paystackOnHold || config.payments.provider !== 'paystack',
+  paystack_connected: Boolean(config.payments.paystackSecretKey),
+  online_provider: config.payments.onHold ? null : config.payments.provider,
 }));
 
 adminRoutes.get('/paystack', can('reports.view'), async (ctx) => {
-  if (config.payments.provider !== 'paystack' || !config.payments.paystackSecretKey) {
-    return { connected: false, on_hold: config.payments.onHold };
-  }
+  const paystackHeld = config.payments.paystackOnHold || config.payments.provider !== 'paystack';
+  if (!config.payments.paystackSecretKey) return { connected: false, on_hold: paystackHeld };
   if (paystackCache.data && Date.now() - paystackCache.at < 60_000 && ctx.query.get('fresh') !== '1') return paystackCache.data;
   const [balance, ...pages] = await Promise.all([
     paystackApi('/balance').then((j) => j.data).catch(() => null),
@@ -624,7 +624,7 @@ adminRoutes.get('/paystack', can('reports.view'), async (ctx) => {
   const thisMonth = items.filter((x) => String(x.paid_at).startsWith(month));
   const data = {
     connected: true,
-    on_hold: config.payments.onHold,
+    on_hold: paystackHeld,
     mode: String(config.payments.paystackSecretKey).includes('_live_') ? 'live' : 'test',
     balance: balance ? balance.map((b) => ({ currency: b.currency, amount: b.balance })) : null,
     totals: { count: items.length, gross: sum(items, 'amount'), fees: sum(items, 'fees'), net: sum(items, 'net'), month_gross: sum(thisMonth, 'amount'), month_count: thisMonth.length },

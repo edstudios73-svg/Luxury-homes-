@@ -22,6 +22,7 @@ export function receiptHtml(d) {
     : d.payment?.provider === 'momo_manual' ? `${esc(NETWORKS[d.payment.network] || 'Mobile Money')} · ${esc(d.payment.sender || '')}`
       : d.payment?.provider === 'bank_transfer' ? `Bank transfer${d.payment.network && d.payment.network !== 'Bank transfer' ? ` · ${esc(d.payment.network)}` : ''}`
         : d.payment?.provider === 'cash' ? 'Cash'
+          : d.payment?.provider === 'moolre' ? `Moolre · ${esc(NETWORKS[String(d.payment.network || '').toLowerCase()] || 'Mobile Money')}`
           : d.payment?.provider === 'paystack' || d.payment?.provider === 'dev-sandbox'
             ? `Online · ${({ mobile_money: 'Mobile Money', card: 'Card', bank: 'Bank', bank_transfer: 'Bank transfer', ussd: 'USSD' })[d.payment.channel] || 'Online'}`
             : 'Card';

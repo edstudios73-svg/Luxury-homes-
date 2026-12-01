@@ -77,7 +77,7 @@ const stepsHtml = (current) => {
 // ------------------------------------------------------------------ Open: choose method and pay
 const MANUAL = ['momo_manual', 'bank_transfer'];
 
-const ONLINE_NAME = { paystack: 'Paystack', flutterwave: 'Flutterwave', 'dev-sandbox': 'Paystack' };
+const ONLINE_NAME = { paystack: 'Paystack', moolre: 'Moolre', flutterwave: 'Flutterwave', 'dev-sandbox': 'Paystack' };
 
 /** One button to the payment company's secure page; sending money yourself stays available below. */
 function onlinePanel(v) {

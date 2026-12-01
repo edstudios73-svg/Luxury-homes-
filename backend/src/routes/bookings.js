@@ -152,7 +152,7 @@ bookingRoutes.post('/payments/verify', async (ctx) => {
 });
 
 // Gateway webhooks (signature-verified; exempt from the CSRF header check in server.js).
-for (const provider of ['paystack', 'flutterwave']) {
+for (const provider of ['paystack', 'flutterwave', 'moolre']) {
   bookingRoutes.post(`/payments/webhook/${provider}`, async (ctx) => {
     const raw = await readBody(ctx.req, 200_000);
     await handleWebhook(provider, ctx.req.headers, raw);

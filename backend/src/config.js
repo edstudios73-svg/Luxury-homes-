@@ -53,10 +53,20 @@ export const config = {
   bookingTokenSecret: env.BOOKING_TOKEN_SECRET || (env.NODE_ENV === 'production' ? '' : 'development-only-booking-secret'),
   payments: {
     provider: env.PAYMENT_PROVIDER || 'paystack',
-    // Paystack is on hold: guests pay by Mobile Money or bank transfer sent directly to the business,
-    // and nothing calls Paystack except to finish payments started before the hold. Set
-    // PAYSTACK_ON_HOLD=false to bring it back.
+    // Paystack is on hold: it takes no new payments (payments started before the hold still finish, and
+    // the admin keeps tracking its balance and payouts). PAYSTACK_ON_HOLD=false brings it back.
+    paystackOnHold: env.PAYSTACK_ON_HOLD !== 'false',
+    // No online gateway at all: only direct MoMo / bank transfers (Paystack chosen but on hold).
     onHold: (env.PAYMENT_PROVIDER || 'paystack') === 'paystack' && env.PAYSTACK_ON_HOLD !== 'false',
+    // Moolre (online Mobile Money): username, public key and wallet account number; the private key
+    // is optional and only reads the wallet balance for the admin.
+    moolre: {
+      apiUser: env.MOOLRE_API_USER || '',
+      publicKey: env.MOOLRE_PUBLIC_KEY || '',
+      privateKey: env.MOOLRE_PRIVATE_KEY || '',
+      accountNumber: env.MOOLRE_ACCOUNT_NUMBER || '',
+      businessEmail: env.MOOLRE_BUSINESS_EMAIL || '',
+    },
     paystackSecretKey: env.PAYSTACK_SECRET_KEY || '',
     // Paystack signs webhooks with the account's main secret key (sk_...). Needed when PAYSTACK_SECRET_KEY is a restricted key (rk_...).
     paystackWebhookSecret: env.PAYSTACK_WEBHOOK_SECRET || env.PAYSTACK_SECRET_KEY || '',

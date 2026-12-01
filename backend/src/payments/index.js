@@ -3,9 +3,10 @@
 import { config } from '../config.js';
 import { devSandbox } from './dev-sandbox.js';
 import { flutterwave } from './flutterwave.js';
+import { moolre } from './moolre.js';
 import { paystack } from './paystack.js';
 
-const providers = { paystack, flutterwave, 'dev-sandbox': devSandbox };
+const providers = { paystack, flutterwave, moolre, 'dev-sandbox': devSandbox };
 
 export function getProvider(name = config.payments.provider) {
   const p = providers[name];

@@ -15,6 +15,7 @@ const can = (perm) => user.permissions.includes(perm);
 const PAYSTATUS = await api.get('/admin/payment-status').catch(() => ({ paystack_on_hold: true, paystack_connected: true }));
 const PAYSTACK = !PAYSTATUS.paystack_on_hold;
 const PAYSTACK_TRACK = PAYSTATUS.paystack_connected !== false;
+const ONLINE = { moolre: 'Moolre', paystack: 'Paystack' }[PAYSTATUS.online_provider] || '';
 
 // ------------------------------------------------------------------ Navigation
 // Four tabs on the phone (plus More); the same list as a slim rail on larger screens.
@@ -165,6 +166,7 @@ const methodLabel = (p) => {
   if (p.provider === 'bank_transfer') return 'Bank transfer';
   if (p.provider === 'cash') return 'Cash';
   if (p.provider === 'card_terminal') return 'Card';
+  if (p.provider === 'moolre') return 'Moolre · Mobile Money';
   return (p.channel || p.provider || '').replace(/_/g, ' ');
 };
 const docsUrl = (ref) => `${location.origin}/checkout/${encodeURIComponent(ref)}`;
@@ -520,7 +522,7 @@ async function moneyView({ view, arg }) {
     ${head('Payments', '', t === 'invoices' ? `<a class="btn btn--sm" href="#invoice/new">${icon('plus')} New invoice</a>` : can('reports.view') && t === 'records' ? `<a class="btn btn--outline btn--sm" href="/api/admin/payments/export.csv" download>${icon('download')} CSV</a>` : '')}
     ${showPaystack ? `<div class="paysplit" role="tablist" aria-label="Payment platform">
       <a class="paysplit__item" href="#money/paystack" ${t === 'paystack' ? 'aria-current="true"' : ''}><b>Paystack</b><small>${PAYSTACK ? 'Online payments' : 'On hold · track money owed'}</small></a>
-      <a class="paysplit__item" href="#money/${curFirst}" ${t !== 'paystack' ? 'aria-current="true"' : ''}><b>Current</b><small>${awaiting.length ? `${plural(awaiting.length, 'payment')} to verify` : 'MoMo and bank payments'}</small></a></div>` : ''}
+      <a class="paysplit__item" href="#money/${curFirst}" ${t !== 'paystack' ? 'aria-current="true"' : ''}><b>${ONLINE && ONLINE !== 'Paystack' ? esc(ONLINE) : 'Current'}</b><small>${awaiting.length ? `${plural(awaiting.length, 'payment')} to verify` : ONLINE && ONLINE !== 'Paystack' ? `${esc(ONLINE)}, MoMo and bank payments` : 'MoMo and bank payments'}</small></a></div>` : ''}
     ${t !== 'paystack' ? `<div class="seg seg--fill" role="tablist">${current.map(([k, l]) => `<a class="seg__item" href="#money/${k}" ${k === t ? 'aria-current="true"' : ''}>${l}</a>`).join('')}</div>` : ''}
     <div id="money-body"></div></div>`;
   const box = view.querySelector('#money-body');
@@ -1559,7 +1561,7 @@ async function settings({ view }) {
         <label class="nr-pub"><input type="checkbox" id="ntf-on"><span class="nr-pub__sw"></span></label></div>
       <div class="ntf__topics">
         <label class="check"><input type="checkbox" value="orders" checked> <span><b>New paid bookings</b><small>Guest, residence, dates and amount</small></span></label>
-        ${PAYSTACK ? '<label class="check"><input type="checkbox" value="payments" checked> <span><b>Paystack payments received</b><small>Who paid, how much and how (MoMo, card or bank)</small></span></label>' : ''}
+        ${ONLINE ? `<label class="check"><input type="checkbox" value="payments" checked> <span><b>${esc(ONLINE)} payments received</b><small>Who paid, how much and how</small></span></label>` : ''}
         ${PAYSTACK_TRACK ? '<label class="check"><input type="checkbox" value="payouts" checked> <span><b>Paystack payouts to your bank / MoMo</b><small>When Paystack sends the money it holds to your account</small></span></label>' : ''}
       </div>
       <div class="button-row"><button class="btn btn--outline btn--sm" type="button" id="ntf-test" disabled>${icon('bell')} Send a test notification</button></div>

@@ -37,6 +37,7 @@ export async function initializePayment(booking, user) {
       name: booking.guest_name,
       phone: booking.guest_phone,
       callbackUrl: `${config.appUrl}/payment-callback?reference=${encodeURIComponent(reference)}`,
+      expiresAt: holdDeadline(booking),
       metadata: {
         booking_reference: booking.reference,
         custom_fields: [
@@ -134,13 +135,14 @@ export async function verifyPayment(reference) {
   });
   if (notifyConfirmed) {
     audit(null, 'booking.confirmed', 'booking', payment.booking_id, { payment: reference });
-    const x = await one(`SELECT p.amount, p.channel, b.guest_name, b.reference, pr.name AS property FROM payments p JOIN bookings b ON b.id = p.booking_id
+    const x = await one(`SELECT p.amount, p.channel, p.provider, b.guest_name, b.reference, pr.name AS property FROM payments p JOIN bookings b ON b.id = p.booking_id
                          JOIN properties pr ON pr.id = b.property_id WHERE p.id = :id`, { id: payment.id });
-    const how = { mobile_money: 'Mobile Money', card: 'card', bank: 'bank', bank_transfer: 'bank transfer' }[x.channel] || 'Paystack';
+    const how = { mobile_money: 'Mobile Money', card: 'card', bank: 'bank', bank_transfer: 'bank transfer' }[x.channel] || 'online payment';
+    const via = x.provider === 'moolre' ? 'Moolre' : 'Paystack';
     await notifyStaff('payments', {
-      title: `GHS ${(x.amount / 100).toLocaleString('en-GH', { minimumFractionDigits: 2 })} received via Paystack`,
-      body: `${x.guest_name} paid by ${how} for ${x.property} (${x.reference}). It will be paid out to your account tomorrow.`,
-      url: '/admin#money/paystack',
+      title: `GHS ${(x.amount / 100).toLocaleString('en-GH', { minimumFractionDigits: 2 })} received via ${via}`,
+      body: `${x.guest_name} paid by ${how} for ${x.property} (${x.reference}).${x.provider === 'moolre' ? ' It is in your Moolre wallet.' : ' It will be paid out to your account tomorrow.'}`,
+      url: x.provider === 'moolre' ? '/admin#money/records' : '/admin#money/paystack',
       tag: `payment-${reference}`,
     });
   }
@@ -168,7 +170,8 @@ export async function handleWebhook(providerName, headers, rawBody) {
   const eventId = Number(lastInsertRowid);
   if (!parsed.valid) throw new HttpError(401, 'Invalid signature.', 'INVALID_SIGNATURE');
   try {
-    const isCharge = ['charge.success', 'charge.completed'].includes(parsed.event);
+    // Some gateways (Moolre) send success and failure the same way: always re-check those with the gateway.
+    const isCharge = parsed.verify || ['charge.success', 'charge.completed'].includes(parsed.event);
     if (isCharge && parsed.reference && await one('SELECT 1 AS x FROM payments WHERE reference = :r', { r: parsed.reference })) {
       // Never trust the webhook body alone — re-verify with the gateway.
       await verifyPayment(parsed.reference);

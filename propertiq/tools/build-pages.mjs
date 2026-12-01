@@ -6,6 +6,7 @@
 // Runs on every Vercel deploy (see vercel.json "buildCommand"). Run it yourself after editing
 // js/data.js:   node tools/build-pages.mjs
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -40,7 +41,9 @@ for (const p of PROPERTIES) {
   const url = `${SITE}/properties/${p.slug}`;
   const ogFile = `/media/${p.slug}/og.jpg`;
   const photo = existsSync(join(ROOT, ogFile)) ? ogFile : p.photos?.[0]?.src;
-  const image = photo ? `${SITE}${photo}` : `${SITE}/assets/og.jpg`;
+  // A version tag from the image's content, so apps that remember previews fetch a new card.
+  const version = photo && existsSync(join(ROOT, photo)) ? `?v=${createHash('sha1').update(readFileSync(join(ROOT, photo))).digest('hex').slice(0, 8)}` : '';
+  const image = photo ? `${SITE}${photo}${version}` : `${SITE}/assets/og.jpg`;
   const isCard = photo === ogFile || !photo;
   const title = `${p.title} · ${place(p)}`;
   const facts = [purpose(p), price(p)].filter(Boolean).join(' · ');

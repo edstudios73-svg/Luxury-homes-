@@ -23,3 +23,9 @@ A separate Vercel project with this folder (`propertiq`) as its root directory. 
 sends `/properties/<slug>` to `property.html` (as `/property`, since clean URLs are on).
 
 The map uses MapLibre GL (BSD-3-Clause, `js/vendor/`), OpenFreeMap tiles and Esri World Imagery.
+
+## Link previews
+Each property link shows its own designed card when shared (WhatsApp, Facebook, X, iMessage).
+After adding or changing a property, run `node tools/og-cards.mjs` (needs Playwright) to draw its
+card into `media/<slug>/og.jpg`, then commit. `tools/build-pages.mjs` runs on every deploy and puts
+each property's title, description and card into its own page.

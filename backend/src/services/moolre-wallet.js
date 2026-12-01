@@ -1,5 +1,5 @@
 // The Moolre wallet in the admin: balance, money in and out, and withdrawals.
-// Withdrawals are for administrators only, need their password each time, and can only go to the single
+// Withdrawals are for administrators only, need the withdrawal password each time, and can only go to the single
 // payout account set in the server settings (MOOLRE_PAYOUT_*): nothing sent from the admin can change it.
 import { all, audit, one, run } from '../db/index.js';
 import { badRequest, forbidden, HttpError } from '../lib/http.js';
@@ -58,15 +58,23 @@ export async function walletOverview(user) {
 
 function requireAdmin(user) {
   if (user.role !== 'admin') throw forbidden('Only the administrator can withdraw money.');
-  if (!moolreCanWithdraw() || !payoutReady()) throw new HttpError(503, 'Withdrawals are not set up yet.', 'MOOLRE_NO_PAYOUT');
+  if (!moolreCanWithdraw() || !payoutReady() || !config.payments.moolre.withdrawPasswordHash) throw new HttpError(503, 'Withdrawals are not set up yet.', 'MOOLRE_NO_PAYOUT');
 }
 
 /** Sends money from the Moolre wallet to the fixed payout account. Any destination in the request is ignored. */
 export async function withdraw(user, input) {
   requireAdmin(user);
   rateLimit(`moolre-withdraw:${user.id}`, 10, 3600_000);
-  const me = await one('SELECT password_hash FROM users WHERE id = :id', { id: user.id });
-  if (!(await verifyPassword(String(input.password || ''), me?.password_hash || ''))) throw badRequest('That password is not correct.');
+  // The separate withdrawal password (its hash lives in the server settings). Wrong guesses are limited.
+  const hash = config.payments.moolre.withdrawPasswordHash;
+  if (!hash) throw new HttpError(503, 'Withdrawals are not set up yet.', 'MOOLRE_NO_PAYOUT');
+  // Wrong guesses are counted in the database (shared by every server), whoever is signed in.
+  const fails = await one("SELECT COUNT(*)::int AS n FROM audit_log WHERE action = 'moolre.withdraw_bad_password' AND created_at > now() - interval '1 hour'");
+  if (fails.n >= 5) throw new HttpError(429, 'Too many wrong withdrawal passwords. Withdrawals are locked for an hour.', 'WITHDRAW_LOCKED');
+  if (!(await verifyPassword(String(input.password || ''), hash))) {
+    await audit(user.id, 'moolre.withdraw_bad_password', 'moolre_withdrawal', null, null);
+    throw badRequest('That withdrawal password is not correct.');
+  }
   const d = { receiver: payout().receiver, channel: payout().channel };
   const amount = Math.round(Number(input.amount) * 100);
   if (!Number.isFinite(amount) || amount < 100) throw badRequest('Enter an amount of at least GHS 1.00.');

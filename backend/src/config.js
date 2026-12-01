@@ -69,6 +69,8 @@ export const config = {
       // Withdrawals can only ever go to this one Mobile Money account. It is set here, outside the admin,
       // so nobody signed in to the admin can send money anywhere else. The registered name on the number
       // must contain MOOLRE_PAYOUT_NAME or the withdrawal is refused.
+      // Hash of the separate withdrawal password (made with hashPassword); never the password itself.
+      withdrawPasswordHash: env.MOOLRE_WITHDRAW_PASSWORD_HASH || '',
       payout: {
         receiver: (env.MOOLRE_PAYOUT_NUMBER || '').replace(/\D/g, ''),
         channel: (env.MOOLRE_PAYOUT_CHANNEL || '').toUpperCase(),

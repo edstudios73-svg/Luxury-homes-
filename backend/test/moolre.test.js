@@ -93,7 +93,8 @@ test('Moolre withdrawals: only to the fixed payout account, admin only, password
   Object.assign(config.payments.moolre, { apiUser: 'aurelia', publicKey: 'pub-test', privateKey: 'priv-test', accountNumber: '10000001',
     payout: { receiver: '0200000001', channel: 'TELECEL', name: 'BAIDEN' } });
   const admin = await createUser({ role: 'admin' });
-  await q('UPDATE users SET password_hash = :h WHERE id = :id', { id: admin.id, h: await hashPassword('Correct-pass-123') });
+  config.payments.moolre.withdrawPasswordHash = await hashPassword('Correct-pass-123');
+  void q;
   const staff = await createUser({ role: 'staff' });
   const transfers = [];
   let registeredName = 'KOFI OWNER BAIDEN';
@@ -127,6 +128,11 @@ test('Moolre withdrawals: only to the fixed payout account, admin only, password
     assert.equal(transfers[0].body.channel, 'TELECEL');
     assert.equal(transfers[0].body.amount, '50.00');
     assert.equal(transfers[0].headers['X-API-KEY'], 'priv-test');
+
+    // After 5 wrong withdrawal passwords in an hour, even the right one is refused.
+    for (let i = 0; i < 4; i++) await assert.rejects(() => withdraw(asAdmin, { amount: '5', password: `guess${i}` }), (e) => e.status === 400);
+    await assert.rejects(() => withdraw(asAdmin, { amount: '5', password: 'Correct-pass-123' }), (e) => e.status === 429);
+    assert.equal(transfers.length, 1);
   } finally {
     globalThis.fetch = prev;
   }

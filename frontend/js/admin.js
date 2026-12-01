@@ -779,7 +779,7 @@ function withdrawSheet(d, done) {
   const step2 = (error = '') => {
     root.innerHTML = `<form class="wd" novalidate>
       <div class="wd__confirm"><p>You are withdrawing</p><strong>${esc(cedis(draft.amount))}</strong><p>to your</p><b>Moolre wallet</b></div>
-      <div class="field"><label for="wd-pass">Your admin password</label><input class="input" id="wd-pass" name="password" type="password" autocomplete="current-password" required></div>
+      <div class="field"><label for="wd-pass">Withdrawal password</label><input class="input" id="wd-pass" name="password" type="password" autocomplete="off" required></div>
       ${error ? `<p class="note note--error">${icon('alert')}<span>${esc(error)}</span></p>` : ''}
       <div class="button-row"><button class="btn btn--outline" type="button" data-back>Back</button><button class="btn" type="submit">Withdraw</button></div></form>`;
     const f = root.querySelector('form');

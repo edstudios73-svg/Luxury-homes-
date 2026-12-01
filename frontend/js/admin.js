@@ -639,10 +639,10 @@ async function moolreView(box) {
     <div class="mo-card">
       <div class="mo-card__top"><span class="mo-card__brand">Moolre</span><span class="mo-card__name">${esc(d.account?.name || 'Aurelia Residence')}</span></div>
       <p class="mo-card__label">${d.live ? 'Available balance' : 'Balance from website payments'}</p>
-      <p class="mo-card__amount">${ghs(d.live ? d.account.balance : d.estimated_balance)}</p>
+      <div class="mo-card__main"><p class="mo-card__amount">${ghs(d.live ? d.account.balance : d.estimated_balance)}</p>
+        ${d.can_withdraw ? `<button class="mo-wd" type="button" data-withdraw aria-label="Withdraw"><span class="mo-wd__ico">${icon('download')}</span><span class="mo-wd__label">Withdraw</span></button>` : ''}</div>
       <div class="mo-card__stats"><div><span>Received this month</span><b>${ghs(d.totals.in_month)}</b><small>${plural(d.totals.in_count, 'payment')}</small></div>
         <div><span>Withdrawn this month</span><b>${ghs(d.totals.out_month)}</b></div></div>
-      ${d.can_withdraw ? `<button class="btn btn--block mo-card__btn" type="button" data-withdraw>${icon('download')} Withdraw</button>` : ''}
     </div>
     ${d.withdrawals.length ? section('Withdrawals', `<div class="rows rows--flat">${d.withdrawals.map((w) => `<div class="row">
       <span class="row__main"><strong>Withdrawal</strong><small>${esc(w.destination)}${w.note ? ` · ${esc(w.note)}` : ''} · ${esc(when(w.at))}</small></span>
@@ -661,23 +661,25 @@ function withdrawSheet(d, done) {
   m.el.classList.add('modal--sheet');
   const root = m.el.querySelector('#wd');
   const cedis = (v) => `GHS ${Number(v).toLocaleString('en-GH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  // The balance on the card: Moolre's own when available, else the website's figure.
+  const avail = d.live ? d.account.balance : d.estimated_balance;
   let draft = { amount: '', note: '' };
   const step1 = (error = '') => {
     root.innerHTML = `<form class="wd" novalidate>
-      <p class="wd__bal">Available <b>${d.account ? money(d.account.balance, true) : '—'}</b></p>
+      <p class="wd__bal">Available <b>${money(avail, true)}</b></p>
       <div class="field"><label for="wd-amount">Amount (GHS)</label><input class="input wd__amount" id="wd-amount" name="amount" inputmode="decimal" placeholder="0.00" value="${esc(draft.amount)}" required>
-        ${d.account ? `<button class="text-btn" type="button" data-all>Withdraw everything</button>` : ''}</div>
+        ${avail > 0 ? `<button class="text-btn" type="button" data-all>Withdraw everything</button>` : ''}</div>
       <div class="field"><label for="wd-note">Note (optional)</label><input class="input" id="wd-note" name="note" maxlength="60" placeholder="e.g. December takings" value="${esc(draft.note)}"></div>
       ${error ? `<p class="note note--error">${icon('alert')}<span>${esc(error)}</span></p>` : ''}
       <button class="btn btn--lg btn--block" type="submit">Continue</button></form>`;
     const f = root.querySelector('form');
-    f.querySelector('[data-all]')?.addEventListener('click', () => { f.amount.value = (d.account.balance / 100).toFixed(2); });
+    f.querySelector('[data-all]')?.addEventListener('click', () => { f.amount.value = (avail / 100).toFixed(2); });
     f.addEventListener('submit', (e) => {
       e.preventDefault();
       draft = { amount: f.amount.value.trim().replace(/,/g, ''), note: f.note.value.trim() };
       const amt = Number(draft.amount);
       if (!(amt >= 1)) return step1('Enter an amount of at least GHS 1.00.');
-      if (d.account && amt * 100 > d.account.balance) return step1(`You have ${money(d.account.balance, true)} available.`);
+      if (d.live && amt * 100 > avail) return step1(`You have ${money(avail, true)} available.`);
       step2();
     });
   };

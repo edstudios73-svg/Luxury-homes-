@@ -59,7 +59,7 @@ export async function walletOverview(user) {
     account: account ? { name: account.accountname || 'Moolre wallet', balance: Math.round(Number(account.balance || 0) * 100) } : null,
     // Without Moolre's own balance: what the website received through Moolre, less what was withdrawn.
     estimated_balance: Math.max(0, received - withdrawn),
-    can_withdraw: Boolean(account) && moolreCanWithdraw() && payoutReady() && Boolean(config.payments.moolre.withdrawPasswordHash) && user.role === 'admin',
+    can_withdraw: moolreCanWithdraw() && payoutReady() && Boolean(config.payments.moolre.withdrawPasswordHash) && user.role === 'admin',
     totals: { in_month: sum(okIn), in_count: okIn.length, out_month: sum(okOut) },
     transactions: list,
     withdrawals: withdrawals.map((w) => ({

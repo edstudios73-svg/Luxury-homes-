@@ -623,3 +623,16 @@ div.row { cursor: default; }
 .owed__stats span { font-size: 0.6875rem; color: var(--grey); }
 .owed__stats b { font-size: 0.95rem; font-weight: 700; color: var(--white); }
 .owed__stats small { font-size: 0.6875rem; color: var(--grey); }
+
+/* Withdraw: round icon beside the balance */
+.mo-card__main { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 4px; }
+.mo-card__main .mo-card__amount { margin-top: 0; }
+.mo-wd { flex-shrink: 0; display: grid; justify-items: center; gap: 6px; background: none; border: 0; padding: 0; color: #fff; cursor: pointer; }
+.mo-wd__ico { width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; background: #fff; color: #050505;
+  box-shadow: 0 10px 24px -10px rgba(0, 0, 0, 0.8), 0 0 0 5px rgba(201, 179, 138, 0.18); transition: transform 0.15s ease; }
+.mo-wd__ico svg { width: 22px; height: 22px; }
+.mo-wd:hover .mo-wd__ico, .mo-wd:focus-visible .mo-wd__ico { transform: translateY(-1px); }
+.mo-wd:active .mo-wd__ico { transform: scale(0.96); }
+.mo-wd:focus-visible { outline: none; }
+.mo-wd:focus-visible .mo-wd__ico { box-shadow: 0 0 0 3px #c9b38a; }
+.mo-wd__label { font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.02em; color: rgba(255, 255, 255, 0.8); }

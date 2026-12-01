@@ -15,7 +15,7 @@ import { deleteImageFile, MAX_UPLOAD_BYTES, saveImage } from '../services/upload
 import { config } from '../config.js';
 import { paystackApi } from '../payments/paystack.js';
 import { expectedPayout, recentSettlements, usualPayoutMinute } from '../services/payouts.js';
-import { checkDestination, walletOverview, withdraw } from '../services/moolre-wallet.js';
+import { walletOverview, withdraw } from '../services/moolre-wallet.js';
 import { pushConfigured, removeSubscription, saveSubscription, sendTest, subscriptionFor, TOPICS } from '../services/push.js';
 
 export const adminRoutes = new Router();
@@ -640,7 +640,6 @@ adminRoutes.get('/paystack', can('reports.view'), async (ctx) => {
 
 // ------------------------------------------------------------------ Moolre wallet
 adminRoutes.get('/moolre', can('reports.view'), async (ctx) => await walletOverview(ctx.user));
-adminRoutes.post('/moolre/check', can('reports.view'), async (ctx) => await checkDestination(ctx.user, await readJson(ctx.req)));
 adminRoutes.post('/moolre/withdraw', can('reports.view'), async (ctx) => await withdraw(ctx.user, await readJson(ctx.req)));
 
 // ------------------------------------------------------------------ Notifications (Web Push)

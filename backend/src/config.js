@@ -66,6 +66,14 @@ export const config = {
       privateKey: env.MOOLRE_PRIVATE_KEY || '',
       accountNumber: env.MOOLRE_ACCOUNT_NUMBER || '',
       businessEmail: env.MOOLRE_BUSINESS_EMAIL || '',
+      // Withdrawals can only ever go to this one Mobile Money account. It is set here, outside the admin,
+      // so nobody signed in to the admin can send money anywhere else. The registered name on the number
+      // must contain MOOLRE_PAYOUT_NAME or the withdrawal is refused.
+      payout: {
+        receiver: (env.MOOLRE_PAYOUT_NUMBER || '').replace(/\D/g, ''),
+        channel: (env.MOOLRE_PAYOUT_CHANNEL || '').toUpperCase(),
+        name: (env.MOOLRE_PAYOUT_NAME || '').toUpperCase(),
+      },
     },
     paystackSecretKey: env.PAYSTACK_SECRET_KEY || '',
     // Paystack signs webhooks with the account's main secret key (sk_...). Needed when PAYSTACK_SECRET_KEY is a restricted key (rk_...).

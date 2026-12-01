@@ -1,15 +1,19 @@
-// The Moolre wallet in the admin: balance, money in and out, and withdrawals to the owner's Mobile Money.
-// Withdrawals are for administrators only and need their password each time.
+// The Moolre wallet in the admin: balance, money in and out, and withdrawals.
+// Withdrawals are for administrators only, need their password each time, and can only go to the single
+// payout account set in the server settings (MOOLRE_PAYOUT_*): nothing sent from the admin can change it.
 import { all, audit, one, run } from '../db/index.js';
 import { badRequest, forbidden, HttpError } from '../lib/http.js';
 import { randomToken, rateLimit, verifyPassword } from '../lib/security.js';
 import { moolre, moolreAccount, moolreCanWithdraw, moolreTransactions, moolreTransfer, moolreTransferStatus, moolreValidate } from '../payments/moolre.js';
-import { normaliseGhanaPhone } from './checkout.js';
+import { config } from '../config.js';
 import { notifyStaff } from './push.js';
 
 const CHANNELS = { MTN: 'MTN MoMo', TELECEL: 'Telecel Cash', AT: 'AT Money' };
 const ghs = (p) => `GHS ${(p / 100).toLocaleString('en-GH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const local = (phone) => String(phone).replace(/^\+233/, '0');
+const payout = () => config.payments.moolre.payout;
+const payoutReady = () => Boolean(/^0\d{9}$/.test(payout().receiver) && CHANNELS[payout().channel] && payout().name.length >= 3);
+// What the admin shows as the destination.
+const DESTINATION = 'Moolre wallet';
 
 /** Everything the admin's Moolre page shows. */
 export async function walletOverview(user) {
@@ -38,56 +42,42 @@ export async function walletOverview(user) {
     statement: Boolean(transactions),
     error,
     account: account ? { name: account.accountname || 'Moolre wallet', balance: Math.round(Number(account.balance || 0) * 100) } : null,
-    can_withdraw: moolreCanWithdraw() && user.role === 'admin',
+    can_withdraw: moolreCanWithdraw() && payoutReady() && user.role === 'admin',
     totals: {
       in_month: sum(ok.filter((t) => t.type === 'in' && String(t.at).startsWith(month))),
       in_count: ok.filter((t) => t.type === 'in' && String(t.at).startsWith(month)).length,
       out_month: sum(ok.filter((t) => t.type === 'out' && String(t.at).startsWith(month))),
     },
-    transactions: (transactions || []).slice(0, 60).map((t) => ({ ...t, booking: byRef[t.reference] || null })),
+    transactions: (transactions || []).slice(0, 60).map((t) => ({ ...t, payee: t.type === 'out' ? DESTINATION : t.payee, booking: byRef[t.reference] || null })),
     withdrawals: withdrawals.map((w) => ({
-      reference: w.reference, amount: w.amount, fee: w.fee, channel: w.channel, network: CHANNELS[w.channel] || w.channel, receiver: w.receiver,
-      receiver_name: w.receiver_name, note: w.note, status: w.status, message: w.gateway_message, by: w.by_name, at: w.created_at,
+      reference: w.reference, amount: w.amount, fee: w.fee, destination: DESTINATION,
+      note: w.note, status: w.status, message: w.gateway_message, by: w.by_name, at: w.created_at,
     })),
   };
 }
 
 function requireAdmin(user) {
   if (user.role !== 'admin') throw forbidden('Only the administrator can withdraw money.');
-  if (!moolreCanWithdraw()) throw new HttpError(503, 'Withdrawals need the Moolre private key. Add it in the website settings first.', 'MOOLRE_NO_KEY');
+  if (!moolreCanWithdraw() || !payoutReady()) throw new HttpError(503, 'Withdrawals are not set up yet.', 'MOOLRE_NO_PAYOUT');
 }
 
-function readDestination(input) {
-  const channel = String(input.channel || '').toUpperCase();
-  if (!CHANNELS[channel]) throw badRequest('Choose MTN MoMo, Telecel Cash or AT Money.');
-  const phone = normaliseGhanaPhone(input.receiver);
-  if (!phone) throw badRequest('Enter a valid Ghana mobile number, for example 024 123 4567.');
-  return { channel, receiver: local(phone) };
-}
-
-/** Shows whose wallet the money will go to before anything is sent. */
-export async function checkDestination(user, input) {
-  requireAdmin(user);
-  rateLimit(`moolre-validate:${user.id}`, 30, 3600_000);
-  const d = readDestination(input);
-  const r = await moolreValidate(d.receiver, d.channel);
-  if (!r.ok) throw badRequest(r.message);
-  return { ...d, network: CHANNELS[d.channel], name: r.name };
-}
-
-/** Sends money from the Moolre wallet to a Mobile Money number. */
+/** Sends money from the Moolre wallet to the fixed payout account. Any destination in the request is ignored. */
 export async function withdraw(user, input) {
   requireAdmin(user);
   rateLimit(`moolre-withdraw:${user.id}`, 10, 3600_000);
   const me = await one('SELECT password_hash FROM users WHERE id = :id', { id: user.id });
   if (!(await verifyPassword(String(input.password || ''), me?.password_hash || ''))) throw badRequest('That password is not correct.');
-  const d = readDestination(input);
+  const d = { receiver: payout().receiver, channel: payout().channel };
   const amount = Math.round(Number(input.amount) * 100);
   if (!Number.isFinite(amount) || amount < 100) throw badRequest('Enter an amount of at least GHS 1.00.');
   const account = await moolreAccount().catch(() => null);
   if (account && amount > Math.round(Number(account.balance || 0) * 100)) throw badRequest(`Your Moolre balance is ${ghs(Math.round(Number(account.balance) * 100))}.`);
+  // The number must still belong to the owner: its registered name has to match.
   const check = await moolreValidate(d.receiver, d.channel);
-  if (!check.ok) throw badRequest(check.message);
+  if (!check.ok || !String(check.name).toUpperCase().includes(payout().name)) {
+    audit(user.id, 'moolre.withdraw_blocked', 'moolre_withdrawal', null, { reason: check.ok ? 'name_mismatch' : 'not_found' });
+    throw badRequest('The withdrawal account could not be confirmed, so nothing was sent. Contact your developer.');
+  }
 
   const reference = `AUR-WD-${Date.now().toString(36).toUpperCase()}-${randomToken(4).replace(/[^A-Za-z0-9]/g, 'x').toUpperCase()}`;
   const note = String(input.note || '').trim().slice(0, 60);
@@ -96,7 +86,7 @@ export async function withdraw(user, input) {
      VALUES (:reference, :amount, :channel, :receiver, :name, :note, :by)`,
     { reference, amount, channel: d.channel, receiver: d.receiver, name: check.name, note, by: user.id },
   );
-  audit(user.id, 'moolre.withdraw', 'moolre_withdrawal', null, { reference, amount, channel: d.channel, receiver: d.receiver });
+  audit(user.id, 'moolre.withdraw', 'moolre_withdrawal', null, { reference, amount });
   let result;
   try {
     result = await moolreTransfer({ reference, amount, receiver: d.receiver, channel: d.channel, note: note || 'Aurelia Residence withdrawal' });
@@ -116,14 +106,14 @@ export async function withdraw(user, input) {
 
 async function withdrawalRow(reference) {
   const w = await one('SELECT * FROM moolre_withdrawals WHERE reference = :r', { r: reference });
-  return { reference: w.reference, amount: w.amount, channel: w.channel, network: CHANNELS[w.channel], receiver: w.receiver, receiver_name: w.receiver_name, status: w.status, message: w.gateway_message };
+  return { reference: w.reference, amount: w.amount, destination: DESTINATION, status: w.status, message: w.status === 'failed' ? w.gateway_message : null };
 }
 
 async function announce(reference) {
   const w = await one('SELECT * FROM moolre_withdrawals WHERE reference = :r', { r: reference });
   await notifyStaff('payouts', {
-    title: `${ghs(w.amount)} sent to your ${CHANNELS[w.channel] || 'wallet'}`,
-    body: `From your Moolre wallet to ${w.receiver_name || w.receiver} (${w.receiver}).`,
+    title: `Withdrawal of ${ghs(w.amount)} sent`,
+    body: `${ghs(w.amount)} has been withdrawn to your ${DESTINATION}.`,
     url: '/admin#money/moolre',
     tag: `withdraw-${w.reference}`,
   }).catch(() => {});

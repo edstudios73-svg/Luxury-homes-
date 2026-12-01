@@ -94,12 +94,13 @@ export const moolre = {
   name: 'moolre',
   isConfigured: () => Boolean(cfg().apiUser && cfg().publicKey && cfg().accountNumber),
 
-  async initialize({ reference, amount, callbackUrl, metadata, expiresAt }) {
+  async initialize({ reference, amount, email, callbackUrl, metadata, expiresAt }) {
     const minutes = expiresAt ? Math.max(5, Math.floor((new Date(expiresAt) - Date.now()) / 60_000)) : 60;
     const j = await call('/embed/link', {
       type: 1,
       amount: cedis(amount),
-      email: cfg().businessEmail || (await getSetting('contact_email', '')),
+      // Moolre needs a valid email on every link: the guest's (checked when they booked), else the business's.
+      email: [email, cfg().businessEmail, await getSetting('contact_email', '')].find((e) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(e || '').trim())) || '',
       externalref: reference,
       callback: `${config.appUrl}/api/payments/webhook/moolre`,
       redirect: callbackUrl,

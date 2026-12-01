@@ -29,6 +29,56 @@ export async function moolreAccount() {
   return j.data;
 }
 
+/** Moolre's own codes for a finished payout. */
+const PAID_CODES = new Set(['TR08', 'OBGH01', 'OTGH01', 'OBNG01', 'GHQ03', 'OM03']);
+export const moolreCanWithdraw = () => Boolean(cfg().apiUser && cfg().privateKey && cfg().accountNumber);
+
+/** Wallet statement: payments in (txtype 1) and payouts (txtype 2), newest first. Needs the private key. */
+export async function moolreTransactions({ days = 30, limit = 200 } = {}) {
+  if (!cfg().privateKey) return null;
+  const from = new Date(Date.now() - days * 864e5).toISOString().slice(0, 10);
+  const j = await call('/open/account/status', { type: 2, accountnumber: cfg().accountNumber, from, limit: String(limit) }, { privateKey: true });
+  if (j.status !== 1) {
+    if (/not found|no transaction/i.test(j.message || '')) return [];
+    throw new Error(j.message || 'Moolre did not return the transactions.');
+  }
+  return (j.data?.transactions || []).map((t) => ({
+    id: String(t.transactionid || ''), type: Number(t.txtype) === 2 ? 'out' : 'in', status: ['pending', 'success', 'failed'][Number(t.txstatus)] || 'pending',
+    amount: pesewas(t.amount), value: pesewas(t.value), payer: t.payer || '', payee: t.payee || '', reference: t.externalref && t.externalref !== '0' ? t.externalref : '',
+    at: t.ts ? `${String(t.ts).replace(' ', 'T')}Z` : null,
+  })).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+}
+
+/** The registered name on a Mobile Money number, before sending money to it. */
+export async function moolreValidate(receiver, channel) {
+  const j = await call('/open/transact/validate', { type: 1, receiver, channel, currency: 'GHS', accountnumber: cfg().accountNumber }, { privateKey: true });
+  if (j.status !== 1 || typeof j.data !== 'string') return { ok: false, message: j.message || 'That number could not be found on this network.' };
+  return { ok: true, name: j.data };
+}
+
+/** Sends money out of the wallet. The reference makes retries safe: Moolre never pays it twice. */
+export async function moolreTransfer({ reference, amount, receiver, channel, note }) {
+  const j = await call('/open/transact/transfer', {
+    type: 1, channel, currency: 'GHS', amount: cedis(amount), receiver, externalref: reference,
+    reference: String(note || 'Aurelia Residence withdrawal').slice(0, 60), sendername: 'Aurelia Residence', accountnumber: cfg().accountNumber,
+  }, { privateKey: true });
+  const d = j.data && typeof j.data === 'object' ? j.data : {};
+  const tx = Number(d.txstatus);
+  const status = tx === 2 || (Number(j.status) === 0 && !UNKNOWN.has(j.code)) ? 'failed'
+    : tx === 1 || (Number(j.status) === 1 && PAID_CODES.has(j.code)) ? 'success' : 'pending';
+  return {
+    status, transactionId: d.transactionid ? String(d.transactionid) : null, receiverName: d.receivername || '',
+    fee: d.fee ? pesewas(d.fee) : 0, message: [].concat(j.message || []).join(' ').slice(0, 300),
+  };
+}
+
+/** Final state of an earlier withdrawal. */
+export async function moolreTransferStatus(reference) {
+  const j = await call('/open/transact/status', { type: 1, idtype: 1, id: reference, accountnumber: cfg().accountNumber }, { privateKey: true });
+  const d = j.data && typeof j.data === 'object' ? j.data : {};
+  return { status: ['pending', 'success', 'failed'][Number(d.txstatus)] || 'pending', transactionId: d.transactionid ? String(d.transactionid) : null, message: j.message || '' };
+}
+
 export const moolre = {
   name: 'moolre',
   isConfigured: () => Boolean(cfg().apiUser && cfg().publicKey && cfg().accountNumber),

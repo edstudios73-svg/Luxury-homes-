@@ -100,7 +100,7 @@ function onlinePanel(v) {
       <div class="ps-amount"><span>Total to pay</span><strong>${money(v.amount, true)}</strong><small>${esc(v.description || '')}</small></div>
       <div id="pay-error" aria-live="assertive"></div>
       <button class="btn btn--lg btn--block ps-btn" type="button" id="card-pay">${icon('shield')} Pay ${money(v.amount, true)} with ${esc(name)}</button>
-      <p class="ps-trust">${icon('shield')}<span>Pay by Mobile Money, card or bank on ${esc(name)}'s page. We never see your card details or MoMo PIN. Your booking is confirmed automatically once the payment goes through.</span></p>
+      <p class="ps-trust">${icon('shield')}<span>${v.methods.card_provider === 'moolre' ? `Pay with MTN MoMo, Telecel Cash or AT Money on ${esc(name)}'s secure page. We never see your MoMo PIN.` : `Pay by Mobile Money, card or bank on ${esc(name)}'s page. We never see your card details or MoMo PIN.`} Your booking is confirmed automatically once the payment goes through.</span></p>
     </div>
     <details class="ps-help"${tried ? ' open' : ''}><summary>${icon('info')} Paying with Mobile Money? Read this</summary>
       <ol>

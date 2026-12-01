@@ -85,3 +85,41 @@ test('Moolre: a forged "paid" callback cannot confirm a booking, and short payme
     config.payments.provider = 'dev-sandbox';
   }
 });
+
+test('Moolre withdrawals: administrators only, password required, name checked, sent once', async () => {
+  const { checkDestination, withdraw } = await import('../src/services/moolre-wallet.js');
+  const { hashPassword } = await import('../src/lib/security.js');
+  const { run: q } = await import('./helpers.js');
+  Object.assign(config.payments.moolre, { apiUser: 'aurelia', publicKey: 'pub-test', privateKey: 'priv-test', accountNumber: '10000001' });
+  const admin = await createUser({ role: 'admin' });
+  await q('UPDATE users SET password_hash = :h WHERE id = :id', { id: admin.id, h: await hashPassword('Correct-pass-123') });
+  const staff = await createUser({ role: 'staff' });
+  const transfers = [];
+  const prev = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    const body = JSON.parse(init.body);
+    const json = (o) => new Response(JSON.stringify(o), { headers: { 'content-type': 'application/json' } });
+    if (u.endsWith('/open/account/status')) return json({ status: 1, code: 'SW01', data: { balance: 500.5, accountname: 'Aurelia Residence' } });
+    if (u.endsWith('/open/transact/validate')) return json({ status: 1, code: 'AVD01', data: 'AMA MENSAH' });
+    if (u.endsWith('/open/transact/transfer')) { transfers.push({ body, headers: init.headers }); return json({ status: '1', code: 'OBGH01', data: { txstatus: 1, transactionid: '9001', receivername: 'AMA MENSAH', fee: '0.50' } }); }
+    return prev(url, init);
+  };
+  try {
+    await assert.rejects(() => checkDestination({ ...staff, role: 'staff' }, { channel: 'MTN', receiver: '0241234567' }), (e) => e.status === 403);
+    const dest = await checkDestination({ ...admin, role: 'admin' }, { channel: 'MTN', receiver: '0241234567' });
+    assert.equal(dest.name, 'AMA MENSAH');
+    await assert.rejects(() => withdraw({ ...admin, role: 'admin' }, { channel: 'MTN', receiver: '0241234567', amount: '50', password: 'wrong' }), (e) => e.status === 400);
+    await assert.rejects(() => withdraw({ ...admin, role: 'admin' }, { channel: 'MTN', receiver: '0241234567', amount: '900', password: 'Correct-pass-123' }), /balance/);
+    assert.equal(transfers.length, 0, 'nothing is sent when the password is wrong or the balance is too low');
+    const r = await withdraw({ ...admin, role: 'admin' }, { channel: 'MTN', receiver: '024 123 4567', amount: '50', password: 'Correct-pass-123' });
+    assert.equal(r.status, 'success');
+    assert.equal(transfers.length, 1);
+    assert.equal(transfers[0].body.amount, '50.00');
+    assert.equal(transfers[0].body.receiver, '0241234567');
+    assert.equal(transfers[0].headers['X-API-KEY'], 'priv-test', 'payouts use the private key');
+    assert.match(transfers[0].body.externalref, /^AUR-WD-/);
+  } finally {
+    globalThis.fetch = prev;
+  }
+});

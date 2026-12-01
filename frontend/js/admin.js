@@ -16,6 +16,8 @@ const PAYSTATUS = await api.get('/admin/payment-status').catch(() => ({ paystack
 const PAYSTACK = !PAYSTATUS.paystack_on_hold;
 const PAYSTACK_TRACK = PAYSTATUS.paystack_connected !== false;
 const ONLINE = { moolre: 'Moolre', paystack: 'Paystack' }[PAYSTATUS.online_provider] || '';
+// Moolre's wallet page shows as soon as Moolre is set up, even before it takes guest payments.
+const MOOLRE = Boolean(PAYSTATUS.moolre_connected);
 
 // ------------------------------------------------------------------ Navigation
 // Four tabs on the phone (plus More); the same list as a slim rail on larger screens.
@@ -510,19 +512,19 @@ function adminCancel(parent, b) {
 async function moneyView({ view, arg }) {
   const [tab0, ...rest] = (arg || '').split('/');
   const showPaystack = can('reports.view') && PAYSTACK_TRACK;
-  const tab = [...(showPaystack ? ['paystack'] : []), 'verify', 'records', 'invoices'].includes(tab0) ? tab0 : null;
+  const tab = [...(showPaystack ? ['paystack'] : []), ...(MOOLRE ? ['moolre'] : []), 'verify', 'records', 'invoices'].includes(tab0) ? tab0 : null;
   const p = hashParams(rest.join('/'));
   const awaiting = await api.get('/admin/payments/awaiting').catch(() => []);
   counts.money = awaiting.length; renderNav();
-  const t = tab || (awaiting.length ? 'verify' : showPaystack ? 'paystack' : 'records');
+  const t = tab || (awaiting.length ? 'verify' : MOOLRE ? 'moolre' : showPaystack ? 'paystack' : 'records');
   // Two parts: Paystack (tracking money it still holds) and the current way guests pay.
-  const current = [...(awaiting.length ? [['verify', `To verify · ${awaiting.length}`]] : []), ['records', 'Receipts'], ['invoices', 'Invoices']];
+  const current = [...(MOOLRE ? [['moolre', 'Wallet']] : []), ...(awaiting.length ? [['verify', `To verify · ${awaiting.length}`]] : []), ['records', 'Receipts'], ['invoices', 'Invoices']];
   const curFirst = current[0][0];
   view.innerHTML = `<div class="adm-page">
     ${head('Payments', '', t === 'invoices' ? `<a class="btn btn--sm" href="#invoice/new">${icon('plus')} New invoice</a>` : can('reports.view') && t === 'records' ? `<a class="btn btn--outline btn--sm" href="/api/admin/payments/export.csv" download>${icon('download')} CSV</a>` : '')}
     ${showPaystack ? `<div class="paysplit" role="tablist" aria-label="Payment platform">
       <a class="paysplit__item" href="#money/paystack" ${t === 'paystack' ? 'aria-current="true"' : ''}><b>Paystack</b><small>${PAYSTACK ? 'Online payments' : 'On hold · track money owed'}</small></a>
-      <a class="paysplit__item" href="#money/${curFirst}" ${t !== 'paystack' ? 'aria-current="true"' : ''}><b>${ONLINE && ONLINE !== 'Paystack' ? esc(ONLINE) : 'Current'}</b><small>${awaiting.length ? `${plural(awaiting.length, 'payment')} to verify` : ONLINE && ONLINE !== 'Paystack' ? `${esc(ONLINE)}, MoMo and bank payments` : 'MoMo and bank payments'}</small></a></div>` : ''}
+      <a class="paysplit__item" href="#money/${curFirst}" ${t !== 'paystack' ? 'aria-current="true"' : ''}><b>${MOOLRE ? 'Moolre' : 'Current'}</b><small>${awaiting.length ? `${plural(awaiting.length, 'payment')} to verify` : MOOLRE ? 'Wallet, withdrawals and receipts' : 'MoMo and bank payments'}</small></a></div>` : ''}
     ${t !== 'paystack' ? `<div class="seg seg--fill" role="tablist">${current.map(([k, l]) => `<a class="seg__item" href="#money/${k}" ${k === t ? 'aria-current="true"' : ''}>${l}</a>`).join('')}</div>` : ''}
     <div id="money-body"></div></div>`;
   const box = view.querySelector('#money-body');
@@ -535,6 +537,7 @@ async function moneyView({ view, arg }) {
   }
   if (t === 'invoices') return invoiceList(box, p);
   if (t === 'paystack') return paystackView(box, p.get('fresh') === '1');
+  if (t === 'moolre') return moolreView(box);
   if (!can('reports.view')) { box.innerHTML = emptyState({ title: 'No access', text: 'Payment records need the reports permission.' }); return; }
   box.innerHTML = `<form class="adm-search" id="pay-search" role="search"><span>${icon('search')}</span><input name="q" type="search" placeholder="Guest, booking or receipt" value="${esc(p.get('q') || '')}" aria-label="Search payments"></form><div id="pay-list"><div class="loader"><span class="spinner"></span></div></div>`;
   const form = box.querySelector('#pay-search');
@@ -708,6 +711,109 @@ async function paystackView(box, fresh = false) {
     m.el.classList.add('modal--sheet');
     m.el.querySelector('[data-open-booking]')?.addEventListener('click', (ev) => { const ref = ev.currentTarget.dataset.openBooking; m.close(); openAdminBooking(ref); });
   });
+}
+
+// ---------------------------------------------------------------- Moolre wallet: balance, money in and out, withdrawals
+const WSTAT = { success: ['success', 'Sent'], pending: ['pending', 'Processing'], failed: ['cancelled', 'Failed'] };
+const TSTAT = { success: ['success', 'Received'], pending: ['pending', 'Pending'], failed: ['cancelled', 'Failed'] };
+async function moolreView(box) {
+  box.innerHTML = '<div class="loader"><span class="spinner"></span><span>Opening your Moolre wallet…</span></div>';
+  let d;
+  try { d = await api.get('/admin/moolre'); } catch (err) {
+    box.innerHTML = emptyState({ title: 'Moolre could not be reached', text: err.message, action: '<button class="btn btn--sm" type="button" data-mo-retry>Try again</button>' });
+    box.querySelector('[data-mo-retry]').addEventListener('click', () => moolreView(box));
+    return;
+  }
+  if (!d.connected) { box.innerHTML = emptyState({ title: 'Moolre is not connected', text: 'Add your Moolre username, keys and wallet number to take payments and track your wallet here.' }); return; }
+  const when = (iso) => (iso ? new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Accra' }).format(new Date(iso)) : '');
+  const ghs = (p) => money(p, true);
+  const badge = (map, s) => `<span class="badge badge--${(map[s] || ['pending'])[0]}">${esc((map[s] || [0, s])[1])}</span>`;
+  box.innerHTML = `<div class="mo">
+    <div class="mo-card">
+      <div class="mo-card__top"><span class="mo-card__brand">Moolre</span><span class="mo-card__name">${esc(d.account?.name || 'Wallet')}</span></div>
+      <p class="mo-card__label">Available balance</p>
+      <p class="mo-card__amount">${d.account ? ghs(d.account.balance) : '—'}</p>
+      <div class="mo-card__stats"><div><span>Received this month</span><b>${ghs(d.totals.in_month)}</b><small>${plural(d.totals.in_count, 'payment')}</small></div>
+        <div><span>Withdrawn this month</span><b>${ghs(d.totals.out_month)}</b></div></div>
+      ${d.can_withdraw ? `<button class="btn btn--block mo-card__btn" type="button" data-withdraw>${icon('download')} Withdraw to Mobile Money</button>` : ''}
+    </div>
+    ${d.error ? `<p class="note note--warn">${icon('alert')}<span>Moolre: ${esc(d.error)}</span></p>` : ''}
+    ${!d.statement && !d.error ? `<p class="adm-meta">Guest payments work. To see your balance and history here and to withdraw, add your Moolre private key.</p>` : ''}
+    ${d.withdrawals.length ? section('Withdrawals', `<div class="rows rows--flat">${d.withdrawals.map((w) => `<div class="row">
+      <span class="row__main"><strong>${esc(w.receiver_name || w.receiver)}</strong><small>${esc(w.network)} · ${esc(w.receiver)} · ${esc(when(w.at))}</small>${w.status === 'failed' && w.message ? `<small>${esc(w.message)}</small>` : ''}</span>
+      <span class="row__side"><b>− ${ghs(w.amount)}</b>${badge(WSTAT, w.status)}</span></div>`).join('')}</div>`) : ''}
+    ${section('Money in and out · last 60 days', d.transactions.length ? `<div class="rows rows--flat">${d.transactions.map((t) => `<div class="row">
+      <span class="row__main"><strong>${esc(t.type === 'out' ? `To ${t.payee || 'Mobile Money'}` : t.booking ? t.booking.guest_name : (t.payer ? `From ${t.payer.replace(/^233/, '0')}` : 'Payment'))}</strong>
+        <small>${esc([t.booking ? `${t.booking.property} · ${t.booking.booking}` : '', when(t.at)].filter(Boolean).join(' · '))}</small></span>
+      <span class="row__side"><b class="${t.type === 'out' ? '' : 'mo-in'}">${t.type === 'out' ? '−' : '+'} ${ghs(t.amount)}</b>${badge(t.type === 'out' ? WSTAT : TSTAT, t.status)}</span></div>`).join('')}</div>`
+      : emptyState({ title: d.statement ? 'No transactions yet' : 'History needs the private key', text: d.statement ? 'Guest payments and withdrawals appear here.' : 'Add your Moolre private key to see the wallet history.' }))}
+  </div>`;
+  box.querySelector('[data-withdraw]')?.addEventListener('click', () => withdrawSheet(d, () => moolreView(box)));
+}
+
+function withdrawSheet(d, done) {
+  const NETS = [['MTN', 'MTN MoMo', '/assets/brand/pay/mtn-momo.webp'], ['TELECEL', 'Telecel Cash', '/assets/brand/pay/telecel-cash.webp'], ['AT', 'AT Money', '']];
+  const m = openModal({ title: 'Withdraw to Mobile Money', content: '<div id="wd"></div>' });
+  m.el.classList.add('modal--sheet');
+  const root = m.el.querySelector('#wd');
+  let draft = { channel: 'MTN', receiver: '', amount: '', note: '' };
+  const step1 = (error = '') => {
+    root.innerHTML = `<form class="wd" novalidate>
+      <p class="wd__bal">Available <b>${d.account ? money(d.account.balance, true) : '—'}</b></p>
+      <div class="field"><label for="wd-amount">Amount (GHS)</label><input class="input wd__amount" id="wd-amount" name="amount" inputmode="decimal" placeholder="0.00" value="${esc(draft.amount)}" required>
+        ${d.account ? `<button class="text-btn" type="button" data-all>Withdraw everything</button>` : ''}</div>
+      <div class="field"><span class="label">Send to</span><div class="wd__nets">${NETS.map(([k, l, img]) => `<label class="wd__net"><input type="radio" name="channel" value="${k}" ${draft.channel === k ? 'checked' : ''}><span>${img ? `<img src="${img}" alt="">` : '<i>AT</i>'}${l}</span></label>`).join('')}</div></div>
+      <div class="field"><label for="wd-number">Mobile Money number</label><input class="input" id="wd-number" name="receiver" inputmode="tel" autocomplete="tel" placeholder="024 123 4567" value="${esc(draft.receiver)}" required></div>
+      <div class="field"><label for="wd-note">Note (optional)</label><input class="input" id="wd-note" name="note" maxlength="60" placeholder="e.g. December rent" value="${esc(draft.note)}"></div>
+      ${error ? `<p class="note note--error">${icon('alert')}<span>${esc(error)}</span></p>` : ''}
+      <button class="btn btn--lg btn--block" type="submit">Continue</button></form>`;
+    const f = root.querySelector('form');
+    f.querySelector('[data-all]')?.addEventListener('click', () => { f.amount.value = (d.account.balance / 100).toFixed(2); });
+    f.addEventListener('submit', (e) => {
+      e.preventDefault();
+      draft = { channel: f.channel.value, receiver: f.receiver.value.trim(), amount: f.amount.value.trim(), note: f.note.value.trim() };
+      const amt = Number(draft.amount);
+      if (!(amt >= 1)) return step1('Enter an amount of at least GHS 1.00.');
+      if (d.account && amt * 100 > d.account.balance) return step1(`You have ${money(d.account.balance, true)} available.`);
+      withLoading(f.querySelector('[type=submit]'), async () => {
+        try { step2(await api.post('/admin/moolre/check', { channel: draft.channel, receiver: draft.receiver })); } catch (err) { step1(err.message); }
+      });
+    });
+  };
+  const step2 = (dest, error = '') => {
+    root.innerHTML = `<form class="wd" novalidate>
+      <div class="wd__confirm"><p>You are sending</p><strong>GHS ${esc(Number(draft.amount).toLocaleString('en-GH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))}</strong>
+        <p>to</p><b>${esc(dest.name)}</b><span>${esc(dest.network)} · ${esc(dest.receiver)}</span></div>
+      <p class="adm-meta">Check the name. Money sent to the wrong person cannot be pulled back.</p>
+      <div class="field"><label for="wd-pass">Your admin password</label><input class="input" id="wd-pass" name="password" type="password" autocomplete="current-password" required></div>
+      ${error ? `<p class="note note--error">${icon('alert')}<span>${esc(error)}</span></p>` : ''}
+      <div class="button-row"><button class="btn btn--outline" type="button" data-back>Back</button><button class="btn" type="submit">Send money</button></div></form>`;
+    const f = root.querySelector('form');
+    f.querySelector('[data-back]').addEventListener('click', () => step1());
+    f.password.focus();
+    f.addEventListener('submit', (e) => {
+      e.preventDefault();
+      withLoading(f.querySelector('[type=submit]'), async () => {
+        try {
+          const r = await api.post('/admin/moolre/withdraw', { ...draft, password: f.password.value });
+          step3(r);
+        } catch (err) { step2(dest, err.message); }
+      });
+    });
+  };
+  const step3 = (r) => {
+    const ok = r.status === 'success';
+    const failed = r.status === 'failed';
+    root.innerHTML = `<div class="wd__done ${failed ? 'is-failed' : ''}">
+      <span class="wd__ico">${icon(failed ? 'alert' : 'check')}</span>
+      <h3>${ok ? 'Money sent' : failed ? 'Not sent' : 'On its way'}</h3>
+      <p>${ok ? `${money(r.amount, true)} is on its way to ${esc(r.receiver_name || r.receiver)} (${esc(r.network)} ${esc(r.receiver)}).`
+        : failed ? esc(r.message || 'Moolre could not send this money. Your balance was not reduced.')
+          : `Moolre is processing ${money(r.amount, true)} to ${esc(r.receiver_name || r.receiver)}. This page updates when it lands.`}</p>
+      <button class="btn btn--block" type="button" data-close-wd>Done</button></div>`;
+    root.querySelector('[data-close-wd]').addEventListener('click', () => { m.close(); done(); });
+  };
+  step1();
 }
 
 const INV_STATUS = { draft: 'Draft', issued: 'Unpaid', paid: 'Paid', void: 'Void' };

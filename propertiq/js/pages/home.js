@@ -1,7 +1,7 @@
 // Homepage: one search bar that understands plain words ("house for sale", "apartment for rent",
 // "Tse Addo", "near me"), each property as a large glass showcase, and a live map preview.
 import {
-  $, $$, PROPERTIES, distanceKm, distanceText, esc, hasPlace, icon, locateMe, observeReveals, placeLabel,
+  $, $$, PROPERTIES, distanceKm, hasPurpose, propertyCard, distanceText, esc, hasPlace, icon, locateMe, observeReveals, placeLabel,
   priceText, purposeLabel, renderShell, savedHere, specs, stageLabel, toast, typeLabel, urlFor,
 } from '../core.js';
 import { createMap } from '../maps.js';
@@ -42,7 +42,7 @@ function understand(q) {
 const maxBeds = (p) => (typeof p.bedrooms === 'number' ? p.bedrooms : Math.max(0, ...String(p.bedrooms || '').match(/\d+/g)?.map(Number) || [0]));
 
 function matches(p, f) {
-  if (f.purpose && p.purpose !== f.purpose) return false;
+  if (f.purpose && !hasPurpose(p, f.purpose)) return false;
   if (f.types.length && !f.types.includes(p.type)) return false;
   if (f.beds && maxBeds(p) < f.beds) return false;
   if (!f.words.length) return true;
@@ -63,10 +63,13 @@ function describe(f, n) {
 }
 
 // ------------------------------------------------------------------------------ Page
+// Quick searches: the most listed areas come first.
+const topAreas = areas.map((a) => [a, PROPERTIES.filter((p) => p.location?.area === a).length]).sort((x, y) => y[1] - x[1]).slice(0, 4).map(([a]) => a);
 const SUGGEST = [
   ['Houses for sale', 'house for sale'],
   ['Apartments for rent', 'apartment for rent'],
-  ...areas.map((a) => [a, a]),
+  ...(PROPERTIES.some((p) => p.type === 'commercial') ? [['Offices', 'office']] : []),
+  ...topAreas.map((a) => [a, a]),
   ['With a pool', 'pool'],
   ['Near me', 'near me'],
 ];
@@ -87,6 +90,15 @@ root.innerHTML = `
   </section>
 
   <div class="pq-shows" id="shows"></div>
+
+  <section class="pq-demo" id="demo-sec" aria-labelledby="demo-title" hidden>
+    <div class="pq-demo__head">
+      <p class="eyebrow">${icon('sparkle')} Demo properties</p>
+      <h2 id="demo-title">More places to explore</h2>
+      <p>Sample listings from Goldkey Properties, shown to demonstrate Propertiq. They are not offered for sale or rent through Propertiq.</p>
+    </div>
+    <div class="pq-grid" id="demo-grid"></div>
+  </section>
 
   ${onMap.length ? `<a class="pq-mapteaser glass reveal" href="/map" aria-label="Open the map of all properties">
     <div class="pq-mapteaser__map" id="teaser-map" aria-hidden="true"></div>
@@ -136,7 +148,12 @@ async function render({ fromSearch = false } = {}) {
     const d = (p) => (hasPlace(p) ? distanceKm(state.here, p.location) : Infinity);
     list = [...list].sort((a, b) => d(a) - d(b));
   }
-  $('#shows').innerHTML = list.length ? list.map(showcase).join('')
+  // Real listings as large showcases; demo listings as a grid of cards underneath.
+  const real = list.filter((p) => !p.demo);
+  const demo = list.filter((p) => p.demo);
+  $('#demo-sec').hidden = !demo.length;
+  $('#demo-grid').innerHTML = demo.map((p) => propertyCard(p, { here: state.here })).join('');
+  $('#shows').innerHTML = real.length ? real.map(showcase).join('') : demo.length ? ''
     : `<div class="pq-empty glass"><h2>Nothing matches “${esc(state.q)}” yet</h2><p>Try “for sale”, “for rent”, an area like ${esc(areas.join(' or '))}, or see everything.</p><button class="btn btn--outline btn--sm" type="button" id="reset">Show all properties</button></div>`;
   $('#result').innerHTML = state.q || state.here ? `${esc(describe(f, list.length))}${state.q ? ' <button type="button" class="pq-find__reset" id="reset2">Clear</button>' : ''}` : '';
   $$('.pq-find__chip').forEach((c) => c.setAttribute('aria-pressed', String(c.dataset.q === state.q.toLowerCase())));

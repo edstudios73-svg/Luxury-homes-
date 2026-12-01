@@ -607,3 +607,27 @@ html { overflow-x: clip; }
 /* The property page's own top bar (back · logo · share) on every screen size. */
 .pq-details .pd-hero__bar { display: flex !important; z-index: 5; }
 @media (min-width: 1000px) { .pq-details .pd-hero__bar { top: 1.2rem; left: max(var(--gutter), calc((100vw - var(--max)) / 2)); right: max(var(--gutter), calc((100vw - var(--max)) / 2)); } }
+
+/* Demo listings */
+.pq-chip--demo { background: rgba(201, 179, 138, 0.9); color: #111; border-color: transparent; font-weight: 700; }
+.pq-chip--xs { min-height: 18px; padding: 0 7px; font-size: 0.625rem; vertical-align: 2px; margin-left: 4px; }
+.pq-demo { margin-top: 2.6rem; }
+.pq-demo[hidden] { display: none; }
+.pq-demo__head { display: grid; gap: 0.45rem; max-width: 640px; }
+.pq-demo__head h2 { font-size: clamp(1.7rem, 1.3rem + 1.6vw, 2.4rem); }
+.pq-demo__head p:last-child { color: var(--grey); font-size: 0.84rem; line-height: 1.6; }
+.pq-demonote { display: flex; gap: 0.75rem; align-items: flex-start; margin: 0.4rem 0 1rem; padding: 0.9rem 1rem; border-radius: 16px; background: rgba(201, 179, 138, 0.08); border: 1px solid rgba(201, 179, 138, 0.35); }
+.pq-demonote > .icon { flex: none; width: 18px; height: 18px; color: var(--pq-gold); margin-top: 2px; }
+.pq-demonote strong { font-size: 0.84rem; color: var(--pq-gold-2); }
+.pq-demonote p { font-size: 0.8rem; color: var(--soft-white); line-height: 1.6; margin-top: 2px; }
+.pq-demonote a { color: var(--pq-gold); border-bottom: 1px solid rgba(201, 179, 138, 0.5); }
+.pq-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.5rem; margin: 1rem 0 0.4rem; }
+.pq-facts div { padding: 0.75rem 0.85rem; border-radius: 14px; background: rgba(255, 255, 255, 0.04); border: 1px solid var(--line); }
+.pq-facts dt { font-size: 0.6875rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--grey); }
+.pq-facts dd { margin-top: 3px; font-size: 0.875rem; color: var(--white); }
+
+/* Zoomed out: pins become small photo dots; the chosen one keeps its label. */
+.pq-uber__map.is-far .pq-pin:not(.is-on) > .pq-pin__in { padding: 3px; gap: 0; font-size: 0; }
+.pq-uber__map.is-far .pq-pin:not(.is-on) > .pq-pin__in img { width: 30px; height: 30px; border-color: #fff; }
+.pq-uber__map.is-far .pq-pin:not(.is-on)::after { width: 7px; height: 7px; bottom: -3px; }
+.pq-uber__map.is-far .pq-pin:not(.is-on):hover > .pq-pin__in { padding: 3px 10px 3px 3px; gap: 6px; font-size: 0.72rem; }

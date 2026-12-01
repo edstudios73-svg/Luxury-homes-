@@ -18,9 +18,13 @@ const TYPE = { townhouse: 'Townhouse', apartment: 'Apartment', house: 'House', c
 const STAGE = { off_plan: 'Off-plan', under_construction: 'Under construction', ready: 'Ready to move in', completed: 'Completed' };
 export const typeLabel = (p) => TYPE[p.type] || '';
 export const stageLabel = (p) => (p.coming_soon ? 'Coming soon' : STAGE[p.stage] || '');
-export const purposeLabel = (p) => (p.purpose === 'sale' ? 'For sale' : p.purpose === 'rent' ? 'For rent' : '');
+export const hasPurpose = (p, k) => (p.purposes || [p.purpose]).includes(k);
+export const purposeLabel = (p) => (hasPurpose(p, 'sale') && hasPurpose(p, 'rent') ? 'For sale or rent' : p.purpose === 'sale' ? 'For sale' : p.purpose === 'rent' ? 'For rent' : '');
 export const placeLabel = (p) => [p.location?.area, p.location?.city].filter(Boolean).join(', ') || p.location?.city || 'Accra';
-export const company = (p) => (p.listed_by ? p.listed_by : COMPANY);
+// Demo listings send every enquiry to the Propertiq team (Baiden Creatives), never to the developer.
+export const company = (p) => (p.demo
+  ? { name: 'Propertiq', phone: STUDIO.whatsapp, whatsapp: STUDIO.whatsapp, email: STUDIO.email }
+  : p.listed_by ? p.listed_by : COMPANY);
 
 // ---------------------------------------------------------------------------- Prices
 const num = (n) => Number(n).toLocaleString('en-GH', { maximumFractionDigits: 0 });
@@ -113,6 +117,7 @@ export function propertyCard(p, { here = null, big = false } = {}) {
       ${photo ? `<img src="${esc(big ? photo.src : photo.thumb || photo.src)}" alt="${esc(photo.alt || p.title)}" loading="${big ? 'eager' : 'lazy'}" decoding="async">`
         : `<div class="pq-mono" aria-hidden="true"><span>${esc(p.title.charAt(0))}</span></div>`}
       <div class="pq-card__chips">
+        ${p.demo ? '<span class="pq-chip pq-chip--demo">Demo</span>' : ''}
         ${purposeLabel(p) ? `<span class="pq-chip pq-chip--light">${purposeLabel(p)}</span>` : ''}
         ${stageLabel(p) && !p.coming_soon ? `<span class="pq-chip">${esc(stageLabel(p))}</span>` : ''}
       </div>

@@ -23,7 +23,7 @@ function price(p) {
   if (pr.on_request || !pr.amount) return 'Price on request';
   return `${pr.currency || 'GHS'} ${num(pr.amount)}${pr.period === 'month' ? ' a month' : pr.period === 'year' ? ' a year' : ''}`;
 }
-const purpose = (p) => (p.purpose === 'sale' ? 'For sale' : p.purpose === 'rent' ? 'For rent' : '');
+const purpose = (p) => ((p.purposes || []).length > 1 ? 'For sale or rent' : p.purpose === 'sale' ? 'For sale' : p.purpose === 'rent' ? 'For rent' : '');
 const place = (p) => [p.location?.area, p.location?.city].filter(Boolean).join(', ') || 'Accra';
 function clip(text, max) {
   const t = String(text || '').replace(/\s+/g, ' ').trim();
@@ -46,7 +46,7 @@ for (const p of PROPERTIES) {
   const image = photo ? `${SITE}${photo}${version}` : `${SITE}/assets/og.jpg`;
   const isCard = photo === ogFile || !photo;
   const title = `${p.title} · ${place(p)}`;
-  const facts = [purpose(p), price(p)].filter(Boolean).join(' · ');
+  const facts = [p.demo ? 'Demo listing' : '', purpose(p), price(p)].filter(Boolean).join(' · ');
   const description = clip(`${facts}. ${p.summary || p.description || `${p.title} in ${place(p)}.`}`, 200);
   const alt = p.photos?.[0]?.alt || p.title;
 

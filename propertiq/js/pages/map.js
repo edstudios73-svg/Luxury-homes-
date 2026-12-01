@@ -53,6 +53,13 @@ root.innerHTML = `
   <div class="pq-navtop pq-float" id="navtop" hidden aria-live="polite"></div>
   <div class="pq-navbar pq-float" id="navbar" hidden></div>`;
 
+// The pin shows the price, or a short name when the price is on request.
+function pinLabel(p) {
+  if (p.price?.amount) return priceText(p, { short: true });
+  const name = p.title.replace(/^The /, '').replace(/,.*$/, '');
+  return name.length > 16 ? `${name.slice(0, 15)}…` : name;
+}
+
 function rideCard(p) {
   const photo = p.photos?.[0];
   const facts = specs(p).filter(([i]) => i !== 'building').map(([, t]) => t).join(' · ');
@@ -62,7 +69,7 @@ function rideCard(p) {
       <h2 class="pq-ride__title">${esc(p.title)}</h2>
       <p class="pq-ride__meta">${esc(placeLabel(p))}${typeLabel(p) ? ` · ${esc(typeLabel(p))}` : ''}</p>
       ${facts ? `<p class="pq-ride__meta">${esc(facts)}</p>` : ''}
-      <p class="pq-ride__price">${esc(priceText(p))}</p>
+      <p class="pq-ride__price">${esc(priceText(p))}${p.demo ? ' <span class="pq-chip pq-chip--demo pq-chip--xs">Demo</span>' : ''}</p>
       <p class="pq-ride__eta" data-eta="${esc(p.slug)}"></p>
       <div class="pq-ride__actions">
         <button class="btn" type="button" data-go="${esc(p.slug)}">${icon('compass')} Get directions</button>
@@ -93,13 +100,16 @@ async function start() {
       el.className = 'pq-pin';
       el.setAttribute('aria-label', `${p.title}, ${priceText(p)}`);
       const thumb = p.photos?.[0]?.thumb || p.photos?.[0]?.src;
-      el.innerHTML = `<span class="pq-pin__in" style="animation-delay:${(ON_MAP.indexOf(p) * 0.14 + 0.5).toFixed(2)}s">${thumb ? `<img src="${esc(thumb)}" alt="">` : ''}${esc(priceText(p, { short: true }).replace('Price on request', 'On request'))}</span>`;
+      el.innerHTML = `<span class="pq-pin__in" style="animation-delay:${(ON_MAP.indexOf(p) * 0.14 + 0.5).toFixed(2)}s">${thumb ? `<img src="${esc(thumb)}" alt="">` : ''}${esc(pinLabel(p))}</span>`;
       el.addEventListener('click', (e) => { e.stopPropagation(); select(p.slug, { scroll: true }); });
       pins.set(p.slug, new api.ml.Marker({ element: el, anchor: 'bottom' }).setLngLat([p.location.lng, p.location.lat]).addTo(api.map));
     }
     if (state.here) showMe(state.here);
     void first;
+    const compact = () => $('#map').classList.toggle('is-far', api.map.getZoom() < 13.6);
+    api.map.on('zoom', compact);
     api.map.once('load', () => {
+      compact();
       fitAll({ duration: params.get('directions') === '1' ? 0 : 2200 });
       select(state.selected, { scroll: true, fly: false });
       if (params.get('directions') === '1' && state.selected) openRoute(state.selected);

@@ -67,8 +67,13 @@ function render(p) {
     p.units ? ['building', parseInt(p.units, 10) || p.units, 'Units'] : null,
     p.size ? ['expand', p.size.max && p.size.max !== p.size.min ? `${p.size.min}–${p.size.max}` : p.size.min, 'm²'] : null,
   ].filter(Boolean);
-  const related = PROPERTIES.filter((x) => x.slug !== p.slug).sort((a, b) => (b.photos?.length ? 1 : 0) - (a.photos?.length ? 1 : 0)).slice(0, 3);
-  const desc = String(p.description || p.summary || '').split(/\n{2,}/).map((t) => `<p>${esc(t)}</p>`).join('');
+  // Similar places first: real listings before demos, then the same kind of property.
+  const related = PROPERTIES.filter((x) => x.slug !== p.slug && x.photos?.length)
+    .sort((a, b) => (Boolean(a.demo) - Boolean(b.demo)) || ((a.type !== p.type) - (b.type !== p.type)))
+    .slice(0, 3);
+  let body = String(p.description || p.summary || '');
+  if (p.summary && body.startsWith(p.summary) && body.length > p.summary.length + 20) body = body.slice(p.summary.length).trim();
+  const desc = body.split(/\n{2,}/).map((t) => `<p>${esc(t)}</p>`).join('');
 
   root.innerHTML = `
     <section class="pd-hero pq-hero${cover ? '' : ' pq-hero--plain'}" aria-label="${esc(p.title)}">
@@ -106,6 +111,8 @@ function render(p) {
             ${p.summary ? `<p class="pq-summary">${esc(p.summary)}</p>` : ''}
             ${p.coming_soon ? `<p class="muted">Details for ${esc(p.title)} are coming soon. Ask ${esc(c.name)} to be the first to hear about prices and availability.</p>` : `<div class="pd-desc is-clamped pq-desc" id="pd-desc">${desc}</div>
             <button class="see-more" type="button" id="see-more" hidden aria-expanded="false" aria-controls="pd-desc">See more</button>`}
+            ${p.demo ? `<div class="pq-demonote">${icon('info')}<div><strong>Demo listing</strong><p>${esc(p.title)} is developed by ${esc(p.developer || 'another company')} and is shown here to demonstrate Propertiq. It is not offered for sale or rent through Propertiq.${p.source_url ? ` <a href="${esc(p.source_url)}" target="_blank" rel="noopener">See it on the developer's website</a>.` : ''}</p></div></div>` : ''}
+            ${p.details?.length ? `<dl class="pq-facts">${p.details.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>` : ''}
             ${p.unit_types?.length ? `<div class="pq-units">${p.unit_types.map((u) => `<div class="pq-unit glass glass--card"><strong>${esc(u.name)}</strong><span>${esc(u.size.min)}–${esc(u.size.max)} m²</span></div>`).join('')}</div>` : ''}
             ${p.developer ? `<p class="pd-meta">${esc([stageLabel(p), typeLabel(p)].filter(Boolean).join(' · '))}${stageLabel(p) || typeLabel(p) ? ' · ' : ''}Developer: ${esc(p.developer)}</p>` : ''}
           </div>
@@ -152,7 +159,7 @@ function render(p) {
 
       <aside class="details-aside pq-aside" aria-label="Contact">
         <div class="booking-panel glass pq-panel">
-          <p class="pq-panel__kicker">${esc(p.coming_soon ? 'New development' : [purposeLabel(p), stageLabel(p)].filter(Boolean).join(' · ') || 'Property')}</p>
+          <p class="pq-panel__kicker">${esc(p.demo ? `Demo listing · ${purposeLabel(p)}` : p.coming_soon ? 'New development' : [purposeLabel(p), stageLabel(p)].filter(Boolean).join(' · ') || 'Property')}</p>
           <p class="pq-panel__price">${esc(priceText(p))}</p>
           <div class="pq-panel__agent"><span class="avatar">${esc(initials(c.name))}</span><span>Listed by <strong>${esc(c.name)}</strong></span>${icon('verified', 'verified')}</div>
           <p class="small muted">Ask a question, get the payment terms or book a visit.</p>

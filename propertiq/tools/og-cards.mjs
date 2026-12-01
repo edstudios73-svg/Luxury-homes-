@@ -27,12 +27,13 @@ function price(p) {
 }
 function chips(p) {
   const out = [];
-  if (p.purpose) out.push(p.purpose === 'sale' ? 'For sale' : 'For rent');
+  if (p.demo) out.push('Demo');
+  if ((p.purposes || []).length > 1) out.push('Sale or rent'); else if (p.purpose) out.push(p.purpose === 'sale' ? 'For sale' : 'For rent');
   if (typeof p.bedrooms === 'number') out.push(`${p.bedrooms} beds`); else if (p.bedrooms) out.push(`${p.bedrooms} beds`);
   if (p.bathrooms) out.push(`${p.bathrooms} baths`);
   if (p.units) out.push(`${parseInt(p.units, 10) || p.units} units`);
-  else if (p.size) out.push(`${p.size.min}–${p.size.max} m²`);
-  return out.slice(0, 4);
+  else if (p.size) out.push(p.size.max && p.size.max !== p.size.min ? `${p.size.min}–${p.size.max} m²` : `${Number(p.size.min).toLocaleString('en-US')} m²`);
+  return out.slice(0, p.demo ? 5 : 4);
 }
 // Two more photos for the corner: interiors or the pool if there are any, otherwise the next views.
 function extras(p) {
@@ -82,7 +83,7 @@ function card(p) {
   .tag i { width: 9px; height: 9px; border-radius: 50%; background: #c9b38a; box-shadow: 0 0 0 5px rgba(201,179,138,0.25); }
   </style></head><body><div class="card">
     <div class="bg"></div><div class="shade"></div>
-    <div class="tag"><i></i>Live directions to the door</div>
+    <div class="tag"><i></i>${p.demo && p.developer ? `Demo · by ${esc(p.developer)}` : 'Live directions to the door'}</div>
     <div class="content">
       <img class="logo" src="${file('assets/brand/propertiq-logo.webp')}" alt="">
       <p class="label">${esc(label)}</p>

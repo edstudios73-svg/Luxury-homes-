@@ -554,3 +554,20 @@ div.row { cursor: default; }
 .ord__btns .round:disabled { opacity: 0.3; }
 .icon--up { transform: rotate(180deg); }
 .ord__bar { position: sticky; bottom: calc(76px + env(safe-area-inset-bottom)); margin-top: 1rem; }
+
+/* Payments: Paystack | Current */
+.paysplit { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+.paysplit__item { display: grid; gap: 2px; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--adm-line); background: var(--adm-card); color: var(--grey); }
+.paysplit__item b { font-size: 0.9375rem; font-weight: 600; color: var(--white); }
+.paysplit__item small { font-size: 0.6875rem; line-height: 1.3; }
+.paysplit__item[aria-current] { background: var(--white); border-color: var(--white); color: rgba(5, 5, 5, 0.62); }
+.paysplit__item[aria-current] b { color: var(--black); }
+
+/* Paystack on hold: money it still holds */
+.owed { padding: 18px; border-radius: 18px; border: 1px solid rgba(201, 179, 138, 0.45); background: radial-gradient(420px 220px at 0% 0%, rgba(201, 179, 138, 0.18), transparent 70%), var(--adm-card); }
+.owed__label { font-size: 0.6875rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #c9b38a; }
+.owed__amount { margin-top: 6px; font-family: var(--font-display, serif); font-size: 2.25rem; line-height: 1.05; color: var(--white); }
+.owed__note { margin-top: 8px; font-size: 0.8125rem; line-height: 1.5; color: var(--grey); }
+.owed__hold { margin-top: 12px; display: flex; gap: 8px; align-items: flex-start; font-size: 0.75rem; line-height: 1.5; color: var(--grey); }
+.owed__hold svg { flex-shrink: 0; width: 16px; height: 16px; margin-top: 1px; }
+.owed__hold a { color: var(--white); text-decoration: underline; text-underline-offset: 2px; }

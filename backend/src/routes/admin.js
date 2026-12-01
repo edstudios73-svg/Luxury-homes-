@@ -560,12 +560,14 @@ adminRoutes.get('/paystack/attempts', can('reports.view'), async (ctx) => {
 });
 
 // Whether Paystack is on hold, so the admin can leave it out.
-adminRoutes.get('/payment-status', requireStaff, async () => ({ paystack_on_hold: config.payments.onHold }));
+adminRoutes.get('/payment-status', requireStaff, async () => ({
+  paystack_on_hold: config.payments.onHold,
+  paystack_connected: config.payments.provider === 'paystack' && Boolean(config.payments.paystackSecretKey),
+}));
 
 adminRoutes.get('/paystack', can('reports.view'), async (ctx) => {
-  if (config.payments.onHold) return { connected: false, on_hold: true };
   if (config.payments.provider !== 'paystack' || !config.payments.paystackSecretKey) {
-    return { connected: false };
+    return { connected: false, on_hold: config.payments.onHold };
   }
   if (paystackCache.data && Date.now() - paystackCache.at < 60_000 && ctx.query.get('fresh') !== '1') return paystackCache.data;
   const [balance, ...pages] = await Promise.all([
@@ -613,6 +615,8 @@ adminRoutes.get('/paystack', can('reports.view'), async (ctx) => {
     usual_time_utc: `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`,
     next: nextAt ? { at: nextAt, amount: nextGroup.reduce((t, x) => t + x.net, 0), count: nextGroup.length, status: nextGroup[0].payout.status } : null,
     pending_amount: pending.reduce((t, x) => t + x.net, 0),
+    // Payouts Paystack has started but not completed (pending, processing or failed).
+    unsettled: settlements.filter((x) => x.status !== 'success').map((x) => ({ id: x.id, status: x.status, amount: x.total_amount, date: String(x.settlement_date).slice(0, 10), at: x.createdAt })),
     recent: settlements.slice(0, 8).map((x) => ({ id: x.id, status: x.status, amount: x.total_amount, fees: x.total_fees || 0, date: String(x.settlement_date).slice(0, 10), at: x.createdAt })),
   };
   const month = new Date().toISOString().slice(0, 7);
@@ -620,6 +624,7 @@ adminRoutes.get('/paystack', can('reports.view'), async (ctx) => {
   const thisMonth = items.filter((x) => String(x.paid_at).startsWith(month));
   const data = {
     connected: true,
+    on_hold: config.payments.onHold,
     mode: String(config.payments.paystackSecretKey).includes('_live_') ? 'live' : 'test',
     balance: balance ? balance.map((b) => ({ currency: b.currency, amount: b.balance })) : null,
     totals: { count: items.length, gross: sum(items, 'amount'), fees: sum(items, 'fees'), net: sum(items, 'net'), month_gross: sum(thisMonth, 'amount'), month_count: thisMonth.length },

@@ -7,7 +7,8 @@ import { paystackApi } from '../payments/paystack.js';
 import { notifyStaff } from './push.js';
 
 const ghs = (p) => `GHS ${(p / 100).toLocaleString('en-GH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-export const paystackLive = () => config.payments.provider === 'paystack' && Boolean(config.payments.paystackSecretKey) && !config.payments.onHold;
+// Reading balances and payouts continues while Paystack is on hold, so staff can track money still owed.
+export const paystackLive = () => config.payments.provider === 'paystack' && Boolean(config.payments.paystackSecretKey);
 
 export async function recentSettlements(perPage = 20) {
   return (await paystackApi(`/settlement?perPage=${perPage}`)).data || [];

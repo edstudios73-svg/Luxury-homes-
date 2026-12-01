@@ -77,35 +77,33 @@ const stepsHtml = (current) => {
 // ------------------------------------------------------------------ Open: choose method and pay
 const MANUAL = ['momo_manual', 'bank_transfer'];
 
-const ONLINE_NAME = { paystack: 'Paystack', moolre: 'Moolre', flutterwave: 'Flutterwave', 'dev-sandbox': 'Paystack' };
 
 /** One button to the payment company's secure page; sending money yourself stays available below. */
 function onlinePanel(v) {
-  const name = ONLINE_NAME[v.methods.card_provider] || 'our payment partner';
   const retry = v.payment && ['failed', 'abandoned'].includes(v.payment.status) && !MANUAL.includes(v.payment.provider);
   // Any earlier Paystack attempt that did not go through, including one left waiting for a code or prompt.
   const tried = v.payment && v.payment.status !== 'success' && !MANUAL.includes(v.payment.provider);
   return `<section class="pay glass ps" aria-labelledby="pay-title">
-    <header><p class="eyebrow">Secure payment</p><h1 id="pay-title">Pay securely with ${esc(name)}</h1>
-      <p class="lede-s">You'll pay on ${esc(name)}'s secure page, then come straight back here for your booking confirmation and receipt.</p></header>
-    ${retry ? `<p class="note note--error">${icon('alert')}<span>Your last payment did not go through and no money was taken. Try again, choose another way to pay on ${esc(name)}'s page, or send Mobile Money directly below.</span></p>` : ''}
+    <header><p class="eyebrow">Secure payment</p><h1 id="pay-title">Pay securely</h1>
+      <p class="lede-s">You'll pay on our secure payment page, then come straight back here for your booking confirmation and receipt.</p></header>
+    ${retry ? `<p class="note note--error">${icon('alert')}<span>Your last payment did not go through and no money was taken. Try again, try another wallet on the payment page, or send Mobile Money directly below.</span></p>` : ''}
     ${(v.methods.notices || []).map((n) => {
       const t = (iso) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Accra' }).format(new Date(iso));
       const live = new Date(n.start) <= new Date();
       const net = { MTN: 'MTN MoMo', TELECEL: 'Telecel Cash', VODAFONE: 'Telecel Cash', AT: 'AT Money', AIRTEL: 'AT Money' }[n.network] || 'Mobile Money';
       const alt = net === 'Mobile Money' ? 'a card or bank' : `${['MTN MoMo', 'Telecel Cash', 'AT Money'].filter((w) => w !== net).join(' or ')}, a card or bank`;
-      return `<p class="note note--warn">${icon('alert')}<span><b>${esc(net)} ${live ? 'is under maintenance' : `has maintenance from ${esc(t(n.start))} GMT`}${n.end ? ` until about ${esc(t(n.end))} GMT` : ''}.</b> ${live ? 'Payments on it may fail, so please use' : 'Pay before then, or use'} ${esc(alt)} on ${esc(name)}'s page.</span></p>`;
+      return `<p class="note note--warn">${icon('alert')}<span><b>${esc(net)} ${live ? 'is under maintenance' : `has maintenance from ${esc(t(n.start))} GMT`}${n.end ? ` until about ${esc(t(n.end))} GMT` : ''}.</b> ${live ? 'Payments on it may fail, so please use' : 'Pay before then, or use'} ${esc(alt)} on the payment page.</span></p>`;
     }).join('')}
     <div class="ps-box">
       <div class="ps-amount"><span>Total to pay</span><strong>${money(v.amount, true)}</strong><small>${esc(v.description || '')}</small></div>
       <div id="pay-error" aria-live="assertive"></div>
-      <button class="btn btn--lg btn--block ps-btn" type="button" id="card-pay">${icon('shield')} Pay ${money(v.amount, true)} with ${esc(name)}</button>
-      <p class="ps-trust">${icon('shield')}<span>${v.methods.card_provider === 'moolre' ? `Pay with MTN MoMo, Telecel Cash or AT Money on ${esc(name)}'s secure page. We never see your MoMo PIN.` : `Pay by Mobile Money, card or bank on ${esc(name)}'s page. We never see your card details or MoMo PIN.`} Your booking is confirmed automatically once the payment goes through.</span></p>
+      <button class="btn btn--lg btn--block ps-btn" type="button" id="card-pay">${icon('shield')} Pay ${money(v.amount, true)} securely</button>
+      <p class="ps-trust">${icon('shield')}<span>${v.methods.card_provider === 'moolre' ? `Pay with MTN MoMo, Telecel Cash or AT Money on our secure payment page. We never see your MoMo PIN.` : `Pay by Mobile Money, card or bank on our secure payment page. We never see your card details or MoMo PIN.`} Your booking is confirmed automatically once the payment goes through.</span></p>
     </div>
     <details class="ps-help"${tried ? ' open' : ''}><summary>${icon('info')} Paying with Mobile Money? Read this</summary>
       <ol>
         <li>Choose your network and enter the MoMo number <b>registered on your phone</b>. Check the number carefully: the code is sent to it.</li>
-        <li>If ${esc(name)} asks for a <b>one-time code</b>, it comes by SMS and can take <b>up to 2–3 minutes</b> when networks are busy. Keep ${esc(name)}'s page open while you wait; do not press back.</li>
+        <li>If you're asked for a <b>one-time code</b>, it comes by SMS and can take <b>up to 2–3 minutes</b> when networks are busy. Keep the payment page open while you wait; do not press back.</li>
         <li>Then a prompt appears on your phone. Enter your MoMo PIN <b>within about a minute</b>.</li>
         <li><b>MTN: no prompt?</b> Dial <b>*170#</b> → <b>My Wallet</b> → <b>My Approvals</b>, and approve the payment there.</li>
         <li>Make sure the wallet has enough money for the amount and is within your daily limit.</li>
@@ -280,8 +278,7 @@ function bindForms(v) {
       const res = await api.post(`/payments/sessions/${encodeURIComponent(v.reference)}/card`);
       const target = safeUrl(res.authorization_url);
       if (!target) throw new Error('The payment provider returned an invalid address.');
-      const name = ONLINE_NAME[v.methods.card_provider] || 'secure payment';
-      document.body.insertAdjacentHTML('beforeend', `<div class="ps-leaving" role="status"><img src="/assets/brand/logo-160.webp" alt="" height="40"><span class="spinner"></span><p>Taking you to ${esc(name)}…</p><small>Never share your MoMo PIN or card PIN with anyone.</small></div>`);
+      document.body.insertAdjacentHTML('beforeend', `<div class="ps-leaving" role="status"><img src="/assets/brand/logo-160.webp" alt="" height="40"><span class="spinner"></span><p>Opening the secure payment page…</p><small>Never share your MoMo PIN or card PIN with anyone.</small></div>`);
       location.href = target;
       await new Promise(() => {});
     } catch (err) { $('#pay-error').innerHTML = `<p class="note note--error">${icon('alert')}<span>${esc(err.message)}</span></p>`; }

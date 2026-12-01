@@ -91,12 +91,12 @@ test('Moolre withdrawals: only to the fixed payout account, admin only, password
   const { hashPassword } = await import('../src/lib/security.js');
   const { run: q } = await import('./helpers.js');
   Object.assign(config.payments.moolre, { apiUser: 'aurelia', publicKey: 'pub-test', privateKey: 'priv-test', accountNumber: '10000001',
-    payout: { receiver: '0206071106', channel: 'TELECEL', name: 'BAIDEN' } });
+    payout: { receiver: '0200000001', channel: 'TELECEL', name: 'BAIDEN' } });
   const admin = await createUser({ role: 'admin' });
   await q('UPDATE users SET password_hash = :h WHERE id = :id', { id: admin.id, h: await hashPassword('Correct-pass-123') });
   const staff = await createUser({ role: 'staff' });
   const transfers = [];
-  let registeredName = 'DANIEL PANIN BAIDEN';
+  let registeredName = 'KOFI OWNER BAIDEN';
   const prev = globalThis.fetch;
   globalThis.fetch = async (url, init) => {
     const u = String(url);
@@ -116,14 +116,14 @@ test('Moolre withdrawals: only to the fixed payout account, admin only, password
     await assert.rejects(() => withdraw(asAdmin, { amount: '50', password: 'Correct-pass-123' }), /could not be confirmed/);
     assert.equal(transfers.length, 0, 'nothing is sent unless every check passes');
 
-    registeredName = 'DANIEL PANIN BAIDEN';
+    registeredName = 'KOFI OWNER BAIDEN';
     // An attacker's number and network in the request are ignored.
     const r = await withdraw(asAdmin, { amount: '50', password: 'Correct-pass-123', receiver: '0249999999', channel: 'MTN' });
     assert.equal(r.status, 'success');
     assert.equal(r.destination, 'Moolre wallet');
     assert.equal(r.receiver, undefined, 'the number is not sent to the admin');
     assert.equal(transfers.length, 1);
-    assert.equal(transfers[0].body.receiver, '0206071106');
+    assert.equal(transfers[0].body.receiver, '0200000001');
     assert.equal(transfers[0].body.channel, 'TELECEL');
     assert.equal(transfers[0].body.amount, '50.00');
     assert.equal(transfers[0].headers['X-API-KEY'], 'priv-test');

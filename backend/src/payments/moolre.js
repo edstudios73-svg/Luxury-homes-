@@ -17,8 +17,14 @@ async function call(path, body, { privateKey = false } = {}) {
   if (privateKey) headers['X-API-KEY'] = cfg().privateKey;
   else headers['X-API-PUBKEY'] = cfg().publicKey;
   const res = await fetch(BASE + path, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(20_000) });
-  const json = await res.json().catch(() => ({}));
-  return json;
+  const text = await res.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    // Not Moolre's usual answer (a firewall page or an outage): keep enough to see what happened.
+    console.error(`[moolre] ${path} answered HTTP ${res.status}: ${text.replace(/\s+/g, ' ').slice(0, 200)}`);
+    return { status: 0, code: `HTTP${res.status}`, message: `Moolre answered HTTP ${res.status}` };
+  }
 }
 
 /** Wallet balance and status (needs the private key). */
@@ -99,7 +105,7 @@ export const moolre = {
       metadata,
     });
     if (j.status !== 1 || !j.data?.authorization_url) {
-      const err = new Error(j.message || 'Moolre did not create the payment link.');
+      const err = new Error(`Moolre did not create the payment link (${j.code || 'no code'}: ${[].concat(j.message || '').join(' ') || 'no message'})`);
       err.gateway = { code: j.code, requestid: j.meta?.requestid };
       throw err;
     }

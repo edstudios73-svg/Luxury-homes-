@@ -208,7 +208,6 @@ async function home({ view }) {
     <div class="quick">
       ${can('bookings.manage') ? `<a class="quick__btn" href="#invoice/new">${icon('receipt')}<span>New invoice</span></a>` : ''}
       ${can('properties.manage') ? `<a class="quick__btn" href="#properties/new">${icon('plus')}<span>Add residence</span></a>` : ''}
-      ${can('reports.view') && PAYSTACK_TRACK ? `<a class="quick__btn" href="#money/paystack">${icon('card')}<span>Paystack</span></a>` : ''}
       ${can('reports.view') ? `<a class="quick__btn" href="#analytics">${icon('chart')}<span>Analytics</span></a>` : ''}
     </div>
     ${awaiting.length ? section(`To verify · ${awaiting.length}`, `<div class="vcards" id="verify-list">${awaiting.slice(0, 2).map(verifyCard).join('')}</div>`, awaiting.length > 2 ? '<a class="text-btn" href="#money/verify">See all</a>' : '') : ''}
@@ -516,14 +515,14 @@ async function moneyView({ view, arg }) {
   const p = hashParams(rest.join('/'));
   const awaiting = await api.get('/admin/payments/awaiting').catch(() => []);
   counts.money = awaiting.length; renderNav();
-  const t = tab || (awaiting.length ? 'verify' : MOOLRE ? 'moolre' : showPaystack ? 'paystack' : 'records');
+  const t = tab || (awaiting.length ? 'verify' : MOOLRE ? 'moolre' : 'records');
   // Two parts: Paystack (tracking money it still holds) and the current way guests pay.
   const current = [...(MOOLRE ? [['moolre', 'Wallet']] : []), ...(awaiting.length ? [['verify', `To verify · ${awaiting.length}`]] : []), ['records', 'Receipts'], ['invoices', 'Invoices']];
   const curFirst = current[0][0];
   view.innerHTML = `<div class="adm-page">
     ${head('Payments', '', t === 'invoices' ? `<a class="btn btn--sm" href="#invoice/new">${icon('plus')} New invoice</a>` : can('reports.view') && t === 'records' ? `<a class="btn btn--outline btn--sm" href="/api/admin/payments/export.csv" download>${icon('download')} CSV</a>` : '')}
     ${showPaystack ? `<div class="paysplit" role="tablist" aria-label="Payment platform">
-      <a class="paysplit__item" href="#money/paystack" ${t === 'paystack' ? 'aria-current="true"' : ''}><b>Paystack</b><small>${PAYSTACK ? 'Online payments' : 'Money it still owes you'}</small></a>
+      <a class="paysplit__item" href="#money/paystack" ${t === 'paystack' ? 'aria-current="true"' : ''}><b>Paystack</b><small>Unavailable</small></a>
       <a class="paysplit__item" href="#money/${curFirst}" ${t !== 'paystack' ? 'aria-current="true"' : ''}><b>${MOOLRE ? 'Moolre' : 'Current'}</b><small>${awaiting.length ? `${plural(awaiting.length, 'payment')} to verify` : MOOLRE ? 'Payments and withdrawals' : 'MoMo and bank payments'}</small></a></div>` : ''}
     ${t !== 'paystack' ? `<div class="seg seg--fill" role="tablist">${current.map(([k, l]) => `<a class="seg__item" href="#money/${k}" ${k === t ? 'aria-current="true"' : ''}>${l}</a>`).join('')}</div>` : ''}
     <div id="money-body"></div></div>`;
@@ -555,68 +554,9 @@ async function moneyView({ view, arg }) {
 }
 
 // ---------------------------------------------------------------- Paystack: money it still owes, payouts and guest payments
-const CHANNEL = { mobile_money: 'Mobile Money', card: 'Card', bank: 'Bank', bank_transfer: 'Bank transfer', ussd: 'USSD', qr: 'QR' };
-async function paystackView(box, fresh = false) {
-  box.innerHTML = '<div class="loader"><span class="spinner"></span><span>Checking Paystack…</span></div>';
-  let d = null;
-  try { d = await api.get(`/admin/paystack${fresh ? '?fresh=1' : ''}`); } catch { d = null; }
-  if (!d || !d.connected) {
-    box.innerHTML = emptyState({ title: 'Paystack details are not available right now', text: 'Try again in a few minutes.', action: '<button class="btn btn--sm" type="button" data-pst-retry>Refresh</button>' });
-    box.querySelector('[data-pst-retry]').addEventListener('click', () => paystackView(box, true));
-    return;
-  }
-  const ghs = (p) => money(p, true);
-  const when = (iso) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Accra' }).format(new Date(iso));
-  const day = (iso) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Africa/Accra' }).format(new Date(iso));
-  const PSTAT = { success: ['success', 'Paid to you'], pending: ['pending', 'Pending'], processing: ['pending', 'Processing'], failed: ['cancelled', 'Failed'] };
-  const owedPayouts = d.payouts?.unsettled || [];
-  // What Paystack still has to send you: payouts it has not completed, or website payments not yet paid out.
-  const owed = owedPayouts.length ? owedPayouts.reduce((t, x) => t + x.amount, 0) : (d.payouts?.pending_amount || 0);
-  const payouts = d.payouts?.recent || [];
-  box.innerHTML = `<div class="pst">
-    <div class="owed glass">
-      <div class="owed__row"><p class="owed__label">Paystack still owes you</p><button class="text-btn" type="button" data-pst-refresh>${icon('refresh')} Refresh</button></div>
-      <p class="owed__amount">${ghs(owed)}</p>
-      <p class="owed__note">${owed ? `${owedPayouts.length ? `${plural(owedPayouts.length, 'payout')} not yet in your account.` : 'From website payments not yet paid out.'} Updated ${esc(when(d.fetched_at))}.` : 'Everything Paystack collected has been paid to you.'}</p>
-      <div class="owed__stats"><div><span>Received through Paystack</span><b>${ghs(d.totals.gross)}</b><small>${plural(d.totals.count, 'payment')}</small></div>
-        <div><span>Paystack fees</span><b>${ghs(d.totals.fees)}</b></div></div>
-    </div>
-    ${payouts.length ? section('Payouts to your account', `<div class="rows rows--flat">${payouts.map((x) => `<div class="row">
-      <span class="row__main"><strong>${ghs(x.amount)}</strong><small>For ${esc(day(x.date))}</small></span>
-      <span class="row__side"><span class="badge badge--${(PSTAT[x.status] || ['pending'])[0]}">${esc((PSTAT[x.status] || [0, x.status])[1])}</span></span></div>`).join('')}</div>
-      ${owedPayouts.length ? '<p class="adm-meta">A payout still pending after 2 days? Contact Paystack support with its date and amount.</p>' : ''}`) : ''}
-    ${section('Guest payments', d.items.length ? `<div class="rows" id="pst-list">${d.items.map((x, i) => `<button class="row" type="button" data-tx="${i}">
-      <span class="row__main"><strong>${esc(x.payer.name || x.payer.email || 'Guest')}</strong><small>${esc(x.booking?.property || x.booking_reference)} · ${esc(when(x.paid_at))}</small></span>
-      <span class="row__side"><b>${ghs(x.amount)}</b><span class="badge badge--${x.payout.status === 'paid' ? 'success' : 'pending'}">${x.payout.status === 'paid' ? 'Paid to you' : 'Not yet paid out'}</span></span></button>`).join('')}</div>`
-      : emptyState({ title: 'No Paystack payments', text: 'Guest payments made through Paystack appear here.' }))}
-  </div>`;
-  box.querySelector('[data-pst-refresh]').addEventListener('click', () => paystackView(box, true));
-  box.querySelector('#pst-list')?.addEventListener('click', (e) => {
-    const r = e.target.closest('[data-tx]');
-    if (!r) return;
-    const x = d.items[Number(r.dataset.tx)];
-    const m = openModal({
-      title: 'Paystack payment',
-      content: `<div class="sheet">
-        <div class="sheet__status"><span class="badge badge--success">Paid</span><span class="mono">${esc(x.reference)}</span></div>
-        <div class="sheet__card"><div class="lines">
-          <div class="lines__total"><span>Amount paid</span><span>${ghs(x.amount)}</span></div>
-          <div><span>Paystack fee</span><span>− ${ghs(x.fees)}</span></div>
-          <div><span>You receive</span><span>${ghs(x.net)}</span></div></div></div>
-        <div class="sheet__card"><dl class="vcard__kv">
-          <dt>Paid by</dt><dd>${esc(x.payer.name || '—')}</dd>
-          ${x.payer.email ? `<dt>Email</dt><dd>${esc(x.payer.email)}</dd>` : ''}${x.payer.phone ? `<dt>Phone</dt><dd>${esc(x.payer.phone)}</dd>` : ''}
-          <dt>Method</dt><dd>${esc(CHANNEL[x.channel] || x.channel || '')} · ${esc(x.method)}</dd>
-          <dt>Date and time</dt><dd>${esc(when(x.paid_at))}</dd>
-          <dt>Booking</dt><dd class="mono">${esc(x.booking_reference)}</dd>
-          ${x.booking ? `<dt>Residence</dt><dd>${esc(x.booking.property)}</dd><dt>Stay</dt><dd>${dateRangeLabel(x.booking.check_in, x.booking.check_out)}</dd>` : ''}
-          <dt>Paystack ID</dt><dd class="mono">${esc(x.id)}</dd>
-          <dt>Payout</dt><dd>${x.payout.status === 'paid' ? `Paid out ${esc(when(x.payout.at))}` : `Expected ${esc(when(x.payout.at))}`}</dd></dl></div>
-        <div class="sheet__actions">${x.booking ? `<button class="btn btn--block" type="button" data-open-booking="${esc(x.booking_reference)}">${icon('calendar')} Open booking</button>` : ''}</div></div>`,
-    });
-    m.el.classList.add('modal--sheet');
-    m.el.querySelector('[data-open-booking]')?.addEventListener('click', (ev) => { const ref = ev.currentTarget.dataset.openBooking; m.close(); openAdminBooking(ref); });
-  });
+async function paystackView(box) {
+  // Paystack is unavailable: nothing is loaded from it.
+  box.innerHTML = emptyState({ title: 'Paystack is unavailable', text: 'Payments now go through Moolre.', action: '<a class="btn btn--sm" href="#money/moolre">Go to Moolre</a>' });
 }
 
 // ---------------------------------------------------------------- Moolre wallet: balance, money in and out, withdrawals

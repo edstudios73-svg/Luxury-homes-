@@ -13,8 +13,6 @@ import { amenitiesFor, CATEGORIES, feesFor, imagesFor } from '../services/proper
 import { getAllSettings, setSetting } from '../services/settings.js';
 import { deleteImageFile, MAX_UPLOAD_BYTES, saveImage } from '../services/uploads.js';
 import { config } from '../config.js';
-import { paystackApi } from '../payments/paystack.js';
-import { expectedPayout, recentSettlements, usualPayoutMinute } from '../services/payouts.js';
 import { walletOverview, withdraw } from '../services/moolre-wallet.js';
 import { pushConfigured, removeSubscription, saveSubscription, sendTest, subscriptionFor, TOPICS } from '../services/push.js';
 
@@ -518,47 +516,9 @@ adminRoutes.post('/bookings/clear-all', can('bookings.manage'), async (ctx) => {
   return { deleted: n };
 });
 
-// ------------------------------------------------------------------ Paystack (live from the gateway)
-// Only payments created by this website: their references start with the booking reference (AR-…),
-// and they carry booking_reference in the metadata. Other apps on the same Paystack account are left out.
-let paystackCache = { at: 0, data: null };
-const OURS = (t) => /^AR-[A-Z0-9]{4}-[A-Z0-9]{4}-/.test(t.reference || '') || Boolean(t.metadata?.booking_reference);
-
-// Payment attempts that did not go through (failed or abandoned), with Paystack's step-by-step log,
-// so staff can see where clients get stuck (code not entered, prompt not approved, network refused...).
-adminRoutes.get('/paystack/attempts', can('reports.view'), async (ctx) => {
-  if (config.payments.paystackOnHold || !config.payments.paystackSecretKey) return { connected: false, on_hold: config.payments.paystackOnHold, items: [] };
-  const days = Math.min(Math.max(Number(ctx.query.get('days')) || 3, 1), 14);
-  const from = new Date(Date.now() - days * 86_400_000).toISOString();
-  const pages = await Promise.all([1, 2, 3].map((n) => paystackApi(`/transaction?perPage=100&page=${n}&from=${from}`).then((j) => j.data).catch(() => [])));
-  const seen = new Set();
-  const list = pages.flat().filter((t) => t && OURS(t) && t.status !== 'success' && !seen.has(t.id) && seen.add(t.id))
-    .sort((a, b) => String(b.created_at || b.createdAt).localeCompare(String(a.created_at || a.createdAt))).slice(0, 25);
-  const items = await Promise.all(list.map(async (t) => {
-    const tl = await paystackApi(`/transaction/timeline/${t.id}`).then((j) => j.data).catch(() => null);
-    const a = t.authorization || {};
-    return {
-      id: t.id, reference: t.reference, booking_reference: t.metadata?.booking_reference || String(t.reference).split('-').slice(0, 3).join('-'),
-      amount: t.amount, status: t.status, channel: t.channel, created_at: t.created_at || t.createdAt,
-      gateway_response: t.gateway_response || '', network: a.bank || '', last4: a.last4 || '',
-      payer: [t.customer?.first_name, t.customer?.last_name].filter(Boolean).join(' ') || t.customer?.email || '',
-      time_spent: tl?.time_spent ?? null, attempts: tl?.attempts ?? null, errors: tl?.errors ?? null, success: tl?.success ?? null,
-      steps: (tl?.history || []).map((h) => ({ type: h.type, message: h.message, time: h.time })),
-    };
-  }));
-  // Guest name, phone and booking state from our records, so staff can call the client.
-  const refs = [...new Set(items.map((x) => x.booking_reference))];
-  const rows = refs.length
-    ? await all(`SELECT b.reference, b.guest_name, b.guest_phone, b.status, p.name AS property FROM bookings b JOIN properties p ON p.id = b.property_id
-                 WHERE b.reference IN (${refs.map((_, i) => `:r${i}`).join(', ')})`, Object.fromEntries(refs.map((r, i) => [`r${i}`, r])))
-    : [];
-  const byRef = Object.fromEntries(rows.map((r) => [r.reference, r]));
-  for (const x of items) {
-    const b = byRef[x.booking_reference];
-    x.booking = b ? { guest_name: b.guest_name, phone: b.guest_phone, status: b.status, property: b.property } : null;
-  }
-  return { connected: true, days, items };
-});
+// ------------------------------------------------------------------ Paystack
+// Paystack is unavailable in the admin: these answer at once and never call Paystack.
+adminRoutes.get('/paystack/attempts', can('reports.view'), async () => ({ connected: false, unavailable: true, items: [] }));
 
 // Whether Paystack is on hold, so the admin can leave it out.
 adminRoutes.get('/payment-status', requireStaff, async () => ({
@@ -568,75 +528,7 @@ adminRoutes.get('/payment-status', requireStaff, async () => ({
   moolre_connected: Boolean(config.payments.moolre.apiUser && config.payments.moolre.publicKey && config.payments.moolre.accountNumber),
 }));
 
-adminRoutes.get('/paystack', can('reports.view'), async (ctx) => {
-  const paystackHeld = config.payments.paystackOnHold || config.payments.provider !== 'paystack';
-  if (!config.payments.paystackSecretKey) return { connected: false, on_hold: paystackHeld };
-  if (paystackCache.data && Date.now() - paystackCache.at < 60_000 && ctx.query.get('fresh') !== '1') return paystackCache.data;
-  const [balance, ...pages] = await Promise.all([
-    paystackApi('/balance').then((j) => j.data).catch(() => null),
-    ...[1, 2, 3, 4, 5].map((n) => paystackApi(`/transaction?status=success&perPage=100&page=${n}`).then((j) => j.data).catch(() => [])),
-  ]);
-  const seen = new Set();
-  const txs = pages.flat().filter((t) => t && OURS(t) && !seen.has(t.id) && seen.add(t.id));
-  const refs = [...new Set(txs.map((t) => t.metadata?.booking_reference || String(t.reference).split('-').slice(0, 3).join('-')))];
-  const bookings = refs.length
-    ? await all(`SELECT b.reference, b.guest_name, b.guest_phone, b.check_in, b.check_out, b.nights, b.status, p.name AS property_name
-                 FROM bookings b JOIN properties p ON p.id = b.property_id WHERE b.reference IN (${refs.map((_, i) => `:r${i}`).join(', ')})`,
-      Object.fromEntries(refs.map((r, i) => [`r${i}`, r])))
-    : [];
-  const byRef = Object.fromEntries(bookings.map((b) => [b.reference, b]));
-  const items = txs.map((t) => {
-    const bookingRef = t.metadata?.booking_reference || String(t.reference).split('-').slice(0, 3).join('-');
-    const b = byRef[bookingRef] || null;
-    const a = t.authorization || {};
-    const c = t.customer || {};
-    const fees = Number(t.fees) || 0;
-    return {
-      id: t.id, reference: t.reference, booking_reference: bookingRef, amount: t.amount, fees, net: t.amount - fees, currency: t.currency,
-      paid_at: t.paid_at || t.paidAt, channel: t.channel,
-      method: t.channel === 'mobile_money' ? `${a.bank || 'Mobile Money'}${a.last4 ? ` •••${a.last4}` : ''}` : `${a.brand ? a.brand[0].toUpperCase() + a.brand.slice(1) : (t.channel || '').replace(/_/g, ' ')}${a.last4 ? ` ••••${a.last4}` : ''}`,
-      payer: { name: b?.guest_name || [c.first_name, c.last_name].filter(Boolean).join(' ') || c.email || '', email: c.email || '', phone: c.phone || b?.guest_phone || '' },
-      booking: b ? { property: b.property_name, check_in: b.check_in, check_out: b.check_out, nights: b.nights, status: b.status } : null,
-    };
-  }).sort((x, y) => String(y.paid_at).localeCompare(String(x.paid_at)));
-  // Payouts: each day's payments reach the account the next day at the usual payout time.
-  const settlements = await recentSettlements(20).catch(() => []);
-  const minute = usualPayoutMinute(settlements);
-  const paidOut = Object.fromEntries(settlements.filter((x) => x.status === 'success').map((x) => [String(x.settlement_date).slice(0, 10), x]));
-  for (const it of items) {
-    const due = expectedPayout(it.paid_at, minute);
-    const settled = paidOut[due.toISOString().slice(0, 10)];
-    it.payout = settled
-      ? { status: 'paid', at: settled.createdAt, settlement_id: settled.id }
-      : { status: due > new Date() ? 'scheduled' : 'processing', at: due.toISOString() };
-  }
-  const pending = items.filter((x) => x.payout.status !== 'paid').sort((x, y) => x.payout.at.localeCompare(y.payout.at));
-  const nextAt = pending[0]?.payout.at || null;
-  const nextGroup = nextAt ? pending.filter((x) => x.payout.at === nextAt) : [];
-  const payouts = {
-    usual_time_utc: `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`,
-    next: nextAt ? { at: nextAt, amount: nextGroup.reduce((t, x) => t + x.net, 0), count: nextGroup.length, status: nextGroup[0].payout.status } : null,
-    pending_amount: pending.reduce((t, x) => t + x.net, 0),
-    // Payouts Paystack has started but not completed (pending, processing or failed).
-    unsettled: settlements.filter((x) => x.status !== 'success').map((x) => ({ id: x.id, status: x.status, amount: x.total_amount, date: String(x.settlement_date).slice(0, 10), at: x.createdAt })),
-    recent: settlements.slice(0, 8).map((x) => ({ id: x.id, status: x.status, amount: x.total_amount, fees: x.total_fees || 0, date: String(x.settlement_date).slice(0, 10), at: x.createdAt })),
-  };
-  const month = new Date().toISOString().slice(0, 7);
-  const sum = (list, k) => list.reduce((s, x) => s + x[k], 0);
-  const thisMonth = items.filter((x) => String(x.paid_at).startsWith(month));
-  const data = {
-    connected: true,
-    on_hold: paystackHeld,
-    mode: String(config.payments.paystackSecretKey).includes('_live_') ? 'live' : 'test',
-    balance: balance ? balance.map((b) => ({ currency: b.currency, amount: b.balance })) : null,
-    totals: { count: items.length, gross: sum(items, 'amount'), fees: sum(items, 'fees'), net: sum(items, 'net'), month_gross: sum(thisMonth, 'amount'), month_count: thisMonth.length },
-    items,
-    payouts,
-    fetched_at: new Date().toISOString(),
-  };
-  paystackCache = { at: Date.now(), data };
-  return data;
-});
+adminRoutes.get('/paystack', can('reports.view'), async () => ({ connected: false, unavailable: true }));
 
 // ------------------------------------------------------------------ Moolre wallet
 adminRoutes.get('/moolre', can('reports.view'), async (ctx) => await walletOverview(ctx.user));

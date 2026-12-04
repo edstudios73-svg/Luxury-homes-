@@ -36,7 +36,7 @@ export async function walletOverview(user) {
   const paid = await all(
     `SELECT p.reference, p.amount, p.status, COALESCE(p.verified_at, p.updated_at) AS at, b.reference AS booking, b.guest_name, pr.name AS property
      FROM payments p JOIN bookings b ON b.id = p.booking_id JOIN properties pr ON pr.id = b.property_id
-     WHERE p.provider = 'moolre' AND p.status IN ('success', 'refunded', 'partially_refunded')
+     WHERE p.provider = 'moolre' AND p.status IN ('success', 'refunded', 'partially_refunded') AND p.hidden_at IS NULL
      ORDER BY COALESCE(p.verified_at, p.updated_at) DESC LIMIT 100`,
   );
   const byRef = Object.fromEntries(paid.map((x) => [x.reference, x]));

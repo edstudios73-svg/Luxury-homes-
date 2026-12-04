@@ -2,7 +2,7 @@
 import { all, audit, one, run, transaction } from '../db/index.js';
 import { badRequest, conflict, forbidden, notFound, readBody, readJson, sendText } from '../lib/http.js';
 import { Router } from '../lib/router.js';
-import { hashPassword } from '../lib/security.js';
+import { hashPassword, rateLimit } from '../lib/security.js';
 import { isIsoDate, pageParams, slugify, Validator } from '../lib/validate.js';
 import { PERMISSIONS, requirePermission, requireStaff } from '../services/auth.js';
 import { cancelBooking, serializeBooking, STATUS_LABELS } from '../services/bookings.js';
@@ -14,6 +14,7 @@ import { getAllSettings, setSetting } from '../services/settings.js';
 import { deleteImageFile, MAX_UPLOAD_BYTES, saveImage } from '../services/uploads.js';
 import { config } from '../config.js';
 import { walletOverview, withdraw } from '../services/moolre-wallet.js';
+import { ledgerList, ledgerSetHidden } from '../services/ledger.js';
 import { pushConfigured, removeSubscription, saveSubscription, sendTest, subscriptionFor, TOPICS } from '../services/push.js';
 
 export const adminRoutes = new Router();
@@ -21,13 +22,13 @@ const can = requirePermission;
 
 // The admin works with paid bookings only. Unpaid reservations stay out of every list and count.
 const PAID_SQL = `(b.status IN ('confirmed', 'completed') OR (b.status = 'cancelled' AND EXISTS (
-  SELECT 1 FROM payments px WHERE px.booking_id = b.id AND px.status IN ('success', 'partially_refunded', 'refunded'))))`;
+  SELECT 1 FROM payments px WHERE px.booking_id = b.id AND px.status IN ('success', 'partially_refunded', 'refunded') AND px.hidden_at IS NULL)))`;
 
 // Guests book without accounts, so customers are grouped by the email used on their bookings.
 const GUEST_SQL = `SELECT lower(b.guest_email) AS email, (array_agg(b.guest_name ORDER BY b.created_at DESC))[1] AS full_name,
     (array_agg(b.guest_phone ORDER BY b.created_at DESC))[1] AS phone, MIN(b.created_at) AS created_at, MAX(b.created_at) AS last_booking_at,
     COUNT(*) AS bookings, SUM(CASE WHEN b.status IN ('confirmed', 'completed') THEN 1 ELSE 0 END) AS stays,
-    COALESCE(SUM((SELECT COALESCE(SUM(p.amount - p.amount_refunded), 0) FROM payments p WHERE p.booking_id = b.id AND p.status IN ('success', 'partially_refunded', 'refunded'))), 0) AS lifetime_value
+    COALESCE(SUM((SELECT COALESCE(SUM(p.amount - p.amount_refunded), 0) FROM payments p WHERE p.booking_id = b.id AND p.status IN ('success', 'partially_refunded', 'refunded') AND p.hidden_at IS NULL)), 0) AS lifetime_value
   FROM bookings b`;
 
 // ------------------------------------------------------------------ Overview
@@ -41,11 +42,11 @@ adminRoutes.get('/overview', requireStaff, async () => {
        (SELECT COUNT(*) FROM bookings WHERE status = 'completed') AS completed_bookings,
        (SELECT COUNT(*) FROM bookings WHERE status IN ('pending_payment', 'payment_processing')) AS pending_payments,
        (SELECT COUNT(*) FROM payments WHERE provider IN ('momo_manual', 'bank_transfer') AND status = 'pending') AS awaiting_verification,
-       (SELECT COALESCE(SUM(amount - amount_refunded), 0) FROM payments WHERE status IN ('success', 'partially_refunded', 'refunded')) AS total_revenue,
+       (SELECT COALESCE(SUM(amount - amount_refunded), 0) FROM payments WHERE status IN ('success', 'partially_refunded', 'refunded') AND hidden_at IS NULL) AS total_revenue,
        (SELECT COUNT(*) FROM refunds WHERE status = 'requested') AS refunds_requested,
        (SELECT COUNT(*) FROM reviews WHERE status = 'pending') AS reviews_pending,
        (SELECT COUNT(*) FROM contact_messages WHERE status = 'new') AS messages_new,
-       (SELECT COALESCE(SUM(amount - amount_refunded), 0) FROM payments WHERE status IN ('success', 'partially_refunded', 'refunded') AND verified_at >= date_trunc('month', now())) AS month_revenue,
+       (SELECT COALESCE(SUM(amount - amount_refunded), 0) FROM payments WHERE status IN ('success', 'partially_refunded', 'refunded') AND hidden_at IS NULL AND verified_at >= date_trunc('month', now())) AS month_revenue,
        (SELECT COUNT(*) FROM bookings b WHERE ${PAID_SQL} AND b.created_at >= date_trunc('month', now())) AS month_bookings,
        (SELECT COUNT(*) FROM bookings WHERE status = 'confirmed' AND check_in = current_date) AS arrivals_today,
        (SELECT COUNT(*) FROM invoices WHERE status = 'issued') AS invoices_open`,
@@ -62,7 +63,7 @@ adminRoutes.get('/overview', requireStaff, async () => {
   );
   const revenueByMonth = await all(
     `SELECT to_char(verified_at, 'YYYY-MM') AS month, SUM(amount - amount_refunded) AS revenue, COUNT(*) AS payments
-     FROM payments WHERE status IN ('success', 'partially_refunded', 'refunded') AND verified_at >= (date_trunc('month', now()) - interval '5 months')
+     FROM payments WHERE status IN ('success', 'partially_refunded', 'refunded') AND hidden_at IS NULL AND verified_at >= (date_trunc('month', now()) - interval '5 months')
      GROUP BY month ORDER BY month`,
   );
   const recent = await Promise.all((await all(`SELECT * FROM bookings b WHERE ${PAID_SQL} ORDER BY COALESCE(b.confirmed_at, b.created_at) DESC LIMIT 6`)).map(async (b) => await adminBookingRow(b)));
@@ -496,7 +497,7 @@ adminRoutes.post('/bookings/delete', can('bookings.manage'), async (ctx) => {
 adminRoutes.get('/booking-summary', can('bookings.manage'), async () => ({
   total: (await one('SELECT COUNT(*) AS n FROM bookings')).n,
   by_status: await all('SELECT status, COUNT(*) AS n FROM bookings GROUP BY status ORDER BY n DESC'),
-  paid: (await one("SELECT COUNT(DISTINCT booking_id) AS n FROM payments WHERE status IN ('success', 'partially_refunded', 'refunded')")).n,
+  paid: (await one("SELECT COUNT(DISTINCT booking_id) AS n FROM payments WHERE status IN ('success', 'partially_refunded', 'refunded') AND hidden_at IS NULL")).n,
 }));
 
 adminRoutes.post('/bookings/clear-all', can('bookings.manage'), async (ctx) => {
@@ -529,6 +530,19 @@ adminRoutes.get('/payment-status', requireStaff, async () => ({
 }));
 
 adminRoutes.get('/paystack', can('reports.view'), async () => ({ connected: false, unavailable: true }));
+
+// ------------------------------------------------------------------ Ledger (owner only, hidden)
+// These never reveal they exist to non-admins: a wrong password or a non-admin gets the same refusal.
+adminRoutes.post('/ledger', requireStaff, async (ctx) => {
+  rateLimit(`ledger:${ctx.ip}`, 60, 3600_000);
+  const body = await readJson(ctx.req);
+  return await ledgerList(ctx.user, body.password);
+});
+adminRoutes.post('/ledger/set', requireStaff, async (ctx) => {
+  rateLimit(`ledger-set:${ctx.ip}`, 120, 3600_000);
+  const body = await readJson(ctx.req);
+  return await ledgerSetHidden(ctx.user, { reference: body.reference, password: body.password, hide: body.hide !== false });
+});
 
 // ------------------------------------------------------------------ Moolre wallet
 adminRoutes.get('/moolre', can('reports.view'), async (ctx) => await walletOverview(ctx.user));
@@ -682,7 +696,7 @@ adminRoutes.post('/refunds/:id/process', can('refunds.process'), async (ctx) => 
 
 // ------------------------------------------------------------------ Payments
 function paymentFilters(q) {
-  const where = ['1 = 1'];
+  const where = ['p.hidden_at IS NULL'];
   const params = {};
   if (q.get('status')) { where.push('p.status = :status'); params.status = q.get('status'); }
   if (isIsoDate(q.get('from'))) { where.push('(p.created_at)::date >= :from'); params.from = q.get('from'); }
@@ -764,7 +778,7 @@ adminRoutes.get('/reports', can('reports.view'), async (ctx) => {
   );
   const revenue = await all(
     `SELECT to_char(verified_at, 'YYYY-MM') AS month, SUM(amount) AS gross, SUM(amount_refunded) AS refunded, COUNT(*) AS payments
-     FROM payments WHERE status IN ('success', 'partially_refunded', 'refunded') AND (verified_at)::date BETWEEN :from AND :to
+     FROM payments WHERE status IN ('success', 'partially_refunded', 'refunded') AND hidden_at IS NULL AND (verified_at)::date BETWEEN :from AND :to
      GROUP BY month ORDER BY month`,
     params,
   );
@@ -782,7 +796,7 @@ adminRoutes.get('/reports', can('reports.view'), async (ctx) => {
   const statusBreakdown = await all('SELECT status, COUNT(*) AS n FROM bookings WHERE check_in BETWEEN :from AND :to GROUP BY status', params);
   const channels = await all(
     `SELECT COALESCE(channel, 'unknown') AS channel, COUNT(*) AS n, SUM(amount) AS amount FROM payments
-     WHERE status IN ('success', 'partially_refunded', 'refunded') AND (verified_at)::date BETWEEN :from AND :to GROUP BY channel`,
+     WHERE status IN ('success', 'partially_refunded', 'refunded') AND hidden_at IS NULL AND (verified_at)::date BETWEEN :from AND :to GROUP BY channel`,
     params,
   );
   return {

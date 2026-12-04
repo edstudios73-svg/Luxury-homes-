@@ -636,3 +636,13 @@ div.row { cursor: default; }
 .mo-wd:focus-visible { outline: none; }
 .mo-wd:focus-visible .mo-wd__ico { box-shadow: 0 0 0 3px #c9b38a; }
 .mo-wd__label { font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.02em; color: rgba(255, 255, 255, 0.8); }
+
+/* Hidden ledger tool */
+.lg { display: grid; gap: 12px; }
+.lg-sum { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.lg-sum div { display: grid; gap: 2px; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--adm-line); background: var(--adm-card); }
+.lg-sum span { font-size: 0.6875rem; color: var(--grey); }
+.lg-sum b { font-size: 1.05rem; font-family: var(--font-display); font-weight: 400; }
+#lg-list .row.lg-hidden { opacity: 0.5; }
+#lg-list .row.lg-hidden b { text-decoration: line-through; }
+.btn--sm { height: 34px; padding: 0 14px; font-size: 0.75rem; }

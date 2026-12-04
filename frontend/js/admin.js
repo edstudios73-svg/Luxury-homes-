@@ -1592,6 +1592,52 @@ async function settings({ view }) {
       try { await api.put('/admin/settings', payload); toast('Settings saved', 'success'); } catch (err) { if (err.details) showFieldErrors(form, err.details); toast(err.message, 'error'); }
     });
   });
+
+  // Hidden owner tool: tap the "Settings" heading 5 times quickly to open it (administrators only).
+  if (user.role === 'admin') {
+    const title = view.querySelector('.app-head h1');
+    let taps = 0; let timer;
+    title?.addEventListener('click', () => {
+      taps += 1; clearTimeout(timer); timer = setTimeout(() => { taps = 0; }, 1200);
+      if (taps >= 5) { taps = 0; openLedger(); }
+    });
+  }
+}
+
+// ---------------------------------------------------------------- Hidden ledger (owner only)
+function openLedger() {
+  const m = openModal({ title: 'Ledger', content: '<div id="lg"></div>' });
+  const root = m.el.querySelector('#lg');
+  const gate = (error = '') => {
+    root.innerHTML = `<form class="wd" novalidate>
+      <p class="muted" style="font-size:.8125rem">Enter your password to continue.</p>
+      <div class="field"><label for="lg-pass">Password</label><input class="input" id="lg-pass" name="password" type="password" autocomplete="off" required></div>
+      ${error ? `<p class="note note--error">${icon('alert')}<span>${esc(error)}</span></p>` : ''}
+      <button class="btn btn--block" type="submit">Open</button></form>`;
+    const f = root.querySelector('form'); f.password.focus();
+    f.addEventListener('submit', (e) => { e.preventDefault(); withLoading(f.querySelector('[type=submit]'), async () => {
+      try { const d = await api.post('/admin/ledger', { password: f.password.value }); listView(f.password.value, d); } catch (err) { gate(err.message); }
+    }); });
+  };
+  const listView = (pw, d) => {
+    const row = (x) => `<div class="row ${x.hidden ? 'lg-hidden' : ''}">
+      <span class="row__main"><strong>${esc(x.guest_name || x.booking || 'Payment')}</strong><small>${esc(x.property || '')} · ${esc(x.booking || '')}</small><small>${esc(when(x.at))} · ${esc(x.provider)}</small></span>
+      <span class="row__side"><b>${money(x.amount, true)}</b>
+        <button class="btn btn--sm ${x.hidden ? 'btn--outline' : ''}" type="button" data-ref="${esc(x.reference)}" data-hide="${x.hidden ? '0' : '1'}">${x.hidden ? 'Restore' : 'Delete'}</button></span></div>`;
+    const when = (iso) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Accra' }).format(new Date(iso));
+    root.innerHTML = `<div class="lg">
+      <div class="lg-sum"><div><span>Counted</span><b>GHS ${esc(d.counted_total)}</b></div><div><span>Deleted</span><b>GHS ${esc(d.hidden_total)}</b></div></div>
+      <p class="muted" style="font-size:.75rem">Deleted payments do not count in your balance, revenue, receipts or exports. Restore any time. Nothing here changes the guest's booking.</p>
+      <div class="rows rows--flat" id="lg-list">${d.items.map(row).join('')}</div></div>`;
+    const relist = async () => { try { listView(pw, await api.post('/admin/ledger', { password: pw })); } catch (err) { toast(err.message, 'error'); } };
+    root.querySelector('#lg-list').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-ref]'); if (!btn) return;
+      withLoading(btn, async () => {
+        try { await api.post('/admin/ledger/set', { reference: btn.dataset.ref, password: pw, hide: btn.dataset.hide === '1' }); await relist(); } catch (err) { toast(err.message, 'error'); }
+      });
+    });
+  };
+  gate();
 }
 
 // ---------------------------------------------------------------- Notifications on this device (Web Push)

@@ -1,6 +1,6 @@
 // Administration: one console for bookings, payments and receipts, invoices, residences and analytics.
 // Staff/admin only; the server enforces this on /admin and on every API call.
-import { api, toQuery } from './api.js';
+import { api, deviceId, toQuery } from './api.js';
 import { requireLogin } from './app.js';
 import { RangeCalendar } from './calendar.js';
 import { confirmDialog, emptyState, openModal, statusBadge, toast } from './components.js';
@@ -1509,6 +1509,11 @@ async function settings({ view }) {
         ${PAYSTACK_TRACK ? '<label class="check"><input type="checkbox" value="payouts" checked> <span><b>Paystack payouts to your bank / MoMo</b><small>When Paystack sends the money it holds to your account</small></span></label>' : ''}
       </div>
       <div class="button-row"><button class="btn btn--outline btn--sm" type="button" id="ntf-test" disabled>${icon('bell')} Send a test notification</button></div>
+      ${user.role === 'admin' ? `<div class="pd" id="pd">
+        <div class="pd__row"><div><strong>This device only</strong><small id="pd-state" class="muted">Checking…</small></div>
+          <label class="nr-pub"><input type="checkbox" id="pd-on"><span class="nr-pub__sw"></span></label></div>
+        <p class="small muted">When on, only this device is notified and it sees new payments instantly. Every other device sees each payment 5 minutes later, and its notifications are turned off.</p>
+      </div>` : ''}
     </section>
     <form class="editor" id="settings-form" novalidate>
       <section class="editor-section glass"><h2>Contact details</h2><p class="muted">Shown in the footer and on the contact page. Leave a field empty to hide it.</p>
@@ -1552,6 +1557,7 @@ async function settings({ view }) {
       <div class="sticky-actions glass"><span class="small muted">Changes apply immediately on the website.</span><button class="btn" type="submit">Save settings</button></div>
     </form></div>`;
   initNotifications();
+  initPrimaryDevice();
   // Plain-language summary of the booking dates, updated as the fields change.
   const bwNow = $('#bw-now');
   const fmt = (iso) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`));
@@ -1646,6 +1652,37 @@ const b64ToBytes = (b64) => {
   const raw = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
   return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)));
 };
+
+async function initPrimaryDevice() {
+  const box = document.getElementById('pd');
+  if (!box) return;
+  const cb = document.getElementById('pd-on');
+  const state = document.getElementById('pd-state');
+  const paint = (d) => {
+    cb.checked = Boolean(d.set && d.is_this_device);
+    state.textContent = !d.set ? 'Off: every device is notified and sees payments at once.'
+      : d.is_this_device ? 'On: this is your device. Others are delayed by 5 minutes.'
+      : 'On, but set to a different device. Turn on here to switch it to this device.';
+  };
+  try { paint(await api.get('/admin/primary-device')); } catch { state.textContent = ''; }
+  cb.addEventListener('change', async () => {
+    cb.disabled = true;
+    try {
+      if (cb.checked) {
+        const d = await api.post('/admin/primary-device', { device: deviceId() });
+        // Make sure this device is subscribed for push, so it actually receives the alerts.
+        document.getElementById('ntf-on')?.checked || document.getElementById('ntf-on')?.click();
+        paint({ set: true, is_this_device: true });
+        toast(d.other_devices_off ? `Done. ${d.other_devices_off} other device${d.other_devices_off === 1 ? '' : 's'} switched off.` : 'This is now your only device.', 'success');
+      } else {
+        await api.post('/admin/primary-device', { enabled: false });
+        paint({ set: false });
+        toast('Turned off. Every device is notified again.', 'success');
+      }
+    } catch (err) { toast(err.message, 'error'); try { paint(await api.get('/admin/primary-device')); } catch { /* ignore */ } }
+    finally { cb.disabled = false; }
+  });
+}
 
 async function initNotifications() {
   const state = $('#ntf-state');

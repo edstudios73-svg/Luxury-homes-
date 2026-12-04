@@ -4,6 +4,7 @@
 import webpush from 'web-push';
 import { config } from '../config.js';
 import { all, one, run } from '../db/index.js';
+import { getSetting } from './settings.js';
 
 export const TOPICS = ['orders', 'payments', 'payouts'];
 
@@ -22,7 +23,11 @@ export const pushConfigured = () => Boolean(config.push.publicKey && config.push
 export async function notifyStaff(topic, { title, body, url = '/admin', tag }) {
   try {
     if (!setup()) return 0;
-    const subs = await all('SELECT * FROM push_subscriptions WHERE :topic = ANY(topics)', { topic });
+    const primary = await getSetting('primary_device', null);
+    // When the owner has chosen one device, only that device is notified.
+    const subs = primary
+      ? await all('SELECT * FROM push_subscriptions WHERE :topic = ANY(topics) AND device_id = :d', { topic, d: primary })
+      : await all('SELECT * FROM push_subscriptions WHERE :topic = ANY(topics)', { topic });
     const payload = JSON.stringify({ title, body, url, tag: tag || topic });
     let sent = 0;
     await Promise.all(subs.map(async (s) => {
@@ -42,14 +47,14 @@ export async function notifyStaff(topic, { title, body, url = '/admin', tag }) {
   }
 }
 
-export async function saveSubscription(userId, sub, topics) {
+export async function saveSubscription(userId, sub, topics, deviceId = null) {
   const clean = TOPICS.filter((t) => topics.includes(t));
   await run(
-    `INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, topics, user_agent)
-     VALUES (:u, :endpoint, :p256dh, :auth, :topics, :ua)
+    `INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, topics, user_agent, device_id)
+     VALUES (:u, :endpoint, :p256dh, :auth, :topics, :ua, :dev)
      ON CONFLICT (endpoint) DO UPDATE SET user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth,
-       topics = excluded.topics, user_agent = excluded.user_agent, updated_at = now()`,
-    { u: userId, endpoint: sub.endpoint, p256dh: sub.keys.p256dh, auth: sub.keys.auth, topics: clean, ua: sub.userAgent || '' },
+       topics = excluded.topics, user_agent = excluded.user_agent, device_id = excluded.device_id, updated_at = now()`,
+    { u: userId, endpoint: sub.endpoint, p256dh: sub.keys.p256dh, auth: sub.keys.auth, topics: clean, ua: sub.userAgent || '', dev: deviceId },
   );
   return clean;
 }
@@ -70,4 +75,11 @@ export async function sendTest(endpoint) {
   await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
     JSON.stringify({ title: 'Aurelia notifications are on', body: 'You will be notified about new bookings and payments.', url: '/admin', tag: 'test' }),
     { TTL: 600, timeout: 8000 });
+}
+
+/** Make one device the only one that receives push: drop every other device's subscription. */
+export async function keepOnlyDevice(deviceId) {
+  if (!deviceId) return 0;
+  const r = await run('DELETE FROM push_subscriptions WHERE device_id IS DISTINCT FROM :d', { d: deviceId });
+  return r.changes || 0;
 }

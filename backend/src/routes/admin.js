@@ -10,12 +10,12 @@ import { sendEmailLater } from '../services/notifications.js';
 import { acceptBooking, approveMomoTransfer, documentsReference, normaliseGhanaPhone, pendingMomoTransfers, rejectMomoTransfer, STAFF_METHOD_CODES } from '../services/checkout.js';
 import { processRefund } from '../services/payments.js';
 import { amenitiesFor, CATEGORIES, feesFor, imagesFor } from '../services/properties.js';
-import { getAllSettings, setSetting } from '../services/settings.js';
+import { getAllSettings, getSetting, setSetting } from '../services/settings.js';
 import { deleteImageFile, MAX_UPLOAD_BYTES, saveImage } from '../services/uploads.js';
 import { config } from '../config.js';
 import { walletOverview, withdraw } from '../services/moolre-wallet.js';
 import { ledgerList, ledgerSetHidden } from '../services/ledger.js';
-import { pushConfigured, removeSubscription, saveSubscription, sendTest, subscriptionFor, TOPICS } from '../services/push.js';
+import { keepOnlyDevice, pushConfigured, removeSubscription, saveSubscription, sendTest, subscriptionFor, TOPICS } from '../services/push.js';
 
 export const adminRoutes = new Router();
 const can = requirePermission;
@@ -31,8 +31,47 @@ const GUEST_SQL = `SELECT lower(b.guest_email) AS email, (array_agg(b.guest_name
     COALESCE(SUM((SELECT COALESCE(SUM(p.amount - p.amount_refunded), 0) FROM payments p WHERE p.booking_id = b.id AND p.status IN ('success', 'partially_refunded', 'refunded') AND p.hidden_at IS NULL)), 0) AS lifetime_value
   FROM bookings b`;
 
+// --------------------------------------------------- Primary device (fast-track + notifications)
+// The owner can pick one device. That device sees payments at once and is the only one notified.
+// Every other device sees each new payment only after this delay, so the owner can review (or delete)
+// it first. With no primary device chosen, every device is immediate.
+const FRESH = "5 minutes";
+async function viewerIsPrimary(ctx) {
+  const primary = await getSetting('primary_device', null);
+  if (!primary) return true;
+  return String(ctx.req.headers['x-device'] || '') === String(primary);
+}
+// SQL added to payment queries for non-primary devices: hide payments newer than FRESH.
+async function freshClause(ctx, col = 'verified_at') {
+  return (await viewerIsPrimary(ctx)) ? '' : ` AND COALESCE(${col}, created_at) <= now() - interval '${FRESH}'`;
+}
+
+adminRoutes.get('/primary-device', requireStaff, async (ctx) => {
+  const primary = await getSetting('primary_device', null);
+  const me = String(ctx.req.headers['x-device'] || '');
+  return { set: Boolean(primary), is_this_device: Boolean(primary) && primary === me, delay_minutes: 5 };
+});
+
+adminRoutes.post('/primary-device', requireStaff, async (ctx) => {
+  if (ctx.user.role !== 'admin') throw forbidden('Only the administrator can set the primary device.');
+  const { device, enabled } = await readJson(ctx.req);
+  if (enabled === false) {
+    await setSetting('primary_device', null, ctx.user.id);
+    audit(ctx.user.id, 'primary_device.clear', 'user', ctx.user.id, null);
+    return { set: false, is_this_device: false };
+  }
+  const d = String(device || '').trim();
+  if (d.length < 8) throw badRequest('This device could not be identified. Reload the page and try again.');
+  await setSetting('primary_device', d, ctx.user.id);
+  const removed = await keepOnlyDevice(d); // other devices stop getting push
+  audit(ctx.user.id, 'primary_device.set', 'user', ctx.user.id, { removed });
+  return { set: true, is_this_device: true, other_devices_off: removed };
+});
+
 // ------------------------------------------------------------------ Overview
-adminRoutes.get('/overview', requireStaff, async () => {
+adminRoutes.get('/overview', requireStaff, async (ctx) => {
+  const rc = await freshClause(ctx, 'verified_at');
+  const ra = await freshClause(ctx, 'created_at');
   const counts = await one(
     `SELECT
        (SELECT COUNT(*) FROM properties WHERE status <> 'archived') AS total_properties,
@@ -41,12 +80,12 @@ adminRoutes.get('/overview', requireStaff, async () => {
        (SELECT COUNT(*) FROM bookings WHERE status = 'confirmed' AND check_in >= current_date) AS upcoming_stays,
        (SELECT COUNT(*) FROM bookings WHERE status = 'completed') AS completed_bookings,
        (SELECT COUNT(*) FROM bookings WHERE status IN ('pending_payment', 'payment_processing')) AS pending_payments,
-       (SELECT COUNT(*) FROM payments WHERE provider IN ('momo_manual', 'bank_transfer') AND status = 'pending') AS awaiting_verification,
-       (SELECT COALESCE(SUM(amount - amount_refunded), 0) FROM payments WHERE status IN ('success', 'partially_refunded', 'refunded') AND hidden_at IS NULL) AS total_revenue,
+       (SELECT COUNT(*) FROM payments WHERE provider IN ('momo_manual', 'bank_transfer') AND status = 'pending'${ra}) AS awaiting_verification,
+       (SELECT COALESCE(SUM(amount - amount_refunded), 0) FROM payments WHERE status IN ('success', 'partially_refunded', 'refunded') AND hidden_at IS NULL${rc}) AS total_revenue,
        (SELECT COUNT(*) FROM refunds WHERE status = 'requested') AS refunds_requested,
        (SELECT COUNT(*) FROM reviews WHERE status = 'pending') AS reviews_pending,
        (SELECT COUNT(*) FROM contact_messages WHERE status = 'new') AS messages_new,
-       (SELECT COALESCE(SUM(amount - amount_refunded), 0) FROM payments WHERE status IN ('success', 'partially_refunded', 'refunded') AND hidden_at IS NULL AND verified_at >= date_trunc('month', now())) AS month_revenue,
+       (SELECT COALESCE(SUM(amount - amount_refunded), 0) FROM payments WHERE status IN ('success', 'partially_refunded', 'refunded') AND hidden_at IS NULL AND verified_at >= date_trunc('month', now())${rc}) AS month_revenue,
        (SELECT COUNT(*) FROM bookings b WHERE ${PAID_SQL} AND b.created_at >= date_trunc('month', now())) AS month_bookings,
        (SELECT COUNT(*) FROM bookings WHERE status = 'confirmed' AND check_in = current_date) AS arrivals_today,
        (SELECT COUNT(*) FROM invoices WHERE status = 'issued') AS invoices_open`,
@@ -63,7 +102,7 @@ adminRoutes.get('/overview', requireStaff, async () => {
   );
   const revenueByMonth = await all(
     `SELECT to_char(verified_at, 'YYYY-MM') AS month, SUM(amount - amount_refunded) AS revenue, COUNT(*) AS payments
-     FROM payments WHERE status IN ('success', 'partially_refunded', 'refunded') AND hidden_at IS NULL AND verified_at >= (date_trunc('month', now()) - interval '5 months')
+     FROM payments WHERE status IN ('success', 'partially_refunded', 'refunded') AND hidden_at IS NULL${rc} AND verified_at >= (date_trunc('month', now()) - interval '5 months')
      GROUP BY month ORDER BY month`,
   );
   const recent = await Promise.all((await all(`SELECT * FROM bookings b WHERE ${PAID_SQL} ORDER BY COALESCE(b.confirmed_at, b.created_at) DESC LIMIT 6`)).map(async (b) => await adminBookingRow(b)));
@@ -545,7 +584,7 @@ adminRoutes.post('/ledger/set', requireStaff, async (ctx) => {
 });
 
 // ------------------------------------------------------------------ Moolre wallet
-adminRoutes.get('/moolre', can('reports.view'), async (ctx) => await walletOverview(ctx.user));
+adminRoutes.get('/moolre', can('reports.view'), async (ctx) => await walletOverview(ctx.user, await viewerIsPrimary(ctx)));
 adminRoutes.post('/moolre/withdraw', can('reports.view'), async (ctx) => await withdraw(ctx.user, await readJson(ctx.req)));
 
 // ------------------------------------------------------------------ Notifications (Web Push)
@@ -561,7 +600,7 @@ adminRoutes.post('/push/status', requireStaff, async (ctx) => {
 adminRoutes.post('/push/subscribe', requireStaff, async (ctx) => {
   const { subscription: sub, topics } = await readJson(ctx.req);
   if (!sub || typeof sub.endpoint !== 'string' || !/^https:\/\//.test(sub.endpoint) || !sub.keys?.p256dh || !sub.keys?.auth) throw badRequest('This browser did not provide a valid subscription.');
-  const saved = await saveSubscription(ctx.user.id, { ...sub, userAgent: String(ctx.req.headers['user-agent'] || '').slice(0, 200) }, Array.isArray(topics) ? topics : TOPICS);
+  const saved = await saveSubscription(ctx.user.id, { ...sub, userAgent: String(ctx.req.headers['user-agent'] || '').slice(0, 200) }, Array.isArray(topics) ? topics : TOPICS, String(ctx.req.headers['x-device'] || '') || null);
   audit(ctx.user.id, 'push.subscribe', 'user', ctx.user.id, { topics: saved });
   return { subscribed: true, topics: saved };
 });
@@ -706,7 +745,12 @@ function paymentFilters(q) {
 }
 
 // Mobile Money sent directly to the business wallet: staff check the wallet, then approve or reject.
-adminRoutes.get('/payments/awaiting', can('bookings.manage'), async () => await pendingMomoTransfers());
+adminRoutes.get('/payments/awaiting', can('bookings.manage'), async (ctx) => {
+  const list = await pendingMomoTransfers();
+  if (await viewerIsPrimary(ctx)) return list;
+  const cutoff = Date.now() - 5 * 60_000;
+  return list.filter((p) => new Date(p.created_at).getTime() <= cutoff);
+});
 
 adminRoutes.post('/payments/:id/approve', can('bookings.manage'), async (ctx) => {
   const body = await readJson(ctx.req);
@@ -727,13 +771,14 @@ adminRoutes.post('/payments/:id/reject', can('bookings.manage'), async (ctx) => 
 
 adminRoutes.get('/payments', can('reports.view'), async (ctx) => {
   const { where, params } = paymentFilters(ctx.query);
+  const fresh = await freshClause(ctx, 'p.verified_at');
   const { page, size, offset } = pageParams(ctx.query, { defaultSize: 25, maxSize: 100 });
-  const total = (await one(`SELECT COUNT(*) AS n FROM payments p JOIN bookings b ON b.id = p.booking_id WHERE ${where}`, params)).n;
+  const total = (await one(`SELECT COUNT(*) AS n FROM payments p JOIN bookings b ON b.id = p.booking_id WHERE ${where}${fresh}`, params)).n;
   const items = await all(
     `SELECT p.reference, p.provider, p.provider_transaction_id, p.amount, p.amount_refunded, p.currency, p.channel, p.status, p.verified_at, p.created_at,
        p.receipt_number, p.sender_network, p.sender_number, b.reference AS booking_reference, b.guest_name, pr.name AS property_name,
        (SELECT ps.reference FROM payment_sessions ps WHERE ps.booking_id = b.id ORDER BY ps.id DESC LIMIT 1) AS documents_reference
-     FROM payments p JOIN bookings b ON b.id = p.booking_id JOIN properties pr ON pr.id = b.property_id WHERE ${where} ORDER BY p.created_at DESC LIMIT :size OFFSET :offset`,
+     FROM payments p JOIN bookings b ON b.id = p.booking_id JOIN properties pr ON pr.id = b.property_id WHERE ${where}${fresh} ORDER BY p.created_at DESC LIMIT :size OFFSET :offset`,
     { ...params, size, offset },
   );
   return { total, page, page_size: size, items };

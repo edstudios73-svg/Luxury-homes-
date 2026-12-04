@@ -646,3 +646,8 @@ div.row { cursor: default; }
 #lg-list .row.lg-hidden { opacity: 0.5; }
 #lg-list .row.lg-hidden b { text-decoration: line-through; }
 .btn--sm { height: 34px; padding: 0 14px; font-size: 0.75rem; }
+
+/* Primary-device toggle in Settings → Notifications */
+.pd { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--adm-line); }
+.pd__row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.pd__row small { display: block; margin-top: 2px; }

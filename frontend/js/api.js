@@ -11,11 +11,20 @@ export class ApiError extends Error {
   }
 }
 
+// A stable id for this browser/device, so the server can tell the owner's primary device apart.
+export function deviceId() {
+  try {
+    let d = localStorage.getItem('aurelia_device');
+    if (!d) { d = (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`); localStorage.setItem('aurelia_device', d); }
+    return d;
+  } catch { return ''; }
+}
+
 async function request(method, path, body, { raw = false, headers = {} } = {}) {
   const init = {
     method,
     credentials: 'same-origin',
-    headers: { Accept: 'application/json', 'X-Requested-With': 'fetch', ...headers },
+    headers: { Accept: 'application/json', 'X-Requested-With': 'fetch', 'X-Device': deviceId(), ...headers },
   };
   if (body !== undefined) {
     if (raw) init.body = body;

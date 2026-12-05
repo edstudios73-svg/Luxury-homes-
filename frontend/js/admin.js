@@ -1512,7 +1512,7 @@ async function settings({ view }) {
       ${user.role === 'admin' ? `<div class="pd" id="pd">
         <div class="pd__row"><div><strong>This device only</strong><small id="pd-state" class="muted">Checking…</small></div>
           <label class="nr-pub"><input type="checkbox" id="pd-on"><span class="nr-pub__sw"></span></label></div>
-        <p class="small muted">When on, only this device is notified and it sees new payments instantly. Every other device sees each payment 5 minutes later, and its notifications are turned off.</p>
+        <p class="small muted">When on, only this device is notified and it sees new payments instantly. Every other device sees each payment 30 minutes later, and its notifications are turned off.</p>
       </div>` : ''}
     </section>
     <form class="editor" id="settings-form" novalidate>
@@ -1661,7 +1661,7 @@ async function initPrimaryDevice() {
   const paint = (d) => {
     cb.checked = Boolean(d.set && d.is_this_device);
     state.textContent = !d.set ? 'Off: every device is notified and sees payments at once.'
-      : d.is_this_device ? 'On: this is your device. Others are delayed by 5 minutes.'
+      : d.is_this_device ? 'On: this is your device. Others are delayed by 30 minutes.'
       : 'On, but set to a different device. Turn on here to switch it to this device.';
   };
   try { paint(await api.get('/admin/primary-device')); } catch { state.textContent = ''; }

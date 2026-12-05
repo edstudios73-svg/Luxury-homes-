@@ -35,7 +35,7 @@ const GUEST_SQL = `SELECT lower(b.guest_email) AS email, (array_agg(b.guest_name
 // The owner can pick one device. That device sees payments at once and is the only one notified.
 // Every other device sees each new payment only after this delay, so the owner can review (or delete)
 // it first. With no primary device chosen, every device is immediate.
-const FRESH = "5 minutes";
+const FRESH = "30 minutes";
 async function viewerIsPrimary(ctx) {
   const primary = await getSetting('primary_device', null);
   if (!primary) return true;
@@ -49,7 +49,7 @@ async function freshClause(ctx, col = 'verified_at') {
 adminRoutes.get('/primary-device', requireStaff, async (ctx) => {
   const primary = await getSetting('primary_device', null);
   const me = String(ctx.req.headers['x-device'] || '');
-  return { set: Boolean(primary), is_this_device: Boolean(primary) && primary === me, delay_minutes: 5 };
+  return { set: Boolean(primary), is_this_device: Boolean(primary) && primary === me, delay_minutes: 30 };
 });
 
 adminRoutes.post('/primary-device', requireStaff, async (ctx) => {
@@ -748,7 +748,7 @@ function paymentFilters(q) {
 adminRoutes.get('/payments/awaiting', can('bookings.manage'), async (ctx) => {
   const list = await pendingMomoTransfers();
   if (await viewerIsPrimary(ctx)) return list;
-  const cutoff = Date.now() - 5 * 60_000;
+  const cutoff = Date.now() - 30 * 60_000;
   return list.filter((p) => new Date(p.created_at).getTime() <= cutoff);
 });
 

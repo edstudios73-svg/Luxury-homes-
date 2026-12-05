@@ -32,9 +32,9 @@ export async function walletOverview(user, isPrimary = true) {
   if (!moolre.isConfigured()) return { connected: false };
   await refreshPendingWithdrawals().catch(() => {});
   const { account, transactions } = await moolreLive();
-  // Non-primary devices see each payment only 5 minutes after it lands.
-  const fresh = isPrimary ? '' : " AND COALESCE(p.verified_at, p.updated_at) <= now() - interval '5 minutes'";
-  const liveCutoff = isPrimary ? Infinity : Date.now() - 5 * 60_000;
+  // Non-primary devices see each payment only 30 minutes after it lands.
+  const fresh = isPrimary ? '' : " AND COALESCE(p.verified_at, p.updated_at) <= now() - interval '30 minutes'";
+  const liveCutoff = isPrimary ? Infinity : Date.now() - 30 * 60_000;
   // Guest payments that came through Moolre, from the website's own records.
   const paid = await all(
     `SELECT p.reference, p.amount, p.status, COALESCE(p.verified_at, p.updated_at) AS at, b.reference AS booking, b.guest_name, pr.name AS property

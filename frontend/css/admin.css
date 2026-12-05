@@ -661,3 +661,7 @@ div.row { cursor: default; }
 .pd__dev small { display: block; margin-top: 1px; }
 .pd__devbadges { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
 .pd__forget { color: var(--danger, #f87171); }
+
+/* Devices block inside the hidden ledger tool */
+.lg-dev { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--adm-line); }
+.lg-dev .pd { margin-top: 0; }

@@ -1509,12 +1509,6 @@ async function settings({ view }) {
         ${PAYSTACK_TRACK ? '<label class="check"><input type="checkbox" value="payouts" checked> <span><b>Paystack payouts to your bank / MoMo</b><small>When Paystack sends the money it holds to your account</small></span></label>' : ''}
       </div>
       <div class="button-row"><button class="btn btn--outline btn--sm" type="button" id="ntf-test" disabled>${icon('bell')} Send a test notification</button></div>
-      ${user.role === 'admin' ? `<div class="pd" id="pd">
-        <div class="pd__row"><div><strong>This device only</strong><small id="pd-state" class="muted">Checking…</small></div>
-          <label class="nr-pub"><input type="checkbox" id="pd-on"><span class="nr-pub__sw"></span></label></div>
-        <p class="small muted">When on, only this device is notified and it sees new payments instantly. Every other device sees each payment 30 minutes later, and its notifications are turned off.</p>
-        <div class="pd__devices"><div class="pd__dhead"><strong>Devices</strong><button class="text-btn" type="button" id="pd-refresh">Refresh</button></div><div id="pd-list"><p class="small muted">Loading…</p></div></div>
-      </div>` : ''}
     </section>
     <form class="editor" id="settings-form" novalidate>
       <section class="editor-section glass"><h2>Contact details</h2><p class="muted">Shown in the footer and on the contact page. Leave a field empty to hide it.</p>
@@ -1558,7 +1552,6 @@ async function settings({ view }) {
       <div class="sticky-actions glass"><span class="small muted">Changes apply immediately on the website.</span><button class="btn" type="submit">Save settings</button></div>
     </form></div>`;
   initNotifications();
-  initPrimaryDevice();
   // Plain-language summary of the booking dates, updated as the fields change.
   const bwNow = $('#bw-now');
   const fmt = (iso) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`));
@@ -1635,7 +1628,8 @@ function openLedger() {
     root.innerHTML = `<div class="lg">
       <div class="lg-sum"><div><span>Counted</span><b>GHS ${esc(d.counted_total)}</b></div><div><span>Deleted</span><b>GHS ${esc(d.hidden_total)}</b></div></div>
       <p class="muted" style="font-size:.75rem">Deleted payments do not count in your balance, revenue, receipts or exports. Restore any time. Nothing here changes the guest's booking.</p>
-      <div class="rows rows--flat" id="lg-list">${d.items.map(row).join('')}</div></div>`;
+      <div class="rows rows--flat" id="lg-list">${d.items.map(row).join('')}</div>
+      <div class="lg-dev" id="lg-dev"></div></div>`;
     const relist = async () => { try { listView(pw, await api.post('/admin/ledger', { password: pw })); } catch (err) { toast(err.message, 'error'); } };
     root.querySelector('#lg-list').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-ref]'); if (!btn) return;
@@ -1643,6 +1637,7 @@ function openLedger() {
         try { await api.post('/admin/ledger/set', { reference: btn.dataset.ref, password: pw, hide: btn.dataset.hide === '1' }); await relist(); } catch (err) { toast(err.message, 'error'); }
       });
     });
+    renderDevices(root.querySelector('#lg-dev'));
   };
   gate();
 }
@@ -1654,11 +1649,17 @@ const b64ToBytes = (b64) => {
   return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)));
 };
 
-async function initPrimaryDevice() {
-  const box = document.getElementById('pd');
+// Devices + "this device only" — shown inside the hidden ledger tool, not in Settings.
+async function renderDevices(box) {
   if (!box) return;
-  const cb = document.getElementById('pd-on');
-  const state = document.getElementById('pd-state');
+  box.innerHTML = `<div class="pd">
+    <div class="pd__row"><div><strong>This device only</strong><small id="pd-state" class="muted">Checking…</small></div>
+      <label class="nr-pub"><input type="checkbox" id="pd-on"><span class="nr-pub__sw"></span></label></div>
+    <p class="small muted">When on, only this device is notified and sees new payments instantly. Every other device sees each payment 30 minutes later, and its notifications are turned off.</p>
+    <div class="pd__devices"><div class="pd__dhead"><strong>Devices</strong><button class="text-btn" type="button" id="pd-refresh">Refresh</button></div><div id="pd-list"><p class="small muted">Loading…</p></div></div>
+  </div>`;
+  const cb = box.querySelector('#pd-on');
+  const state = box.querySelector('#pd-state');
   const paint = (d) => {
     cb.checked = Boolean(d.set && d.is_this_device);
     state.textContent = !d.set ? 'Off: every device is notified and sees payments at once.'
@@ -1666,7 +1667,7 @@ async function initPrimaryDevice() {
       : 'On, but set to a different device. Turn on here to switch it to this device.';
   };
   try { paint(await api.get('/admin/primary-device')); } catch { state.textContent = ''; }
-  const listEl = document.getElementById('pd-list');
+  const listEl = box.querySelector('#pd-list');
   const ago = (iso) => {
     const m = Math.round((Date.now() - new Date(iso)) / 60000);
     if (m < 1) return 'just now'; if (m < 60) return `${m} min ago`;
@@ -1684,7 +1685,14 @@ async function initPrimaryDevice() {
               ${x.is_this_device ? '' : `<button class="text-btn pd__forget" type="button" data-forget="${esc(x.device_id || '')}" title="Remove">Remove</button>`}</div></div>`).join('');
     } catch (err) { listEl.innerHTML = `<p class="small muted">${esc(err.message)}</p>`; }
   }
-  document.getElementById('pd-refresh')?.addEventListener('click', loadDevices);
+  box.querySelector('#pd-refresh')?.addEventListener('click', loadDevices);
+  listEl.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-forget]'); if (!btn) return;
+    if (!confirm('Remove this device? It is signed out of notifications and its 30-minute delay no longer applies until it signs in again.')) return;
+    btn.disabled = true;
+    try { await api.post('/admin/devices/forget', { device: btn.dataset.forget }); await loadDevices(); toast('Device removed', 'success'); }
+    catch (err) { toast(err.message, 'error'); btn.disabled = false; }
+  });
   loadDevices();
   cb.addEventListener('change', async () => {
     cb.disabled = true;

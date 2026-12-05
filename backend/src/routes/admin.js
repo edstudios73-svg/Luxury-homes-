@@ -43,7 +43,10 @@ async function viewerIsPrimary(ctx) {
 }
 // SQL added to payment queries for non-primary devices: hide payments newer than FRESH.
 async function freshClause(ctx, col = 'verified_at') {
-  return (await viewerIsPrimary(ctx)) ? '' : ` AND COALESCE(${col}, created_at) <= now() - interval '${FRESH}'`;
+  if (await viewerIsPrimary(ctx)) return '';
+  // Use the same table alias for the created_at fallback, so joined queries stay unambiguous.
+  const created = col.includes('.') ? `${col.slice(0, col.indexOf('.') + 1)}created_at` : 'created_at';
+  return ` AND COALESCE(${col}, ${created}) <= now() - interval '${FRESH}'`;
 }
 
 adminRoutes.get('/primary-device', requireStaff, async (ctx) => {

@@ -15,6 +15,7 @@ import { deleteImageFile, MAX_UPLOAD_BYTES, saveImage } from '../services/upload
 import { config } from '../config.js';
 import { walletOverview, withdraw } from '../services/moolre-wallet.js';
 import { ledgerList, ledgerSetHidden } from '../services/ledger.js';
+import { forgetDevice, listDevices, touchDevice } from '../services/devices.js';
 import { keepOnlyDevice, pushConfigured, removeSubscription, saveSubscription, sendTest, subscriptionFor, TOPICS } from '../services/push.js';
 
 export const adminRoutes = new Router();
@@ -49,6 +50,19 @@ async function freshClause(ctx, col = 'verified_at') {
   return ` AND COALESCE(${col}, ${created}) <= now() - interval '${FRESH}'`;
 }
 
+adminRoutes.get('/devices', requireStaff, async (ctx) => {
+  if (ctx.user.role !== 'admin') throw forbidden('Only the administrator can view devices.');
+  return await listDevices(ctx);
+});
+
+adminRoutes.post('/devices/forget', requireStaff, async (ctx) => {
+  if (ctx.user.role !== 'admin') throw forbidden('Only the administrator can manage devices.');
+  const { device } = await readJson(ctx.req);
+  const r = await forgetDevice(device);
+  audit(ctx.user.id, 'device.forget', 'user', ctx.user.id, { device });
+  return r;
+});
+
 adminRoutes.get('/primary-device', requireStaff, async (ctx) => {
   const primary = await getSetting('primary_device', null);
   const me = String(ctx.req.headers['x-device'] || '');
@@ -73,6 +87,7 @@ adminRoutes.post('/primary-device', requireStaff, async (ctx) => {
 
 // ------------------------------------------------------------------ Overview
 adminRoutes.get('/overview', requireStaff, async (ctx) => {
+  touchDevice(ctx);
   const rc = await freshClause(ctx, 'verified_at');
   const ra = await freshClause(ctx, 'created_at');
   const counts = await one(

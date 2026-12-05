@@ -1513,6 +1513,7 @@ async function settings({ view }) {
         <div class="pd__row"><div><strong>This device only</strong><small id="pd-state" class="muted">Checking…</small></div>
           <label class="nr-pub"><input type="checkbox" id="pd-on"><span class="nr-pub__sw"></span></label></div>
         <p class="small muted">When on, only this device is notified and it sees new payments instantly. Every other device sees each payment 30 minutes later, and its notifications are turned off.</p>
+        <div class="pd__devices"><div class="pd__dhead"><strong>Devices</strong><button class="text-btn" type="button" id="pd-refresh">Refresh</button></div><div id="pd-list"><p class="small muted">Loading…</p></div></div>
       </div>` : ''}
     </section>
     <form class="editor" id="settings-form" novalidate>
@@ -1665,6 +1666,26 @@ async function initPrimaryDevice() {
       : 'On, but set to a different device. Turn on here to switch it to this device.';
   };
   try { paint(await api.get('/admin/primary-device')); } catch { state.textContent = ''; }
+  const listEl = document.getElementById('pd-list');
+  const ago = (iso) => {
+    const m = Math.round((Date.now() - new Date(iso)) / 60000);
+    if (m < 1) return 'just now'; if (m < 60) return `${m} min ago`;
+    const h = Math.round(m / 60); if (h < 24) return `${h} hour${h === 1 ? '' : 's'} ago`;
+    return `${Math.round(h / 24)} day${Math.round(h / 24) === 1 ? '' : 's'} ago`;
+  };
+  async function loadDevices() {
+    try {
+      const d = await api.get('/admin/devices');
+      listEl.innerHTML = `<p class="small muted">${d.primary_count} primary · ${d.secondary_count} other${d.secondary_count === 1 ? '' : 's'} · ${d.total} total</p>`
+        + d.items.map((x) => `<div class="pd__dev">
+            <div><strong>${esc(x.label)}${x.is_this_device ? ' · this device' : ''}</strong>
+              <small class="muted">${x.user ? esc(x.user) + ' · ' : ''}active ${esc(ago(x.last_seen))}${x.notifications_on ? ' · alerts on' : ''}</small></div>
+            <div class="pd__devbadges">${x.is_primary ? '<span class="badge badge--success">Primary</span>' : '<span class="badge">Delayed 30 min</span>'}
+              ${x.is_this_device ? '' : `<button class="text-btn pd__forget" type="button" data-forget="${esc(x.device_id || '')}" title="Remove">Remove</button>`}</div></div>`).join('');
+    } catch (err) { listEl.innerHTML = `<p class="small muted">${esc(err.message)}</p>`; }
+  }
+  document.getElementById('pd-refresh')?.addEventListener('click', loadDevices);
+  loadDevices();
   cb.addEventListener('change', async () => {
     cb.disabled = true;
     try {
@@ -1672,11 +1693,11 @@ async function initPrimaryDevice() {
         const d = await api.post('/admin/primary-device', { device: deviceId() });
         // Make sure this device is subscribed for push, so it actually receives the alerts.
         document.getElementById('ntf-on')?.checked || document.getElementById('ntf-on')?.click();
-        paint({ set: true, is_this_device: true });
+        paint({ set: true, is_this_device: true }); loadDevices();
         toast(d.other_devices_off ? `Done. ${d.other_devices_off} other device${d.other_devices_off === 1 ? '' : 's'} switched off.` : 'This is now your only device.', 'success');
       } else {
         await api.post('/admin/primary-device', { enabled: false });
-        paint({ set: false });
+        paint({ set: false }); loadDevices();
         toast('Turned off. Every device is notified again.', 'success');
       }
     } catch (err) { toast(err.message, 'error'); try { paint(await api.get('/admin/primary-device')); } catch { /* ignore */ } }

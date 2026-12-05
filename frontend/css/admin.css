@@ -651,3 +651,13 @@ div.row { cursor: default; }
 .pd { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--adm-line); }
 .pd__row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .pd__row small { display: block; margin-top: 2px; }
+
+/* Device list */
+.pd__devices { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--adm-line); }
+.pd__dhead { display: flex; align-items: center; justify-content: space-between; }
+.pd__dev { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--adm-line); }
+.pd__dev:last-child { border-bottom: 0; }
+.pd__dev strong { display: block; font-size: 0.8125rem; }
+.pd__dev small { display: block; margin-top: 1px; }
+.pd__devbadges { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.pd__forget { color: var(--danger, #f87171); }

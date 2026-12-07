@@ -43,9 +43,13 @@ export async function walletOverview(user, isPrimary = true) {
      ORDER BY COALESCE(p.verified_at, p.updated_at) DESC LIMIT 100`,
   );
   const byRef = Object.fromEntries(paid.map((x) => [x.reference, x]));
+  // Payments the owner deleted (hidden): drop them from the live Moolre feed and the totals too.
+  const hiddenRefs = new Set((await all("SELECT reference FROM payments WHERE provider = 'moolre' AND hidden_at IS NOT NULL")).map((r) => r.reference));
   const withdrawals = await all(`SELECT w.*, u.full_name AS by_name FROM moolre_withdrawals w LEFT JOIN users u ON u.id = w.created_by ORDER BY w.created_at DESC LIMIT 30`);
   const list = transactions
-    ? transactions.filter((t) => t.type === 'out' || !t.at || new Date(t.at).getTime() <= liveCutoff).slice(0, 60).map((t) => ({ ...t, payee: t.type === 'out' ? DESTINATION : t.payee, booking: byRef[t.reference] ? { booking: byRef[t.reference].booking, guest_name: byRef[t.reference].guest_name, property: byRef[t.reference].property } : null }))
+    ? transactions
+      .filter((t) => (t.type === 'out' || !t.at || new Date(t.at).getTime() <= liveCutoff) && !(t.type === 'in' && hiddenRefs.has(t.reference)))
+      .slice(0, 60).map((t) => ({ ...t, payee: t.type === 'out' ? DESTINATION : t.payee, booking: byRef[t.reference] ? { booking: byRef[t.reference].booking, guest_name: byRef[t.reference].guest_name, property: byRef[t.reference].property } : null }))
     : [
       ...paid.map((x) => ({ type: 'in', status: 'success', amount: x.amount, at: new Date(x.at).toISOString(), payer: '', booking: { booking: x.booking, guest_name: x.guest_name, property: x.property } })),
       ...withdrawals.filter((w) => w.status !== 'failed').map((w) => ({ type: 'out', status: w.status, amount: w.amount, at: new Date(w.created_at).toISOString(), payee: DESTINATION, booking: null })),

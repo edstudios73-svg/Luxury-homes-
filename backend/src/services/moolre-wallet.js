@@ -45,15 +45,18 @@ export async function walletOverview(user, isPrimary = true) {
   const byRef = Object.fromEntries(paid.map((x) => [x.reference, x]));
   // Payments the owner deleted (hidden): drop them from the live Moolre feed and the totals too.
   const hiddenRefs = new Set((await all("SELECT reference FROM payments WHERE provider = 'moolre' AND hidden_at IS NOT NULL")).map((r) => r.reference));
+  // Exact feed rows the owner hid by Moolre transaction id (covers received and sent).
+  const hiddenTx = new Set((await all('SELECT transaction_id FROM hidden_moolre_tx')).map((r) => r.transaction_id));
   const withdrawals = await all(`SELECT w.*, u.full_name AS by_name FROM moolre_withdrawals w LEFT JOIN users u ON u.id = w.created_by ORDER BY w.created_at DESC LIMIT 30`);
   const list = transactions
     ? transactions
-      .filter((t) => (t.type === 'out' || !t.at || new Date(t.at).getTime() <= liveCutoff) && !(t.type === 'in' && hiddenRefs.has(t.reference)))
+      .filter((t) => (t.type === 'out' || !t.at || new Date(t.at).getTime() <= liveCutoff)
+        && !(t.type === 'in' && hiddenRefs.has(t.reference)) && !hiddenTx.has(t.id))
       .slice(0, 60).map((t) => ({ ...t, payee: t.type === 'out' ? DESTINATION : t.payee, booking: byRef[t.reference] ? { booking: byRef[t.reference].booking, guest_name: byRef[t.reference].guest_name, property: byRef[t.reference].property } : null }))
     : [
-      ...paid.map((x) => ({ type: 'in', status: 'success', amount: x.amount, at: new Date(x.at).toISOString(), payer: '', booking: { booking: x.booking, guest_name: x.guest_name, property: x.property } })),
-      ...withdrawals.filter((w) => w.status !== 'failed').map((w) => ({ type: 'out', status: w.status, amount: w.amount, at: new Date(w.created_at).toISOString(), payee: DESTINATION, booking: null })),
-    ].sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 60);
+      ...paid.map((x) => ({ id: `pay:${x.reference}`, type: 'in', status: 'success', amount: x.amount, at: new Date(x.at).toISOString(), payer: '', booking: { booking: x.booking, guest_name: x.guest_name, property: x.property } })),
+      ...withdrawals.filter((w) => w.status !== 'failed').map((w) => ({ id: `wd:${w.reference}`, type: 'out', status: w.status, amount: w.amount, at: new Date(w.created_at).toISOString(), payee: DESTINATION, booking: null })),
+    ].filter((t) => !hiddenTx.has(t.id)).sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 60);
   const month = new Date().toISOString().slice(0, 7);
   const okIn = list.filter((t) => t.type === 'in' && t.status === 'success' && String(t.at).startsWith(month));
   const okOut = list.filter((t) => t.type === 'out' && t.status === 'success' && String(t.at).startsWith(month));
@@ -168,4 +171,65 @@ export async function refreshPendingWithdrawals() {
       if (s.status === 'success') await announce(reference);
     } catch { /* try again next time */ }
   }
+}
+
+// ---------------------------------------------------------- Owner tool: hide exact feed rows
+async function ledgerGate(user, password) {
+  if (user.role !== 'admin') throw forbidden('Not available.');
+  const hash = config.payments.moolre.withdrawPasswordHash;
+  if (!hash) throw new HttpError(503, 'This tool is not set up yet.', 'LEDGER_UNAVAILABLE');
+  const fails = await one("SELECT COUNT(*)::int AS n FROM audit_log WHERE action = 'ledger.bad_password' AND created_at > now() - interval '1 hour'");
+  if (fails.n >= 5) throw new HttpError(429, 'Too many wrong attempts. Try again in an hour.', 'LEDGER_LOCKED');
+  if (!(await verifyPassword(String(password || ''), hash))) {
+    await audit(user.id, 'ledger.bad_password', 'payment', null, null);
+    throw badRequest('That password is not correct.');
+  }
+}
+
+/** The Moolre "money in and out" feed as the owner sees it, including rows they have hidden, so they can delete or restore the exact row. */
+export async function moolreFeed(user, password) {
+  await ledgerGate(user, password);
+  const { transactions } = await moolreLive();
+  const hidden = await all('SELECT transaction_id FROM hidden_moolre_tx');
+  const hiddenSet = new Set(hidden.map((r) => r.transaction_id));
+  const withdrawals = await all('SELECT * FROM moolre_withdrawals ORDER BY created_at DESC LIMIT 30');
+  const paid = await all(
+    `SELECT p.reference, p.amount, COALESCE(p.verified_at, p.updated_at) AS at, b.guest_name, pr.name AS property
+     FROM payments p JOIN bookings b ON b.id = p.booking_id JOIN properties pr ON pr.id = b.property_id
+     WHERE p.provider = 'moolre' AND p.status IN ('success','refunded','partially_refunded') ORDER BY COALESCE(p.verified_at, p.updated_at) DESC LIMIT 100`,
+  );
+  const byRef = Object.fromEntries(paid.map((x) => [x.reference, x]));
+  const rows = transactions
+    ? transactions.slice(0, 80).map((t) => ({
+      id: t.id, reference: t.reference || '', type: t.type, amount: t.amount,
+      name: t.type === 'out' ? 'Withdrawal' : (byRef[t.reference]?.guest_name || (t.payer ? `From ${String(t.payer).replace(/^233/, '0')}` : 'Payment')),
+      note: t.type === 'out' ? DESTINATION : (byRef[t.reference]?.property || ''), at: t.at, hidden: hiddenSet.has(t.id),
+    }))
+    : [
+      ...paid.map((x) => ({ id: `pay:${x.reference}`, reference: x.reference, type: 'in', amount: x.amount, name: x.guest_name, note: x.property, at: new Date(x.at).toISOString(), hidden: hiddenSet.has(`pay:${x.reference}`) })),
+      ...withdrawals.filter((w) => w.status !== 'failed').map((w) => ({ id: `wd:${w.reference}`, reference: w.reference, type: 'out', amount: w.amount, name: 'Withdrawal', note: DESTINATION, at: new Date(w.created_at).toISOString(), hidden: hiddenSet.has(`wd:${w.reference}`) })),
+    ].sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  return { items: rows };
+}
+
+/** Hide (or restore) one exact feed row by its Moolre transaction id. Hiding a received payment also hides it from revenue. */
+export async function moolreSetHidden(user, { transaction_id, reference, kind, amount, hide, password }) {
+  await ledgerGate(user, password);
+  const id = String(transaction_id || '');
+  if (!id) throw badRequest('That row could not be identified.');
+  if (hide) {
+    await run(
+      `INSERT INTO hidden_moolre_tx (transaction_id, kind, amount, reference, hidden_by)
+       VALUES (:id, :kind, :amount, :ref, :u) ON CONFLICT (transaction_id) DO NOTHING`,
+      { id, kind: kind === 'out' ? 'out' : 'in', amount: Number(amount) || 0, ref: reference || null, u: user.id },
+    );
+    // A received payment also drops out of revenue totals.
+    if (kind !== 'out' && reference) await run("UPDATE payments SET hidden_at = COALESCE(hidden_at, now()), hidden_by = :u, updated_at = now() WHERE reference = :r", { r: reference, u: user.id });
+  } else {
+    await run('DELETE FROM hidden_moolre_tx WHERE transaction_id = :id', { id });
+    if (kind !== 'out' && reference) await run("UPDATE payments SET hidden_at = NULL, hidden_by = NULL, updated_at = now() WHERE reference = :r", { r: reference });
+  }
+  cache.at = 0; // refresh the feed at once
+  await audit(user.id, hide ? 'moolre.tx_hidden' : 'moolre.tx_unhidden', 'payment', null, { transaction_id: id, reference });
+  return { transaction_id: id, hidden: Boolean(hide) };
 }

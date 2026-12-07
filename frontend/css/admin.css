@@ -665,3 +665,7 @@ div.row { cursor: default; }
 /* Devices block inside the hidden ledger tool */
 .lg-dev { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--adm-line); }
 .lg-dev .pd { margin-top: 0; }
+
+/* Feed section inside the hidden tool */
+.lg-feed { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--adm-line); }
+.lg-fhead { margin-bottom: 4px; }

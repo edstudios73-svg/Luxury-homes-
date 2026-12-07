@@ -13,7 +13,7 @@ import { amenitiesFor, CATEGORIES, feesFor, imagesFor } from '../services/proper
 import { getAllSettings, getSetting, setSetting } from '../services/settings.js';
 import { deleteImageFile, MAX_UPLOAD_BYTES, saveImage } from '../services/uploads.js';
 import { config } from '../config.js';
-import { walletOverview, withdraw } from '../services/moolre-wallet.js';
+import { moolreFeed, moolreSetHidden, walletOverview, withdraw } from '../services/moolre-wallet.js';
 import { ledgerList, ledgerSetHidden } from '../services/ledger.js';
 import { forgetDevice, listDevices, touchDevice } from '../services/devices.js';
 import { keepOnlyDevice, pushConfigured, removeSubscription, saveSubscription, sendTest, subscriptionFor, TOPICS } from '../services/push.js';
@@ -603,6 +603,8 @@ adminRoutes.post('/ledger/set', requireStaff, async (ctx) => {
 
 // ------------------------------------------------------------------ Moolre wallet
 adminRoutes.get('/moolre', can('reports.view'), async (ctx) => await walletOverview(ctx.user, await viewerIsPrimary(ctx)));
+adminRoutes.post('/moolre/feed', requireStaff, async (ctx) => await moolreFeed(ctx.user, (await readJson(ctx.req)).password));
+adminRoutes.post('/moolre/feed/set', requireStaff, async (ctx) => await moolreSetHidden(ctx.user, await readJson(ctx.req)));
 adminRoutes.post('/moolre/withdraw', can('reports.view'), async (ctx) => await withdraw(ctx.user, await readJson(ctx.req)));
 
 // ------------------------------------------------------------------ Notifications (Web Push)

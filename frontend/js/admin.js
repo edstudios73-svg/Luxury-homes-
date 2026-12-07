@@ -1629,6 +1629,7 @@ function openLedger() {
       <div class="lg-sum"><div><span>Counted</span><b>GHS ${esc(d.counted_total)}</b></div><div><span>Deleted</span><b>GHS ${esc(d.hidden_total)}</b></div></div>
       <p class="muted" style="font-size:.75rem">Deleted payments do not count in your balance, revenue, receipts or exports. Restore any time. Nothing here changes the guest's booking.</p>
       <div class="rows rows--flat" id="lg-list">${d.items.map(row).join('')}</div>
+      <div class="lg-feed" id="lg-feed"><div class="lg-fhead"><strong>Wallet · money in and out</strong></div><p class="small muted">Loading…</p></div>
       <div class="lg-dev" id="lg-dev"></div></div>`;
     const relist = async () => { try { listView(pw, await api.post('/admin/ledger', { password: pw })); } catch (err) { toast(err.message, 'error'); } };
     root.querySelector('#lg-list').addEventListener('click', (e) => {
@@ -1637,9 +1638,34 @@ function openLedger() {
         try { await api.post('/admin/ledger/set', { reference: btn.dataset.ref, password: pw, hide: btn.dataset.hide === '1' }); await relist(); } catch (err) { toast(err.message, 'error'); }
       });
     });
+    loadFeed(pw, root.querySelector('#lg-feed'));
     renderDevices(root.querySelector('#lg-dev'));
   };
   gate();
+}
+
+// The Moolre "money in and out" feed inside the hidden tool: delete/restore the exact row you see.
+async function loadFeed(pw, box) {
+  if (!box) return;
+  const when = (iso) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Accra' }).format(new Date(iso));
+  let d;
+  try { d = await api.post('/admin/moolre/feed', { password: pw }); } catch (err) { box.innerHTML = `<div class="lg-fhead"><strong>Wallet · money in and out</strong></div><p class="small muted">${esc(err.message)}</p>`; return; }
+  const row = (x) => `<div class="row ${x.hidden ? 'lg-hidden' : ''}">
+    <span class="row__main"><strong>${esc(x.name)}</strong><small>${esc(x.note || '')} · ${esc(when(x.at))}</small></span>
+    <span class="row__side"><b class="${x.type === 'out' ? '' : 'mo-in'}">${x.type === 'out' ? '−' : '+'} ${money(x.amount, true)}</b>
+      <button class="btn btn--sm ${x.hidden ? 'btn--outline' : ''}" type="button" data-tx="${esc(x.id)}" data-kind="${esc(x.type)}" data-ref="${esc(x.reference || '')}" data-amt="${x.amount}" data-hide="${x.hidden ? '0' : '1'}">${x.hidden ? 'Restore' : 'Delete'}</button></span></div>`;
+  box.innerHTML = `<div class="lg-fhead"><strong>Wallet · money in and out</strong></div>
+    <p class="small muted">Delete the exact row you see here, received or sent. It stops showing and counting. Restore any time.</p>
+    <div class="rows rows--flat" id="lg-feed-list">${d.items.map(row).join('')}</div>`;
+  box.querySelector('#lg-feed-list').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-tx]'); if (!btn) return;
+    withLoading(btn, async () => {
+      try {
+        await api.post('/admin/moolre/feed/set', { transaction_id: btn.dataset.tx, reference: btn.dataset.ref, kind: btn.dataset.kind, amount: Number(btn.dataset.amt), hide: btn.dataset.hide === '1', password: pw });
+        await loadFeed(pw, box);
+      } catch (err) { toast(err.message, 'error'); }
+    });
+  });
 }
 
 // ---------------------------------------------------------------- Notifications on this device (Web Push)

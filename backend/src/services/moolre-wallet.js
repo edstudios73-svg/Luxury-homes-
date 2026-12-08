@@ -50,7 +50,8 @@ export async function walletOverview(user, isPrimary = true) {
   const withdrawals = await all(`SELECT w.*, u.full_name AS by_name FROM moolre_withdrawals w LEFT JOIN users u ON u.id = w.created_by ORDER BY w.created_at DESC LIMIT 30`);
   const list = transactions
     ? transactions
-      .filter((t) => (t.type === 'out' || !t.at || new Date(t.at).getTime() <= liveCutoff)
+      .filter((t) => t.status !== 'failed'
+        && (t.type === 'out' || !t.at || new Date(t.at).getTime() <= liveCutoff)
         && !(t.type === 'in' && hiddenRefs.has(t.reference)) && !hiddenTx.has(t.id))
       .slice(0, 60).map((t) => ({ ...t, payee: t.type === 'out' ? DESTINATION : t.payee, booking: byRef[t.reference] ? { booking: byRef[t.reference].booking, guest_name: byRef[t.reference].guest_name, property: byRef[t.reference].property } : null }))
     : [
@@ -200,7 +201,7 @@ export async function moolreFeed(user, password) {
   );
   const byRef = Object.fromEntries(paid.map((x) => [x.reference, x]));
   const rows = transactions
-    ? transactions.slice(0, 80).map((t) => ({
+    ? transactions.filter((t) => t.status !== 'failed').slice(0, 80).map((t) => ({
       id: t.id, reference: t.reference || '', type: t.type, amount: t.amount,
       name: t.type === 'out' ? 'Withdrawal' : (byRef[t.reference]?.guest_name || (t.payer ? `From ${String(t.payer).replace(/^233/, '0')}` : 'Payment')),
       note: t.type === 'out' ? DESTINATION : (byRef[t.reference]?.property || ''), at: t.at, hidden: hiddenSet.has(t.id),

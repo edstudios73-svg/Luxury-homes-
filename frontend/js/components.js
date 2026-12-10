@@ -4,22 +4,31 @@ import { esc, icon, money, plural, safeUrl } from './utils.js';
 // Site photos (/assets/images/library|residences/...) ship as WebP plus a 720px phone copy in sm/.
 const SITE_PHOTO = /^(\/assets\/images\/(?:library|residences\/[\w-]+)\/)([\w.-]+)\.jpg$/;
 
-/** WebP source for a site photo (about 40% lighter); other URLs pass through unchanged. */
+// Uploaded property photos (Supabase Storage, served full-size) are resized and converted to WebP on
+// the fly by Netlify's Image CDN, so cards and galleries download small images instead of 1–3 MB JPEGs.
+const nfImage = (url, w) => `/.netlify/images?url=${encodeURIComponent(url)}&w=${w}&fm=webp&q=72&fit=cover`;
+const isRemote = (url) => /^https?:\/\//i.test(url);
+
+/** Lighter source for a photo: WebP for site photos, a resized Netlify image for uploads. */
 export function photoUrl(url, { small = false } = {}) {
   const safe = safeUrl(url);
   const m = safe.match(SITE_PHOTO);
-  return m ? `${m[1]}${small ? 'sm/' : ''}${m[2]}.webp` : safe;
+  if (m) return `${m[1]}${small ? 'sm/' : ''}${m[2]}.webp`;
+  if (isRemote(safe)) return nfImage(safe, small ? 480 : 960);
+  return safe;
 }
 
-/** srcset attribute (phone + full size) for a site photo, or '' for other images. */
+/** srcset attribute (phone + full size) for a site photo or an uploaded photo, or '' otherwise. */
 export function photoSrcset(url, sizes = '100vw') {
   const safe = safeUrl(url);
-  return SITE_PHOTO.test(safe) ? ` srcset="${esc(photoUrl(safe, { small: true }))} 800w, ${esc(photoUrl(safe))} 1400w" sizes="${sizes}"` : '';
+  if (SITE_PHOTO.test(safe)) return ` srcset="${esc(photoUrl(safe, { small: true }))} 800w, ${esc(photoUrl(safe))} 1400w" sizes="${sizes}"`;
+  if (isRemote(safe)) return ` srcset="${esc(nfImage(safe, 480))} 480w, ${esc(nfImage(safe, 960))} 960w, ${esc(nfImage(safe, 1400))} 1400w" sizes="${sizes}"`;
+  return '';
 }
 
 /** <img> using the WebP and phone-sized variants when they exist. */
 export function responsiveImg(img, { eager = false, sizes = '100vw', cls = '' } = {}) {
-  return `<img class="${cls}" src="${esc(photoUrl(img.url))}"${photoSrcset(img.url, sizes)} alt="${esc(img.alt)}" loading="eager" fetchpriority="${eager ? 'high' : 'low'}" decoding="async" width="800" height="580">`;
+  return `<img class="${cls}" src="${esc(photoUrl(img.url))}"${photoSrcset(img.url, sizes)} alt="${esc(img.alt)}" loading="${eager ? 'eager' : 'lazy'}" fetchpriority="${eager ? 'high' : 'low'}" decoding="async" width="800" height="580">`;
 }
 
 /** Property card: photo, price, name, location, specs and two actions (view, reserve). */

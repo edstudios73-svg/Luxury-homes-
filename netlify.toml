@@ -9,6 +9,11 @@
 [build.environment]
   NODE_VERSION = "22"
 
+# Allow Netlify's Image CDN to fetch and optimise uploaded property photos from Supabase Storage,
+# so /.netlify/images?url=<supabase url> serves a resized WebP instead of the full-size original.
+[images]
+  remote_images = ["https://pzdjluwoulizinzvlukx.supabase.co/storage/v1/object/public/.*"]
+
 [functions]
   # Use @vercel/nft (the same tracer Vercel uses) instead of esbuild, so import.meta.url paths and the
   # bundled .sql / .html / og files resolve exactly as they do on Vercel today.

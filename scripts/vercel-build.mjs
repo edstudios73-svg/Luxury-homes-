@@ -76,7 +76,11 @@ const pages = {
   '404.html': '404.html',
 };
 // Absolute URLs for canonical links and social previews (Open Graph / Twitter cards).
-const siteUrl = (process.env.APP_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : '')).replace(/\/$/, '');
+const siteUrl = (process.env.APP_URL
+  || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : '')
+  || process.env.URL            // Netlify: the site's primary URL
+  || process.env.DEPLOY_PRIME_URL // Netlify: this deploy's URL
+  || '').replace(/\/$/, '');
 if (!siteUrl) console.warn('APP_URL is not set: social previews will use relative URLs.');
 for (const [from, to] of Object.entries(pages)) {
   const raw = fs.readFileSync(path.join(src, 'pages', from), 'utf8');

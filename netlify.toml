@@ -1,0 +1,80 @@
+# Netlify configuration for Aurelia Residence (static frontend + Node API).
+# The static site is built into ./public; the API and the server-rendered pages run as a Node function
+# (netlify/functions/api.mjs). See also vercel.json — Netlify mirrors the same routing.
+
+[build]
+  command = "node scripts/vercel-build.mjs"
+  publish = "public"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+[functions]
+  # Use @vercel/nft (the same tracer Vercel uses) instead of esbuild, so import.meta.url paths and the
+  # bundled .sql / .html / og files resolve exactly as they do on Vercel today.
+  node_bundler = "nft"
+  # Non-JS files the API function reads at runtime (migrations run on cold start; pages are rendered for
+  # social previews; og images are embedded). JS imports are traced automatically.
+  included_files = [
+    "supabase/migrations/**",
+    "frontend/pages/**",
+    "frontend/assets/og/**",
+  ]
+
+# ---- Redirects / rewrites (order matters; first match wins) --------------------------------------
+# Legacy paths.
+[[redirects]]
+  from = "/properties"
+  to = "/residences"
+  status = 301
+
+[[redirects]]
+  from = "/dashboard"
+  to = "/bookings"
+  status = 302
+
+# Guest checkout link: /checkout/<reference> is served by the static checkout page (it reads the
+# reference from the URL on the client). Mirrors the Vercel rewrite.
+[[redirects]]
+  from = "/checkout/*"
+  to = "/checkout.html"
+  status = 200
+
+# ---- Security headers (mirrors vercel.json) ------------------------------------------------------
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    X-Frame-Options = "DENY"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()"
+    Cross-Origin-Opener-Policy = "same-origin"
+    Strict-Transport-Security = "max-age=31536000; includeSubDomains"
+    X-Permitted-Cross-Domain-Policies = "none"
+    Origin-Agent-Cluster = "?1"
+    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://pzdjluwoulizinzvlukx.supabase.co; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'; manifest-src 'self'; worker-src 'self'; upgrade-insecure-requests"
+
+[[headers]]
+  for = "/v/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=2592000, stale-while-revalidate=86400"
+
+[[headers]]
+  for = "/css/*"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
+
+[[headers]]
+  for = "/js/*"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
+
+[[headers]]
+  for = "/site.webmanifest"
+  [headers.values]
+    Content-Type = "application/manifest+json"

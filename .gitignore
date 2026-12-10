@@ -1,5 +1,6 @@
 .DS_Store
 .vercel/
+.netlify/
 backend/.env
 backend/data/
 node_modules/

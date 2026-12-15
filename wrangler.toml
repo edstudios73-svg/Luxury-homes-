@@ -1,0 +1,38 @@
+name = "aurelia-residence"
+main = "src/worker.mjs"
+compatibility_date = "2025-05-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Build the bundled page templates (for SSR without a filesystem) and the static site into ./public.
+[build]
+command = "node scripts/build-worker-pages.mjs && node scripts/vercel-build.mjs"
+
+# Static site (/, /css, /js, /assets, …) is served directly from ./public. The SSR and API routes run
+# the Worker first so /residences and /properties/:slug are rendered with live data.
+[assets]
+directory = "./public"
+run_worker_first = ["/api/*", "/residences", "/residences/", "/properties/*"]
+
+# Postgres (Supabase) reached through Hyperdrive. The id is filled in after the Hyperdrive config is
+# created with the Cloudflare token.
+[[hyperdrive]]
+binding = "HYPERDRIVE"
+id = "PLACEHOLDER_HYPERDRIVE_ID"
+
+# Daily maintenance: release expired holds, complete finished stays (replaces the Vercel cron).
+[triggers]
+crons = ["17 3 * * *"]
+
+# Non-secret configuration and public keys only. Real secrets are set with `wrangler secret put`.
+[vars]
+NODE_ENV = "production"
+APP_URL = "https://aurelia-residence.workers.dev"
+TRUST_PROXY = "1"
+PAYMENT_PROVIDER = "moolre"
+EMAIL_PROVIDER = "log"
+DATABASE_POOL_SIZE = "5"
+SUPABASE_URL = "https://pzdjluwoulizinzvlukx.supabase.co"
+SUPABASE_STORAGE_BUCKET = "property-images"
+PAYSTACK_PUBLIC_KEY = "pk_test_962ab1da69c6546d5ff5a90eb86ae67f855a59de"
+MOOLRE_PUBLIC_KEY = "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJ1c2VyaWQiOjExMTcxMSwid2FsbGV0aWQiOiI3ODk2NiIsImV4cCI6MTk1NjUyNzk5OX0.HcJOH-5Dy4kC1EMsCBKL9-O2PwCBur-Asr_pYC1UUjI"
+VAPID_PUBLIC_KEY = "BPKT_sBjWXMfrxviIxWBQyVlm1Ba50H_r_D5qtGwnVBs2eaV85GvnaZG_TtBuUZEmdTxYUaON67z66Xzxbqx6Ps"

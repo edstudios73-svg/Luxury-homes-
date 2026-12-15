@@ -5,3 +5,8 @@ backend/.env
 backend/data/
 node_modules/
 public/
+
+# Cloudflare Workers build output
+dist/
+.wrangler/
+backend/src/generated/

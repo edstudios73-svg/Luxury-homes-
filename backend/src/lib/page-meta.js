@@ -9,6 +9,12 @@ import { CATALOGUE_PAGE_SIZE, CATEGORIES, defaultCatalogue, findPublishedBySlug,
 const pagesDir = path.join(config.frontendRoot, 'pages');
 const cache = new Map();
 
+// On runtimes without a readable filesystem (e.g. Cloudflare Workers), the page templates are bundled
+// at build time and seeded into the cache up front, so pageHtml() never calls fs.readFileSync.
+export function primePages(map) {
+  for (const [file, raw] of Object.entries(map || {})) cache.set(file, raw);
+}
+
 const escAttr = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const absolute = (url, site) => (/^https?:\/\//.test(url) ? url : `${site}${url.startsWith('/') ? '' : '/'}${url}`);
 

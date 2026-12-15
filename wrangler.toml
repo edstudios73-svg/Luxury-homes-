@@ -26,7 +26,7 @@ crons = ["17 3 * * *"]
 # Non-secret configuration and public keys only. Real secrets are set with `wrangler secret put`.
 [vars]
 NODE_ENV = "production"
-APP_URL = "https://aurelia-residence.workers.dev"
+APP_URL = "https://aurelia-residence.baidenzstudioz.workers.dev"
 TRUST_PROXY = "1"
 PAYMENT_PROVIDER = "moolre"
 EMAIL_PROVIDER = "log"

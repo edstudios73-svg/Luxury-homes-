@@ -89,7 +89,10 @@ export function resetRateLimits() {
   buckets.clear();
 }
 
-setInterval(() => {
+// Periodically evict expired rate-limit buckets. On Node, unref() so the timer never keeps the
+// process alive; on Cloudflare Workers the timer handle is a plain number with no unref().
+const _sweep = setInterval(() => {
   const now = Date.now();
   for (const [k, b] of buckets) if (b.resetAt <= now) buckets.delete(k);
-}, 60_000).unref();
+}, 60_000);
+if (_sweep && typeof _sweep.unref === 'function') _sweep.unref();

@@ -76,7 +76,12 @@ export async function initDb() {
     await client.query('select pg_advisory_xact_lock(727274)');
     await client.query('create table if not exists schema_migrations (version text primary key, applied_at timestamptz not null default now())');
     const done = new Set((await client.query('select version from schema_migrations')).rows.map((r) => r.version));
-    const files = fs.existsSync(config.migrationsDir) ? fs.readdirSync(config.migrationsDir).filter((f) => f.endsWith('.sql')).sort() : [];
+    // No filesystem on Cloudflare Workers: skip migration scanning there (the Supabase database is
+    // already migrated by the primary deployment; cold starts just connect and serve).
+    let files = [];
+    try {
+      if (fs.existsSync(config.migrationsDir)) files = fs.readdirSync(config.migrationsDir).filter((f) => f.endsWith('.sql')).sort();
+    } catch { files = []; }
     for (const file of files) {
       const version = file.replace(/\.sql$/, '');
       if (done.has(version)) continue;

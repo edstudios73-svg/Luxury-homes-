@@ -28,5 +28,7 @@ export async function runMaintenance() {
 
 export async function startJobs(intervalMs = 60_000) {
   await runMaintenance();
-  return setInterval(runMaintenance, intervalMs).unref();
+  const t = setInterval(runMaintenance, intervalMs);
+  if (t && typeof t.unref === 'function') t.unref();
+  return t;
 }

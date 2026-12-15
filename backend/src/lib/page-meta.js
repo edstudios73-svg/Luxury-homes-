@@ -50,8 +50,10 @@ export async function residencesPageHtml(siteUrl = config.appUrl) {
 export function pageHtml(file, siteUrl = config.appUrl) {
   let raw = cache.get(file);
   if (raw === undefined) {
-    raw = fs.readFileSync(path.join(pagesDir, file), 'utf8');
-    if (config.isProduction) cache.set(file, raw);
+    // On Cloudflare Workers the cache is primed from the bundle, so this fs fallback is never hit;
+    // guard it anyway so an unexpected miss degrades instead of throwing.
+    try { raw = fs.readFileSync(path.join(pagesDir, file), 'utf8'); } catch { raw = ''; }
+    if (config.isProduction && raw) cache.set(file, raw);
   }
   return raw.replaceAll('__SITE_URL__', siteUrl);
 }
@@ -85,7 +87,8 @@ export async function propertyPageHtml(slug, siteUrl = config.appUrl) {
   const description = `${p.summary || `${kind} in ${p.area}, ${p.city}.`} ${p.bedrooms} bedroom${p.bedrooms === 1 ? '' : 's'}, sleeps ${p.max_guests}. From ${price} per night. Book instantly.`.trim();
   const url = `${siteUrl}/properties/${p.slug}`;
   const card = path.join(config.frontendRoot, 'assets', 'og', `${p.slug}.jpg`);
-  const hasCard = fs.existsSync(card);
+  let hasCard = false;
+  try { hasCard = fs.existsSync(card); } catch { hasCard = false; }
   // Card order: the admin-drawn card (newest), the hand-made card, then the plain cover photo.
   const branded = Boolean(p.og_image_url) || hasCard;
   const image = p.og_image_url ? absolute(p.og_image_url, siteUrl)

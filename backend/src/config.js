@@ -4,7 +4,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const backendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// On Node (local, Vercel, Netlify) this resolves to the backend directory. In the bundled
+// Cloudflare Worker there is no module URL or filesystem, so fall back to a placeholder — the
+// filesystem-derived paths below are never used at runtime there (page templates are primed
+// from the bundle, migrations are not run on request).
+let backendRoot;
+try {
+  backendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+} catch {
+  backendRoot = '/';
+}
 
 function loadDotEnv(file) {
   if (!fs.existsSync(file)) return;
@@ -22,7 +31,7 @@ function loadDotEnv(file) {
   }
 }
 
-loadDotEnv(path.join(backendRoot, '.env'));
+try { loadDotEnv(path.join(backendRoot, '.env')); } catch { /* no filesystem (e.g. Cloudflare Workers) */ }
 
 const env = process.env;
 const resolveFromBackend = (p) => (path.isAbsolute(p) ? p : path.resolve(backendRoot, p));

@@ -99,12 +99,155 @@ function makeNodeRes(resolve) {
 
 export default {
   async fetch(request, env, ctx) {
+    // TEMP DB diagnostic: brute-force host/port/ssl combinations and report which connects.
+    if (new URL(request.url).pathname === '/__dbdiag') {
+      for (const [k, v] of Object.entries(env)) if (typeof v === 'string') process.env[k] = v;
+      const probe = new URL(request.url).searchParams.get('probe');
+      if (probe === 'net') {
+        // Raw TCP + manual Postgres SSLRequest to see if TCP works and the server offers SSL.
+        const { connect } = await import('cloudflare:sockets');
+        const report = [];
+        for (const [host, port] of [['aws-1-eu-west-1.pooler.supabase.com', 6543], ['aws-1-eu-west-1.pooler.supabase.com', 5432]]) {
+          const t0 = Date.now();
+          try {
+            const sock = connect({ hostname: host, port }, { secureTransport: 'starttls', allowHalfOpen: false });
+            await Promise.race([sock.opened, new Promise((_, r) => setTimeout(() => r(new Error('open-timeout')), 5000))]);
+            const w = sock.writable.getWriter();
+            await w.write(new Uint8Array([0, 0, 0, 8, 0x04, 0xd2, 0x16, 0x2f]));   // SSLRequest
+            const rd = sock.readable.getReader();
+            const { value } = await Promise.race([rd.read(), new Promise((_, r) => setTimeout(() => r(new Error('read-timeout')), 5000))]);
+            report.push({ host, port, ok: true, ms: Date.now() - t0, sslByte: value ? String.fromCharCode(value[0]) : null });
+            try { await sock.close(); } catch {}
+          } catch (err) {
+            report.push({ host, port, ok: false, ms: Date.now() - t0, err: String(err?.message || err) });
+          }
+        }
+        // Also confirm plain HTTPS outbound works from the worker.
+        void 0;
+        // (fallthrough to https check below)
+      }
+      if (probe === 'tls') {
+        const { connect } = await import('cloudflare:sockets');
+        const user = (process.env.DATABASE_URL.match(/\/\/([^:]+):/) || [])[1] || '';
+        const startup = () => {
+          const payload = `user\0${user}\0database\0postgres\0\0`;
+          const buf = new Uint8Array(8 + payload.length);
+          const dv = new DataView(buf.buffer);
+          dv.setInt32(0, buf.length); dv.setInt32(4, 196608);
+          for (let i = 0; i < payload.length; i++) buf[8 + i] = payload.charCodeAt(i);
+          return buf;
+        };
+        const tryEndpoint = async (host, port) => {
+          const t0 = Date.now();
+          try {
+            const sock = connect({ hostname: host, port }, { secureTransport: 'starttls', allowHalfOpen: false });
+            await sock.opened;
+            let w = sock.writable.getWriter();
+            await w.write(new Uint8Array([0, 0, 0, 8, 0x04, 0xd2, 0x16, 0x2f]));
+            let rd = sock.readable.getReader();
+            await rd.read();                 // 'S'
+            w.releaseLock(); rd.releaseLock();
+            const tls = sock.startTls({ expectedServerHostname: host });
+            await Promise.race([tls.opened, new Promise((_, r) => setTimeout(() => r(new Error('tls-open-timeout')), 6000))]);
+            const w2 = tls.writable.getWriter();
+            await w2.write(startup());
+            const rd2 = tls.readable.getReader();
+            const reads = [];
+            for (let k = 0; k < 2; k++) {
+              const res = await Promise.race([rd2.read(), new Promise((rr) => setTimeout(() => rr({ timeout: true }), 4000))]);
+              if (res.timeout) { reads.push('TIMEOUT'); break; }
+              if (res.done) { reads.push('CLOSED'); break; }
+              const v = res.value || new Uint8Array();
+              reads.push(`type=${v.length ? String.fromCharCode(v[0]) : '?'} len=${v.length}`);
+            }
+            try { await tls.close(); } catch {}
+            return { host, port, ok: true, ms: Date.now() - t0, reads };
+          } catch (err) {
+            return { host, port, ok: false, ms: Date.now() - t0, err: String(err?.message || err) };
+          }
+        };
+        const results = [];
+        for (const host of ['aws-1-eu-west-1.pooler.supabase.com', 'aws-0-eu-west-1.pooler.supabase.com'])
+          for (const port of [6543, 5432]) results.push(await tryEndpoint(host, port));
+        return new Response(JSON.stringify({ probe: 'tls', user, results }, null, 2), { headers: { 'content-type': 'application/json' } });
+      }
+      if (probe === 'regions') {
+        const { connect } = await import('cloudflare:sockets');
+        const user = (process.env.DATABASE_URL.match(/\/\/([^:]+):/) || [])[1] || '';
+        const startup = () => {
+          const payload = `user\0${user}\0database\0postgres\0\0`;
+          const buf = new Uint8Array(8 + payload.length);
+          const dv = new DataView(buf.buffer);
+          dv.setInt32(0, buf.length); dv.setInt32(4, 196608);
+          for (let i = 0; i < payload.length; i++) buf[8 + i] = payload.charCodeAt(i);
+          return buf;
+        };
+        const test = async (host) => {
+          try {
+            const sock = connect({ hostname: host, port: 5432 }, { secureTransport: 'starttls', allowHalfOpen: false });
+            await Promise.race([sock.opened, new Promise((_, r) => setTimeout(() => r(new Error('to')), 4000))]);
+            const w = sock.writable.getWriter(); await w.write(new Uint8Array([0,0,0,8,0x04,0xd2,0x16,0x2f]));
+            const rd = sock.readable.getReader(); await rd.read(); w.releaseLock(); rd.releaseLock();
+            const tls = sock.startTls({ expectedServerHostname: host });
+            await Promise.race([tls.opened, new Promise((_, r) => setTimeout(() => r(new Error('to')), 4000))]);
+            const w2 = tls.writable.getWriter(); await w2.write(startup());
+            const rd2 = tls.readable.getReader();
+            const res = await Promise.race([rd2.read(), new Promise((rr) => setTimeout(() => rr({ timeout: true }), 4000))]);
+            try { await tls.close(); } catch {}
+            if (res.timeout) return 'TIMEOUT';
+            if (res.done) return 'CLOSED';
+            const v = res.value || new Uint8Array();
+            return `GOT type=${v.length ? String.fromCharCode(v[0]) : '?'}`;
+          } catch (e) { return 'ERR ' + String(e?.message || e).slice(0, 40); }
+        };
+        const regions = ['us-east-1','us-east-2','us-west-1','us-west-2','eu-west-1','eu-west-2','eu-west-3','eu-central-1','eu-central-2','eu-north-1','ap-southeast-1','ap-southeast-2','ap-south-1','ap-northeast-1','ap-northeast-2','sa-east-1','ca-central-1'];
+        const only = new URL(request.url).searchParams.get('prefix') || '';   // e.g. aws-0 or aws-1 to halve the scan
+        const all = {};
+        for (const r of regions) {
+          for (const p of ['aws-0', 'aws-1']) {
+            if (only && p !== only) continue;
+            const host = `${p}-${r}.pooler.supabase.com`;
+            all[host] = await test(host);      // sequential: Workers caps concurrent TCP connections
+          }
+        }
+        const found = Object.fromEntries(Object.entries(all).filter(([, v]) => !/CLOSED|ERR|TIMEOUT/.test(v)));
+        return new Response(JSON.stringify({ probe: 'regions', user, found, all }, null, 2), { headers: { 'content-type': 'application/json' } });
+      }
+      if (probe === 'net') {
+        let https = 'n/a';
+        try { const r = await fetch(process.env.SUPABASE_URL + '/rest/v1/', { headers: { apikey: process.env.SUPABASE_SECRET_KEY || '' } }); https = 'HTTP ' + r.status; } catch (e) { https = 'ERR ' + String(e?.message || e); }
+        return new Response(JSON.stringify({ probe: 'net', report, httpsOutbound: https }, null, 2), { headers: { 'content-type': 'application/json' } });
+      }
+      const pg = (await import('pg')).default;
+      const base = process.env.DATABASE_URL;                 // postgresql://user:pass@HOST:PORT/db
+      const m = /^(\w+):\/\/([^:]+):([^@]+)@([^:/]+):(\d+)\/(.+)$/.exec(base) || [];
+      const [, , user, pass, origHost, , dbname] = m;
+      const hosts = ['aws-1-eu-west-1.pooler.supabase.com', 'aws-0-eu-west-1.pooler.supabase.com'];
+      const ports = ['6543', '5432'];
+      const out = [];
+      for (const host of hosts) for (const port of ports) {
+        const cfg = { host, port: Number(port), user, password: pass, database: dbname, ssl: { rejectUnauthorized: false }, connectionTimeoutMillis: 6000, query_timeout: 6000 };
+        const client = new pg.Client(cfg);
+        const t0 = Date.now();
+        try {
+          await Promise.race([client.connect(), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout 7s')), 7000))]);
+          const r = await client.query('select 1 as ok');
+          out.push({ host, port, ok: true, ms: Date.now() - t0, rows: r.rows });
+          try { await client.end(); } catch {}
+          break;
+        } catch (err) {
+          out.push({ host, port, ok: false, ms: Date.now() - t0, name: err?.name, message: String(err?.message).slice(0, 160), code: err?.code });
+          try { await client.end(); } catch {}
+        }
+      }
+      return new Response(JSON.stringify({ user: user || null, db: dbname || null, origHost: origHost || null, results: out }, null, 2), { headers: { 'content-type': 'application/json' } });
+    }
     let handler;
     try {
       handler = await boot(env);
     } catch (err) {
       console.error('[worker boot]', err && err.stack ? err.stack : err);
-      return new Response(JSON.stringify({ error: { code: 'SERVER_ERROR', message: 'The service is starting up. Please try again shortly.' } }), { status: 503, headers: { 'content-type': 'application/json; charset=utf-8' } });
+      return new Response(JSON.stringify({ error: { code: 'SERVER_ERROR', message: 'The service is starting up. Please try again shortly.', debug: String(err && err.stack ? err.stack : err).slice(0,1400) } }), { status: 503, headers: { 'content-type': 'application/json; charset=utf-8' } });
     }
 
     // Let the app's keepAlive() hook extend the request for background work (e.g. Paystack/Moolre polling).

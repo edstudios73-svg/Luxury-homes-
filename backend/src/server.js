@@ -92,7 +92,11 @@ function sendHtml(res, status, html) {
 }
 
 function notFoundPage(res) {
-  if (fs.existsSync(path.join(PAGES_DIR, '404.html')) && !res.headersSent) return sendHtml(res, 404, pageHtml('404.html'));
+  if (res.headersSent) return;
+  // pageHtml() serves the primed template on Workers and reads from disk on Node; empty means absent.
+  let html = '';
+  try { html = pageHtml('404.html'); } catch { html = ''; }
+  if (html) return sendHtml(res, 404, html);
   sendText(res, 404, 'Not found');
 }
 

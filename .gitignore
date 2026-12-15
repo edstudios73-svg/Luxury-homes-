@@ -10,3 +10,7 @@ public/
 dist/
 .wrangler/
 backend/src/generated/
+
+# Local Cloudflare credentials (never commit)
+CLOUDFLARE_SECRETS.txt
+.cloudflare

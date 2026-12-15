@@ -16,10 +16,13 @@ let appReady;
 function boot(env) {
   appReady ??= (async () => {
     for (const [k, v] of Object.entries(env)) if (typeof v === 'string') process.env[k] = v;
-    // Hyperdrive gives a local pooled connection string; the Worker→origin TLS is handled by Hyperdrive,
-    // so the pg client itself must not use SSL.
-    if (env.HYPERDRIVE && env.HYPERDRIVE.connectionString) process.env.DATABASE_URL = env.HYPERDRIVE.connectionString;
-    process.env.DATABASE_SSL = '0';
+    if (env.HYPERDRIVE && env.HYPERDRIVE.connectionString) {
+      // Hyperdrive gives a local pooled connection string; it handles the TLS to the origin, so the
+      // pg client itself must not use SSL.
+      process.env.DATABASE_URL = env.HYPERDRIVE.connectionString;
+      process.env.DATABASE_SSL = '0';
+    }
+    // Otherwise DATABASE_URL comes straight from the secret; config.js auto-enables SSL for Supabase.
     if (!process.env.DATABASE_POOL_SIZE) process.env.DATABASE_POOL_SIZE = '5';
 
     const [{ default: handler }, { primePages }, { default: pageBundle }] = await Promise.all([

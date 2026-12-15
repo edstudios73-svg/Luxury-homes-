@@ -13,11 +13,11 @@ command = "node scripts/build-worker-pages.mjs && node scripts/vercel-build.mjs"
 directory = "./public"
 run_worker_first = ["/api/*", "/residences", "/residences/", "/properties/*"]
 
-# Postgres (Supabase) reached through Hyperdrive. The id is filled in after the Hyperdrive config is
-# created with the Cloudflare token.
-[[hyperdrive]]
-binding = "HYPERDRIVE"
-id = "PLACEHOLDER_HYPERDRIVE_ID"
+# Postgres (Supabase): connecting directly to the Supabase connection pooler via DATABASE_URL (secret).
+# If a Hyperdrive config is added later, uncomment this block and the Worker will prefer it.
+# [[hyperdrive]]
+# binding = "HYPERDRIVE"
+# id = "YOUR_HYPERDRIVE_ID"
 
 # Daily maintenance: release expired holds, complete finished stays (replaces the Vercel cron).
 [triggers]

@@ -72,7 +72,7 @@ export default async function handler(req, res) {
     await ensureReady();
   } catch (err) {
     console.error('[api] database initialisation failed:', err.message);
-    return sendJson(res, 503, { error: { code: 'DATABASE_UNAVAILABLE', message: 'The booking service is temporarily unavailable. Please try again shortly.', debug: String(err && err.stack ? err.stack : err).slice(0, 1400) } });
+    return sendJson(res, 503, { error: { code: 'DATABASE_UNAVAILABLE', message: 'The booking service is temporarily unavailable. Please try again shortly.' } });
   }
 
   // Vercel Cron: GET /api/cron/maintenance with Authorization: Bearer $CRON_SECRET

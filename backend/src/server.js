@@ -155,7 +155,7 @@ export async function handleApi(req, res, url) {
   }
 }
 
-async function handleStatic(req, res, url) {
+export async function handleStatic(req, res, url) {
   if (!['GET', 'HEAD'].includes(req.method)) return sendText(res, 405, 'Method not allowed');
   let pathname;
   try { pathname = decodeURIComponent(url.pathname); } catch { return notFoundPage(res); }

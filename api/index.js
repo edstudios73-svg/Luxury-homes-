@@ -8,7 +8,7 @@ import { initDb, one, run } from '../backend/src/db/index.js';
 import { readJson, sendJson } from '../backend/src/lib/http.js';
 import { hashPassword, safeEqual } from '../backend/src/lib/security.js';
 import { propertyPageHtml, residencesPageHtml } from '../backend/src/lib/page-meta.js';
-import { handleApi } from '../backend/src/server.js';
+import { handleApi, handleStatic } from '../backend/src/server.js';
 import { runMaintenance } from '../backend/src/services/jobs.js';
 
 let ready;
@@ -120,6 +120,21 @@ export default async function handler(req, res) {
     // Keep the function alive until the background work finishes. Without this, Vercel pauses the
     // function as soon as the response is sent and the Paystack calls time out.
     keepAlive(job);
+  }
+  // API calls go to the API router; everything else (pages, redirects, and dynamic SSR routes with no
+  // static file such as /checkout/<reference>, /dashboard, /properties) is served like the standalone
+  // server. Static assets (/, /css, /js, /assets, built HTML pages) are served by the host before the
+  // request ever reaches this handler.
+  if (!url.pathname.startsWith('/api/')) {
+    try {
+      return await handleStatic(req, res, url);
+    } catch (err) {
+      console.error('[static]', err);
+      if (!res.headersSent && !res.writableEnded) {
+        return sendJson(res, 500, { error: { code: 'SERVER_ERROR', message: 'Something went wrong on our side. Please try again.' } });
+      }
+      return;
+    }
   }
   return handleApi(req, res, url);
 }

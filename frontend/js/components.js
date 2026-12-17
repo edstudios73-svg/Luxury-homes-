@@ -4,25 +4,21 @@ import { esc, icon, money, plural, safeUrl } from './utils.js';
 // Site photos (/assets/images/library|residences/...) ship as WebP plus a 720px phone copy in sm/.
 const SITE_PHOTO = /^(\/assets\/images\/(?:library|residences\/[\w-]+)\/)([\w.-]+)\.jpg$/;
 
-// Uploaded property photos (Supabase Storage, served full-size) are resized and converted to WebP on
-// the fly by Netlify's Image CDN, so cards and galleries download small images instead of 1–3 MB JPEGs.
-const nfImage = (url, w) => `/.netlify/images?url=${encodeURIComponent(url)}&w=${w}&fm=webp&q=72&fit=cover`;
-const isRemote = (url) => /^https?:\/\//i.test(url);
+// Uploaded property photos live in Supabase Storage. They are served directly (the host runtime has no
+// on-the-fly image resizing here), so remote photos keep their original URL rather than a CDN wrapper.
 
-/** Lighter source for a photo: WebP for site photos, a resized Netlify image for uploads. */
+/** Lighter source for a photo: WebP variant for bundled site photos; uploaded photos served as-is. */
 export function photoUrl(url, { small = false } = {}) {
   const safe = safeUrl(url);
   const m = safe.match(SITE_PHOTO);
   if (m) return `${m[1]}${small ? 'sm/' : ''}${m[2]}.webp`;
-  if (isRemote(safe)) return nfImage(safe, small ? 480 : 960);
   return safe;
 }
 
-/** srcset attribute (phone + full size) for a site photo or an uploaded photo, or '' otherwise. */
+/** srcset attribute (phone + full size) for a bundled site photo; '' for uploads (no resized variants). */
 export function photoSrcset(url, sizes = '100vw') {
   const safe = safeUrl(url);
   if (SITE_PHOTO.test(safe)) return ` srcset="${esc(photoUrl(safe, { small: true }))} 800w, ${esc(photoUrl(safe))} 1400w" sizes="${sizes}"`;
-  if (isRemote(safe)) return ` srcset="${esc(nfImage(safe, 480))} 480w, ${esc(nfImage(safe, 960))} 960w, ${esc(nfImage(safe, 1400))} 1400w" sizes="${sizes}"`;
   return '';
 }
 

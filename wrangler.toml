@@ -17,6 +17,12 @@ run_worker_first = ["/api/*", "/residences", "/residences/", "/properties/*"]
 # drop the connection before auth, so pg cannot talk to Supabase directly. Hyperdrive sits in between:
 # the Worker connects to it locally (no TLS), and Hyperdrive handles the secure link to Supabase.
 # worker.mjs reads env.HYPERDRIVE.connectionString and disables client-side SSL automatically.
+#
+# IMPORTANT: query caching is DISABLED on this Hyperdrive config (set on the Cloudflare resource, not
+# here). This is a live booking/payment app that needs read-after-write consistency — with caching on
+# (60s TTL) the checkout page could not see a just-made payment, availability went stale, and the admin
+# dashboard lagged. If this config is ever recreated, disable caching again (Dashboard → Hyperdrive →
+# aurelia-db → Caching → Disable, or hyperdrive_config_edit caching_disabled=true).
 [[hyperdrive]]
 binding = "HYPERDRIVE"
 id = "d6067a8b12a045c4b9f3a4d6430f8989"

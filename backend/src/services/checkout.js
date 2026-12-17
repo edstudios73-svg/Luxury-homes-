@@ -393,3 +393,21 @@ export async function acceptBooking(reference, actor, { method, received_from = 
 export async function documentsReference(bookingId) {
   return (await one('SELECT reference FROM payment_sessions WHERE booking_id = :id ORDER BY id DESC LIMIT 1', { id: bookingId }))?.reference || null;
 }
+
+/**
+ * The reference of a still-open online payment (card/gateway, not a manual transfer) for a checkout
+ * session's booking. Used to re-verify with the gateway when the guest returns from the payment page,
+ * so the checkout screen can advance by itself instead of waiting for the webhook or the background job.
+ */
+export async function pendingOnlinePaymentRef(sessionReference) {
+  const s = await sessionRow(sessionReference);
+  if (!s) return null;
+  const p = await one(
+    `SELECT reference FROM payments
+     WHERE booking_id = :b AND provider NOT IN ${MANUAL_SQL} AND provider NOT IN ('cash', 'card_terminal')
+       AND status IN ('initialized', 'pending', 'processing')
+     ORDER BY id DESC LIMIT 1`,
+    { b: s.booking_id },
+  );
+  return p?.reference || null;
+}

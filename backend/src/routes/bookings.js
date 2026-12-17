@@ -10,7 +10,7 @@ import { bookingAccessToken, rateLimit, safeEqual } from '../lib/security.js';
 import { Validator } from '../lib/validate.js';
 import { getProvider } from '../payments/index.js';
 import { cancelBooking, createReservation, findAccessibleBooking, serializeBooking } from '../services/bookings.js';
-import { openSession, receiptFor, sessionView, submitMomoTransfer, submitTransfer } from '../services/checkout.js';
+import { openSession, pendingOnlinePaymentRef, receiptFor, sessionView, submitMomoTransfer, submitTransfer } from '../services/checkout.js';
 import { handleWebhook, initializePayment, verifyPayment } from '../services/payments.js';
 import { findPublishedBySlug } from '../services/properties.js';
 
@@ -128,6 +128,17 @@ bookingRoutes.post('/payments/sessions/:reference/card', async (ctx) => {
   const view = await sessionView(ctx.params.reference);
   const b = await one('SELECT * FROM bookings WHERE reference = :r', { r: view.booking.reference });
   return await initializePayment(b, null);
+});
+
+// The guest has come back from the payment company's page: re-check the online payment with the gateway
+// so the checkout screen moves on to verification and the receipt without waiting for the webhook.
+bookingRoutes.post('/payments/sessions/:reference/refresh', async (ctx) => {
+  rateLimit(`payrefresh:${ctx.ip}`, 1200, 3600_000);
+  const ref = await pendingOnlinePaymentRef(ctx.params.reference);
+  if (ref) {
+    try { await verifyPayment(ref); } catch (err) { console.error('[payments] refresh verify:', err.message); }
+  }
+  return await sessionView(ctx.params.reference);
 });
 
 bookingRoutes.get('/payments/sessions/:reference/receipt', async (ctx) => {

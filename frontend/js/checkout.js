@@ -356,6 +356,57 @@ function closed(v) {
     <a class="btn btn--lg btn--block" href="/properties/${esc(v.property.slug)}">Reserve again</a></section>`;
 }
 
+// ------------------------------------------------------------------ Returning from the online gateway
+// After paying on the provider's page, the guest comes back here with the online payment still "pending"
+// (the booking is confirmed by a webhook or by re-verifying). We detect that, show a "confirming" screen
+// and poll the server (which re-checks with the gateway) until the booking is paid — so the page never
+// sits frozen on the payment step.
+const ONLINE_PENDING = ['initialized', 'pending', 'processing'];
+const isManual = (prov) => ['momo_manual', 'bank_transfer', 'cash', 'card_terminal'].includes(prov);
+const isOnlinePending = (v) => Boolean(v.payment && !isManual(v.payment.provider) && ONLINE_PENDING.includes(v.payment.status));
+let forcePay = false; // set when the guest asks to pay again, so we show the pay panel instead of confirming
+
+function confirmingPanel(v) {
+  return `<section class="pay glass wait" aria-labelledby="co-confirm">
+    <div class="ring-phone"><span>${icon('shield')}</span></div>
+    <div><p class="eyebrow">Secure payment</p>
+      <h1 id="co-confirm" style="margin-top:.25rem">Confirming your payment…</h1>
+      <p class="lede-s" style="margin-top:.35rem">We're checking your payment of ${money(v.amount, true)} with the provider. This can take a few moments after you approve on your phone. Please keep this page open — it updates by itself.</p></div>
+    <ol class="track">
+      <li class="done"><b>✓</b>Reservation held</li>
+      <li class="done"><b>✓</b>Payment started</li>
+      <li class="now"><b>3</b>Confirming with the provider…</li>
+      <li><b>4</b>Booking confirmed, receipt issued</li>
+    </ol>
+    <div id="co-confirm-fallback" aria-live="polite"></div>
+  </section>`;
+}
+
+function startConfirming() {
+  clearInterval(poll);
+  let tries = 0;
+  const MAX = 24; // ~2 minutes at 5s
+  const tick = async () => {
+    tries += 1;
+    let next;
+    try {
+      next = await api.post(`/payments/sessions/${encodeURIComponent(reference)}/refresh`);
+    } catch { if (tries >= MAX) clearInterval(poll); return; }
+    if (next.status === 'paid') { clearInterval(poll); view = next; render(); window.scrollTo({ top: 0 }); return; }
+    if (next.payment && ['failed', 'abandoned'].includes(next.payment.status)) { clearInterval(poll); forcePay = true; view = next; render(); return; }
+    if (tries >= MAX) {
+      clearInterval(poll);
+      const fb = $('#co-confirm-fallback');
+      if (fb) {
+        fb.innerHTML = `<p class="note" style="margin-top:1rem">${icon('info')}<span>Still confirming. If you completed the payment, your booking will be confirmed automatically — you can check it anytime under <a class="link" href="/bookings">Bookings</a>. If you didn't finish, <button type="button" data-retry-pay style="background:none;border:0;padding:0;color:inherit;font:inherit;text-decoration:underline;cursor:pointer">try payment again</button>.</span></p>`;
+        fb.querySelector('[data-retry-pay]')?.addEventListener('click', () => { forcePay = true; render(); });
+      }
+    }
+  };
+  tick();
+  poll = setInterval(tick, 5000);
+}
+
 // ------------------------------------------------------------------ Render + live status
 function render() {
   clearInterval(poll);
@@ -374,6 +425,14 @@ function render() {
     return;
   }
   document.querySelector('.co').classList.remove('co--single');
+  // Returned from the gateway with an online payment still pending: confirm it and advance automatically.
+  if (v.status === 'open' && isOnlinePending(v) && !forcePay) {
+    root.innerHTML = `${stepsHtml('submitted')}<div class="co-grid">${bill(v)}${confirmingPanel(v)}</div>`;
+    const left = root.querySelector('[data-left]');
+    if (left) countdown(left, v.expires_at);
+    startConfirming();
+    return;
+  }
   const panel = v.status === 'open' ? payPanel(v) : v.status === 'submitted' ? waitPanel(v) : closed(v);
   root.innerHTML = `${stepsHtml(v.status)}<div class="co-grid">${bill(v)}${panel}</div>`;
   const left = root.querySelector('[data-left]');

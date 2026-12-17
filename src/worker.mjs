@@ -25,13 +25,14 @@ function boot(env) {
     // Otherwise DATABASE_URL comes straight from the secret; config.js auto-enables SSL for Supabase.
     if (!process.env.DATABASE_POOL_SIZE) process.env.DATABASE_POOL_SIZE = '5';
 
-    const [{ default: handler }, { primePages }, { default: pageBundle }] = await Promise.all([
+    const [{ default: handler }, { primePages }, { default: pageBundle }, db] = await Promise.all([
       import('../api/index.js'),
       import('../backend/src/lib/page-meta.js'),
       import('../backend/src/generated/page-bundle.mjs'),
+      import('../backend/src/db/index.js'),
     ]);
     primePages(pageBundle);
-    return handler;
+    return { handler, withRequestPool: db.withRequestPool };
   })();
   return appReady;
 }
@@ -99,19 +100,24 @@ function makeNodeRes(resolve) {
 
 export default {
   async fetch(request, env, ctx) {
-    let handler;
+    let handler, withRequestPool;
     try {
-      handler = await boot(env);
+      ({ handler, withRequestPool } = await boot(env));
     } catch (err) {
       console.error('[worker boot]', err && err.stack ? err.stack : err);
       return new Response(JSON.stringify({ error: { code: 'SERVER_ERROR', message: 'The service is starting up. Please try again shortly.' } }), { status: 503, headers: { 'content-type': 'application/json; charset=utf-8' } });
     }
 
-    // Let the app's keepAlive() hook extend the request for background work (e.g. Paystack/Moolre polling).
-    globalThis[Symbol.for('@vercel/request-context')] = { get: () => ({ waitUntil: (p) => ctx.waitUntil(p) }) };
+    // Collect keepAlive() background promises so the request-scoped DB pool stays open until they finish
+    // (e.g. Paystack/Moolre polling that writes to the database after the response is sent).
+    const background = [];
+    globalThis[Symbol.for('@vercel/request-context')] = {
+      get: () => ({ waitUntil: (p) => { background.push(p); ctx.waitUntil(p); } }),
+    };
 
     const bodyBuffer = ['GET', 'HEAD'].includes(request.method) ? Buffer.alloc(0) : Buffer.from(await request.arrayBuffer());
-    return await new Promise((resolve) => {
+    // Each request gets its own pool (Workers sockets cannot be reused across requests).
+    const { requestPool, result } = withRequestPool(() => new Promise((resolve) => {
       const res = makeNodeRes(resolve);
       const req = toNodeReq(request, bodyBuffer);
       Promise.resolve().then(() => handler(req, res)).catch((err) => {
@@ -120,17 +126,25 @@ export default {
           resolve(new Response(JSON.stringify({ error: { code: 'SERVER_ERROR', message: 'Something went wrong on our side. Please try again.' } }), { status: 500, headers: { 'content-type': 'application/json; charset=utf-8' } }));
         }
       });
-    });
+    }));
+    const response = await result;
+    // Close the pool once the response and any background jobs have settled.
+    ctx.waitUntil(Promise.allSettled(background).then(() => requestPool.end()).catch(() => {}));
+    return response;
   },
 
   // Daily maintenance: releases expired holds and completes finished stays (replaces the Vercel cron).
   async scheduled(event, env, ctx) {
     const run = (async () => {
-      await boot(env);
+      const { withRequestPool } = await boot(env);
       const { initDb } = await import('../backend/src/db/index.js');
       const { runMaintenance } = await import('../backend/src/services/jobs.js');
-      await initDb();
-      await runMaintenance();
+      // Run inside a request-scoped pool (Workers sockets are per-invocation) and close it after.
+      const { requestPool, result } = withRequestPool(async () => {
+        await initDb();
+        await runMaintenance();
+      });
+      try { await result; } finally { await requestPool.end().catch(() => {}); }
       console.log('[worker maintenance] done');
     })();
     ctx.waitUntil(run);

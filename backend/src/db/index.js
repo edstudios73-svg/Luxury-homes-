@@ -49,15 +49,40 @@ export const DEFAULT_SETTINGS = {
 
 let pool;
 const txStore = new AsyncLocalStorage();
+// Cloudflare Workers tie each TCP socket to the request that opened it: a socket opened in one request
+// cannot be used in another, so a long-lived pool shared across requests fails intermittently with
+// "Cannot perform I/O on behalf of a different request" (surfacing as a 1101). On Workers we therefore
+// run each request (and the cron) inside its own short-lived pool, held in this store; everywhere else
+// (local server, tests) the module-level `pool` is reused as before.
+const reqPoolStore = new AsyncLocalStorage();
 
-export function getPool() {
-  pool ??= new pg.Pool({
+function newPool() {
+  const p = new pg.Pool({
     connectionString: config.databaseUrl,
     ssl: config.databaseSsl ? { rejectUnauthorized: false } : undefined,
     max: Number(process.env.DATABASE_POOL_SIZE || 10),
     idleTimeoutMillis: 30_000,
   });
+  // An unhandled 'error' on an idle client would otherwise crash the isolate.
+  p.on('error', (err) => console.error('[db pool]', err?.message || err));
+  return p;
+}
+
+export function getPool() {
+  const reqPool = reqPoolStore.getStore();
+  if (reqPool) return reqPool;
+  pool ??= newPool();
   return pool;
+}
+
+/**
+ * Runs `fn` with a fresh pool bound to this request (Workers). The pool is returned so the caller can
+ * close it once the response AND any background work (keepAlive) have finished — closing earlier would
+ * break payment polling that queries the database after responding.
+ */
+export function withRequestPool(fn) {
+  const requestPool = newPool();
+  return { requestPool, result: reqPoolStore.run(requestPool, fn) };
 }
 
 export async function closeDb() {

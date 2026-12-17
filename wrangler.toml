@@ -13,11 +13,15 @@ command = "node scripts/build-worker-pages.mjs && node scripts/vercel-build.mjs"
 directory = "./public"
 run_worker_first = ["/api/*", "/residences", "/residences/", "/properties/*"]
 
-# Postgres (Supabase): connecting directly to the Supabase connection pooler via DATABASE_URL (secret).
-# If a Hyperdrive config is added later, uncomment this block and the Worker will prefer it.
-# [[hyperdrive]]
-# binding = "HYPERDRIVE"
-# id = "YOUR_HYPERDRIVE_ID"
+# Postgres (Supabase) via Hyperdrive. Cloudflare Workers sockets reject Supabase's private-CA TLS and
+# drop the connection before auth, so pg cannot talk to Supabase directly. Hyperdrive sits in between:
+# the Worker connects to it locally (no TLS), and Hyperdrive handles the secure link to Supabase.
+# worker.mjs reads env.HYPERDRIVE.connectionString and disables client-side SSL automatically.
+[[hyperdrive]]
+binding = "HYPERDRIVE"
+id = "d6067a8b12a045c4b9f3a4d6430f8989"
+# For local `wrangler dev` only, set WRANGLER_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE in a
+# git-ignored .dev.vars (never commit the database password here). Production uses the id above.
 
 # Daily maintenance: release expired holds, complete finished stays (replaces the Vercel cron).
 [triggers]

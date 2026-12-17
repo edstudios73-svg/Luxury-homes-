@@ -128,6 +128,29 @@ export const moolre = {
     return { authorizationUrl: j.data.authorization_url, providerData: { moolre_reference: j.data.reference } };
   },
 
+  /**
+   * Send the Mobile Money USSD prompt straight to the payer's phone (no hosted page). Moolre may first
+   * require a one-time SMS code: then it answers TP14 and we ask the guest for the code and call again
+   * with otpcode (reusing the same externalref). Returns one of: 'prompt_sent' (approve on the phone),
+   * 'otp_required' (enter the SMS code), 'failed'.
+   */
+  async charge({ reference, amount, payer, channel, otpcode }) {
+    const body = {
+      type: 1, channel: String(channel || '').toUpperCase(), currency: 'GHS',
+      payer, amount: cedis(amount), externalref: reference, accountnumber: cfg().accountNumber,
+    };
+    if (otpcode) body.otpcode = String(otpcode).trim();
+    const j = await call('/open/transact/payment', body);
+    const d = j.data && typeof j.data === 'object' ? j.data : {};
+    const msg = [].concat(j.message || []).join(' ').slice(0, 300);
+    if (j.code === 'TP14') return { outcome: 'otp_required', message: msg || 'Enter the one-time code just sent to your phone by SMS.' };
+    if (Number(d.txstatus) === 2) return { outcome: 'failed', message: msg || 'The payment was declined.', code: j.code };
+    if (Number(j.status) === 1) {
+      return { outcome: 'prompt_sent', transactionId: d.transactionid ? String(d.transactionid) : (typeof j.data === 'string' ? j.data : null) };
+    }
+    return { outcome: 'failed', message: msg || `The payment could not be started (${j.code || 'no code'}).`, code: j.code };
+  },
+
   async verify(reference) {
     const j = await call('/open/transact/status', { type: 1, idtype: 1, id: reference, accountnumber: cfg().accountNumber });
     const d = j.data && typeof j.data === 'object' ? j.data : {};

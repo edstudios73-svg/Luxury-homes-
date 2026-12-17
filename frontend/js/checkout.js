@@ -96,9 +96,16 @@ function onlinePanel(v) {
     }).join('')}
     <div class="ps-box">
       <div class="ps-amount"><span>Total to pay</span><strong>${money(v.amount, true)}</strong><small>${esc(v.description || '')}</small></div>
-      <div id="pay-error" aria-live="assertive"></div>
-      <button class="btn btn--lg btn--block ps-btn" type="button" id="card-pay">${icon('shield')} Pay ${money(v.amount, true)} securely</button>
-      <p class="ps-trust">${icon('shield')}<span>${v.methods.card_provider === 'moolre' ? `Pay with MTN MoMo, Telecel Cash or AT Money on our secure payment page. We never see your MoMo PIN.` : `Pay by Mobile Money, card or bank on our secure payment page. We never see your card details or MoMo PIN.`} Your booking is confirmed automatically once the payment goes through.</span></p>
+      ${v.methods.card_provider === 'moolre' ? inAppMomo(v) : ''}
+      ${v.methods.card_provider === 'moolre'
+        ? `<details class="ps-secure"><summary>${icon('card')} Pay by card, or on our secure page instead</summary>
+             <div id="pay-error" aria-live="assertive"></div>
+             <button class="btn btn--lg btn--block ps-btn" type="button" id="card-pay">${icon('shield')} Pay ${money(v.amount, true)} on the secure page</button>
+             <p class="ps-trust">${icon('shield')}<span>Pay with MTN MoMo, Telecel Cash, AT Money or a card on our secure payment page. We never see your PIN.</span></p>
+           </details>`
+        : `<div id="pay-error" aria-live="assertive"></div>
+           <button class="btn btn--lg btn--block ps-btn" type="button" id="card-pay">${icon('shield')} Pay ${money(v.amount, true)} securely</button>
+           <p class="ps-trust">${icon('shield')}<span>Pay by Mobile Money, card or bank on our secure payment page. We never see your card details or MoMo PIN. Your booking is confirmed automatically once the payment goes through.</span></p>`}
     </div>
     <details class="ps-help"${tried ? ' open' : ''}><summary>${icon('info')} Paying with Mobile Money? Read this</summary>
       <ol>
@@ -230,6 +237,85 @@ function cardBody(v) {
 
 const trustFoot = () => `<div class="foot"><span>${icon('shield')} Verified by our team</span><span>${icon('receipt')} Receipt on screen and by email</span></div>`;
 
+// In-app Mobile Money: the guest picks a network and enters their number here, and the USSD prompt is
+// sent straight to their phone (no hosted page). Moolre may first ask for a one-time SMS code.
+function inAppMomo(v) {
+  return `<form id="momo-charge-form" class="pay-form momo-charge" novalidate>
+    <p class="step-h"><b>1</b>Choose your mobile money network</p>
+    <fieldset class="nets"><legend class="visually-hidden">Your mobile money network</legend>
+      ${NETS.map((n) => `<label class="net"><input type="radio" name="network" value="${n.code}" required>${n.logo ? `<img src="${n.logo}" alt="">` : '<i>AT</i>'}${esc(n.name)}</label>`).join('')}
+    </fieldset>
+    <p class="field-error" data-error-for="network" hidden></p>
+    <p class="step-h"><b>2</b>Enter your Mobile Money number</p>
+    <div class="field"><input class="input" id="momo-number" name="number" type="tel" inputmode="tel" autocomplete="tel" placeholder="024 123 4567" required></div>
+    <p class="field-error" data-error-for="number" hidden></p>
+    <div class="field" id="momo-otp" hidden><label for="otp">One-time code (SMS)</label><input class="input" id="otp" name="otpcode" inputmode="numeric" autocomplete="one-time-code" placeholder="Enter the code sent to your phone"></div>
+    <div id="momo-charge-error" aria-live="assertive"></div>
+    <button class="btn btn--lg btn--block ps-btn" type="submit" id="momo-charge-btn">${icon('phone')} Send prompt to my phone</button>
+    <p class="ps-trust">${icon('shield')}<span>You'll get a prompt on your phone to approve with your Mobile Money PIN — enter it <b>only on your own phone</b>. Your booking is confirmed automatically once you approve.</span></p>
+  </form>`;
+}
+
+function promptSentPanel(v) {
+  return `<section class="pay glass wait" aria-labelledby="co-prompt">
+    <div class="ring-phone"><span>${icon('phone')}</span></div>
+    <div><p class="eyebrow">Check your phone</p>
+      <h1 id="co-prompt" style="margin-top:.25rem">Approve the payment on your phone</h1>
+      <p class="lede-s" style="margin-top:.35rem">We've sent a Mobile Money prompt for ${money(v.amount, true)} to your phone — enter your PIN to approve it. No prompt after a few seconds? On MTN dial <b>*170#</b> → My Wallet → My Approvals. Keep this page open; it confirms your booking by itself.</p></div>
+    <ol class="track">
+      <li class="done"><b>✓</b>Reservation held</li>
+      <li class="done"><b>✓</b>Prompt sent to your phone</li>
+      <li class="now"><b>3</b>Waiting for your approval…</li>
+      <li><b>4</b>Booking confirmed, receipt issued</li>
+    </ol>
+    <div id="co-confirm-fallback" aria-live="polite"></div>
+  </section>`;
+}
+
+function bindMomoCharge(v) {
+  const form = $('#momo-charge-form');
+  if (!form) return;
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    form.querySelectorAll('[aria-invalid]').forEach((x) => x.removeAttribute('aria-invalid'));
+    form.querySelectorAll('.field-error').forEach((x) => { x.hidden = true; x.textContent = ''; });
+    const errBox = $('#momo-charge-error');
+    errBox.innerHTML = '';
+    const network = form.querySelector('[name="network"]:checked')?.value;
+    const number = form.number?.value?.trim();
+    const otpcode = form.otpcode?.value?.trim();
+    withLoading($('#momo-charge-btn'), async () => {
+      try {
+        const res = await api.post(`/payments/sessions/${encodeURIComponent(v.reference)}/charge`, { network, number, otpcode: otpcode || undefined });
+        if (res.status === 'otp_required') {
+          const otp = $('#momo-otp');
+          if (otp) otp.hidden = false;
+          $('#otp')?.focus();
+          $('#momo-charge-btn').innerHTML = `${icon('check')} Confirm code & pay`;
+          errBox.innerHTML = `<p class="note">${icon('info')}<span>${esc(res.message || 'Enter the one-time code sent to your phone by SMS, then tap Confirm.')}</span></p>`;
+          return;
+        }
+        if (res.status === 'prompt_sent') {
+          root.innerHTML = `${stepsHtml('submitted')}<div class="co-grid">${bill(v)}${promptSentPanel(v)}</div>`;
+          const left = root.querySelector('[data-left]');
+          if (left) countdown(left, v.expires_at);
+          startConfirming();
+          window.scrollTo({ top: 0 });
+        }
+      } catch (err) {
+        if (err.details) {
+          for (const [k, msg] of Object.entries(err.details)) {
+            form.querySelector(`[name="${k}"]`)?.setAttribute('aria-invalid', 'true');
+            const el = form.querySelector(`[data-error-for="${k}"]`);
+            if (el) { el.textContent = msg; el.hidden = false; }
+          }
+        }
+        errBox.innerHTML = `<p class="note note--error">${icon('alert')}<span>${esc(err.message)}</span></p>`;
+      }
+    });
+  });
+}
+
 function bindOpen(v) {
   $('.mcards')?.addEventListener('click', (e) => {
     const b = e.target.closest('[data-method]');
@@ -238,6 +324,7 @@ function bindOpen(v) {
     $('#method-body').innerHTML = bodyFor(b.dataset.method, v);
     bindForms(v);
   });
+  bindMomoCharge(v);
   bindForms(v);
 }
 

@@ -11,7 +11,7 @@ import { Validator } from '../lib/validate.js';
 import { getProvider } from '../payments/index.js';
 import { cancelBooking, createReservation, findAccessibleBooking, serializeBooking } from '../services/bookings.js';
 import { openSession, pendingOnlinePaymentRef, receiptFor, sessionView, submitMomoTransfer, submitTransfer } from '../services/checkout.js';
-import { handleWebhook, initializePayment, verifyPayment } from '../services/payments.js';
+import { handleWebhook, initializePayment, startMomoCharge, verifyPayment } from '../services/payments.js';
 import { findPublishedBySlug } from '../services/properties.js';
 
 export const bookingRoutes = new Router();
@@ -128,6 +128,14 @@ bookingRoutes.post('/payments/sessions/:reference/card', async (ctx) => {
   const view = await sessionView(ctx.params.reference);
   const b = await one('SELECT * FROM bookings WHERE reference = :r', { r: view.booking.reference });
   return await initializePayment(b, null);
+});
+
+// Send the Mobile Money prompt straight to the guest's phone from the checkout page (fast path, no
+// hosted page). Returns { status: 'prompt_sent' | 'otp_required', message? }.
+bookingRoutes.post('/payments/sessions/:reference/charge', async (ctx) => {
+  rateLimit(`paycharge:${ctx.ip}`, 120, 3600_000);
+  const body = await readJson(ctx.req);
+  return await startMomoCharge(ctx.params.reference, { network: body.network, number: body.number, otpcode: body.otpcode });
 });
 
 // The guest has come back from the payment company's page: re-check the online payment with the gateway

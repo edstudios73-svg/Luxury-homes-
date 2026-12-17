@@ -6,7 +6,7 @@ import { badRequest, conflict, HttpError, notFound } from '../lib/http.js';
 import { randomToken } from '../lib/security.js';
 import { activeProvider, getProvider } from '../payments/index.js';
 import { confirmBooking, holdDeadline } from './bookings.js';
-import { nextReceiptNumber, sessionForBooking } from './checkout.js';
+import { nextReceiptNumber, normaliseGhanaPhone, sessionForBooking } from './checkout.js';
 import { notifyStaff } from './push.js';
 import { notify, sendEmailLater } from './notifications.js';
 
@@ -56,6 +56,72 @@ export async function initializePayment(booking, user) {
     console.error('[payments] initialize failed:', err.message);
     throw new HttpError(502, 'We could not reach the payment provider. Please try again in a moment.', 'GATEWAY_ERROR');
   }
+}
+
+const MOMO_CHANNEL = { mtn: 'MTN', telecel: 'TELECEL', at: 'AT' };
+
+/**
+ * Send the Mobile Money prompt straight to the guest's phone from the checkout page (no hosted page),
+ * so the USSD approval arrives as fast as the provider can send it. Moolre may first require a one-time
+ * SMS code: we return 'otp_required', the guest enters the code, and we call again (same reference) with
+ * it. On 'prompt_sent' the checkout page polls until the gateway confirms the payment.
+ */
+export async function startMomoCharge(sessionReference, { network, number, otpcode }) {
+  const s = await one('SELECT * FROM payment_sessions WHERE reference = :r', { r: sessionReference });
+  if (!s) throw notFound('This payment link is not valid.');
+  const booking = await one('SELECT * FROM bookings WHERE id = :id', { id: s.booking_id });
+  if (!booking) throw notFound('Booking not found.');
+  if (!['pending_payment', 'payment_processing'].includes(booking.status)) {
+    throw badRequest(booking.status === 'confirmed' ? 'This booking is already paid.' : 'This reservation can no longer be paid. Please make a new reservation.');
+  }
+  if (holdDeadline(booking) <= new Date()) throw conflict('The payment deadline for this reservation has passed.', 'HOLD_EXPIRED');
+  const provider = activeProvider();
+  if (provider.name !== 'moolre' || typeof provider.charge !== 'function' || !provider.isConfigured()) {
+    throw new HttpError(503, 'Mobile Money payment is temporarily unavailable. Please use the secure payment page, or send Mobile Money directly.', 'PAYMENT_UNAVAILABLE');
+  }
+  const channel = MOMO_CHANNEL[String(network || '').toLowerCase()];
+  if (!channel) throw badRequest('Choose the mobile money network you are paying from.', { network: 'Choose your network.' });
+  const intl = normaliseGhanaPhone(number);
+  if (!intl) throw badRequest('Enter a valid Ghana mobile number, for example 024 123 4567.', { number: 'Enter a valid Ghana mobile number.' });
+  const payer = `0${intl.slice(4)}`; // Moolre wants the local 0-prefixed number
+
+  const hasOtp = typeof otpcode === 'string' && otpcode.trim().length > 0;
+  // When the guest sends the one-time code, reuse the payment started a moment ago (same externalref).
+  let payment = hasOtp
+    ? await one(`SELECT * FROM payments WHERE booking_id = :b AND provider = 'moolre' AND status IN ('initialized', 'pending') ORDER BY id DESC LIMIT 1`, { b: booking.id })
+    : null;
+  if (!payment) {
+    const reference = `${booking.reference}-${randomToken(6).replace(/[^A-Za-z0-9]/g, 'x')}`;
+    const { lastInsertRowid } = await run(
+      `INSERT INTO payments (booking_id, session_id, provider, reference, amount, currency, channel, status, sender_network, sender_number)
+       VALUES (:b, :s, 'moolre', :reference, :amount, :currency, 'mobile_money', 'initialized', :network, :sender) RETURNING id`,
+      { b: booking.id, s: s.id, reference, amount: booking.total_amount, currency: booking.currency, network: String(network).toLowerCase(), sender: intl },
+    );
+    payment = await one('SELECT * FROM payments WHERE id = :id', { id: Number(lastInsertRowid) });
+  }
+
+  let result;
+  try {
+    result = await provider.charge({ reference: payment.reference, amount: payment.amount, payer, channel, otpcode: hasOtp ? otpcode.trim() : undefined });
+  } catch (err) {
+    console.error('[payments] momo charge failed:', err.message);
+    throw new HttpError(502, 'We could not reach Mobile Money. Please try again in a moment.', 'GATEWAY_ERROR');
+  }
+
+  if (result.outcome === 'otp_required') {
+    await run("UPDATE bookings SET status = 'payment_processing', updated_at = now() WHERE id = :id AND status IN ('pending_payment', 'payment_processing')", { id: booking.id });
+    audit(null, 'payment.momo_otp', 'payment', payment.id, {});
+    return { status: 'otp_required', message: result.message };
+  }
+  if (result.outcome === 'prompt_sent') {
+    await run("UPDATE payments SET status = 'pending', provider_transaction_id = COALESCE(:tx, provider_transaction_id), updated_at = now() WHERE id = :id", { id: payment.id, tx: result.transactionId || null });
+    await run("UPDATE bookings SET status = 'payment_processing', updated_at = now() WHERE id = :id AND status IN ('pending_payment', 'payment_processing')", { id: booking.id });
+    audit(null, 'payment.momo_prompt', 'payment', payment.id, {});
+    return { status: 'prompt_sent' };
+  }
+  await run("UPDATE payments SET status = 'failed', gateway_response = :msg, updated_at = now() WHERE id = :id", { id: payment.id, msg: String(result.message || 'Failed').slice(0, 300) });
+  await run("UPDATE bookings SET status = 'pending_payment', updated_at = now() WHERE id = :id AND status = 'payment_processing'", { id: booking.id });
+  throw new HttpError(400, result.message || 'The payment could not be started. Please check the number and try again, or use another method.', 'PAYMENT_FAILED');
 }
 
 /**
